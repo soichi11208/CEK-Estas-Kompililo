@@ -1,0 +1,1 @@
+pointer conversion discards qualifiers from the pointed-to type

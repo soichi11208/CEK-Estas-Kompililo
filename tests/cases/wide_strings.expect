@@ -1,0 +1,6 @@
+len=5
+hello!
+buf=hi len=2
+sz=16 32
+jp_len=3 first=65e5
+cp=ab 97 0

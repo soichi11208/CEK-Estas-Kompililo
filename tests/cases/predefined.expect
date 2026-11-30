@@ -1,0 +1,6 @@
+tests/cases/predefined.c
+main-example.c 120
+included.c 71
+main-example.c 123 127 30
+12 9
+201 203 302

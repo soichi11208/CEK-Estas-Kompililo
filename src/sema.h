@@ -1,0 +1,50 @@
+#pragma once
+#include "ast.h"
+#include <stdbool.h>
+#include <inttypes.h>
+
+typedef struct FileObjectType FileObjectType;
+
+typedef struct {
+    char* name;
+    Type* ty;
+    Type* vla_object_type;
+    bool has_constant_value;
+    long long constant_value;
+    FuncDef* fn;
+    GlobalDecl* global_decl;
+    FileObjectType* file_types;
+    int extern_alignment;
+    int size;
+    int align;
+    int offset; // ローカルは %rbp オフセット(負)
+    int slot_id; // 全関数を通じた一意なスロット番号(コード生成用)
+    bool is_global;
+    char* asm_name; // static ローカルの実シンボル名(NULL なら name を使う)
+} VarInfo;
+
+typedef struct {
+    char* name;
+    Type* ret_ty;
+    Type** param_types;
+    FuncDef* declaration;
+    int n_params;
+    bool variadic;
+    bool defined;
+} FuncInfo;
+
+// 解析実行(エラー数を返す)
+int sema_program(Program* p);
+
+VarInfo* sema_find_var(const char* name); // 関数終了後はグローバルのみ
+int sema_var_index(const char* name);    // -1 = 未宣言
+VarInfo* sema_var_at(int idx);
+VarInfo* sema_find_local(const char* name);
+FuncInfo* sema_find_func(const char* name);
+int sema_frame_size(void); // 直前の関数のフレームサイズ
+int sema_global_offset(VarInfo* v);
+
+Op compound_base_op(Op op);
+Type* usual_arith(Type* a, Type* b);
+Type* integer_promote(Type* t);
+bool is_integer_type(Type* t);
