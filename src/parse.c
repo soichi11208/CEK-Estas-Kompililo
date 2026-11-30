@@ -961,6 +961,7 @@ static bool parse_struct_def(TypeKind kind) {
 static Type* parse_struct_type(TypeKind kind) {
     Type* t = type_make(kind);
     t->struct_name[0] = '\0';
+    skip_attributes();   // `struct __attribute__((...)) name` のようにタグの前に付く属性
     if (g_cur.kind == TK_IDENT) {
         if (g_cur.len < (int)sizeof(t->struct_name)) {
             memcpy(t->struct_name, tok_text(&g_cur), g_cur.len);
@@ -1310,9 +1311,9 @@ static Type* parse_type_inner(bool allow_void) {
     if (accept_kw("enum")) return parse_enum_type();
     if (accept_kw("void")) { if (!allow_void) return NULL; return type_make(T_VOID); }
 
-    if (check_kw("unsigned") || check_kw("signed")) {
+    if (check_kw("unsigned") || check_kw("signed") || check_kw("__signed__") || check_kw("__signed")) {
         bool is_unsigned = accept_kw("unsigned");
-        if (!is_unsigned) accept_kw("signed");
+        if (!is_unsigned) { if (!accept_kw("signed")) { accept_kw("__signed__") || accept_kw("__signed"); } }
         if (accept_kw("long")) {
             int n = 1;
             while (accept_kw("long")) n++;
@@ -1593,16 +1594,45 @@ static Declarator parse_declarator(Type* base) {
                 return d;
             }
         }
-        // ( ident ) : 括弧でくくられただけの宣言子。マクロ展開の `T * ( a ), *b` など。
+        // ( ident [次元...] ) : 括弧付き宣言子。`T * ( a )` や冗長な `char *(name[3])` を受理する。
         if (g_cur.kind == TK_IDENT) {
             Lexer s4lx = g_lx; Token s4cur = g_cur;
             next_token();
-            bool only_paren = check_punct(")");
+            bool shape_ok = false;
+            for (;;) {
+                if (check_punct(")")) { shape_ok = true; break; }
+                if (!check_punct("[")) break;
+                int depth_dims = 0;
+                while (g_cur.kind != TK_EOF) {
+                    if (check_punct("[")) depth_dims++;
+                    else if (check_punct("]")) {
+                        depth_dims--;
+                        if (depth_dims == 0) { next_token(); break; }
+                    }
+                    next_token();
+                }
+            }
             g_lx = s4lx; g_cur = s4cur;
-            if (only_paren) {
+            if (shape_ok) {
+                // '(' は上の next_token で消費済み。g_cur は ident を指している。
                 d.name = strndup(tok_text(&g_cur), g_cur.len);
                 next_token();
-                next_token();           // ')'
+                // かっこ内の次元を先に base へ巻き付ける
+                for (;;) {
+                    if (!accept_punct("[")) break;
+                    long count = 0;
+                    if (!check_punct("]")) {
+                        Expr* size = parse_ternary();
+                        long long cv = 0;
+                        if (size && eval_const_int(size, &cv)) count = (long)cv;
+                        else if (size && size->kind == NK_INT) count = (long)size->u.int_v;
+                    }
+                    expect_punct("]");
+                    Type* at = type_make(T_ARRAY);
+                    at->elem = cur; at->array_count = (int)count;
+                    cur = at;
+                }
+                expect_punct(")");
                 d.ty = cur;
                 goto declarator_suffix;
             }
@@ -3092,6 +3122,12 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
                 g_lx = save_lx; g_cur = save_cur;
             }
             Type* pt = parse_type(true);
+            if (pt == NULL && g_cur.kind == TK_IDENT) {
+                // GNU 互換: 型名のない仮数部は暗黙の int(gcc の "type defaults to 'int'" と同じ)
+                diag_warn(g_cur.line, g_cur.col, "type defaults to 'int' in declaration of '%.*s'",
+                          tok_len(&g_cur), tok_text(&g_cur));
+                pt = type_make(T_INT);
+            }
             if (pt == NULL) {
                 diag_error(g_cur.line, g_cur.col, "expected parameter type, got '%.*s'", tok_len(&g_cur), tok_text(&g_cur));
                 while (g_cur.kind != TK_EOF && !check_punct(")")) next_token();

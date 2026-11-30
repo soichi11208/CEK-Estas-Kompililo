@@ -1053,8 +1053,18 @@ static Type* infer(Expr* e) {
                     nf->name = strdup(fn->u.ident.name);
                     if (strcmp(fn->u.ident.name, "__builtin_trap") == 0)
                         nf->ret_ty = ty_void();
+                    else if (builtin_returns_double(fn->u.ident.name + 10))
+                        nf->ret_ty = ty_double();
+                    else if (strcmp(fn->u.ident.name + 10, "bswap64") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "popcountll") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "popcountl") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "ctzll") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "ctzl") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "clzll") == 0 ||
+                             strcmp(fn->u.ident.name + 10, "clzl") == 0)
+                        nf->ret_ty = ty_long();   /* 64bit 結果の組み込みは long で保つ */
                     else
-                        nf->ret_ty = builtin_returns_double(fn->u.ident.name + 10) ? ty_double() : ty_int();
+                        nf->ret_ty = ty_int();
                     nf->variadic = true;
                     fi = nf;
                 }
@@ -1119,6 +1129,12 @@ static Type* infer(Expr* e) {
         Type* bt = infer(e->u.field.base);
         int off; Type* fty; int fsz; int boff = 0, bw = 0, base_off = 0;
         int fi = -1;
+        // gcc 許容拡張: 配列に対する `->` は要素へのポインタに減衰する(`lp->m->next` など)
+        if (bt && bt->kind == T_ARRAY) {
+            Type* p = xcalloc(1, sizeof(Type));
+            p->kind = T_POINTER; p->elem = bt->elem; p->size = 8;
+            bt = p;
+        }
         if (bt && bt->kind == T_POINTER) {
             Type* elem = bt->elem;
             if (elem && (elem->kind == T_STRUCT || elem->kind == T_UNION)) {

@@ -929,6 +929,7 @@ static void gen_addr(Expr* e) {
             gen_addr(e->u.field.base);
         }
         Type* t = e->u.field.base->ty;
+        if (t && t->kind == T_ARRAY) t = t->elem;   // `lp->m->next` 配列から要素へ
         if (t && t->kind == T_POINTER) t = t->elem;
         if (t && (t->kind == T_STRUCT || t->kind == T_UNION)) {
             int idx = struct_id_of(t);
@@ -1165,6 +1166,66 @@ static void gen_call(Expr* e) {
         emit("\tud2");
         return;
     }
+    if (fn->kind == NK_IDENT && strcmp(fn->u.ident.name, "__builtin_prefetch") == 0) {
+        for (int i = 0; i < n; i++) gen_expr_int(e->u.call.args[i]);   // 副作用だけ残して命令は出さない
+        return;
+    }
+    // ビット操作 builtin: Debian の libgcc には 32/16bit 版が無い(bswap/popcount/clz/ctz)。
+    // 単一引数のものはここでコードを出す(64bit 版だけ libgcc を呼ぶ)。
+    if (fn->kind == NK_IDENT && n == 1 && strncmp(fn->u.ident.name, "__builtin_", 10) == 0) {
+        const char* b = fn->u.ident.name + 10;
+        if (strcmp(b, "bswap32") == 0) { gen_expr_int(e->u.call.args[0]); emit("\tbswap\t%%eax"); return; }
+        if (strcmp(b, "bswap64") == 0) { gen_expr_int(e->u.call.args[0]); emit("\tbswap\t%%rax"); return; }
+        if (strcmp(b, "bswap16") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovzwl\t%%ax, %%eax");
+            emit("\tmovl\t%%eax, %%edx");
+            emit("\tshll\t$8, %%edx");
+            emit("\tandl\t$0xff00, %%edx");
+            emit("\tshrl\t$8, %%eax");
+            emit("\tmovzbl\t%%al, %%eax");
+            emit("\torl\t%%edx, %%eax");
+            return;
+        }
+        if (strcmp(b, "popcount") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovl\t%%eax, %%edi");
+            emit("\tcall\t__popcountdi2");
+            return;
+        }
+        if (strcmp(b, "ctz") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovl\t%%eax, %%edi");
+            emit("\tcall\t__ctzdi2");
+            return;
+        }
+        if (strcmp(b, "clz") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovl\t%%eax, %%edi");
+            emit("\tcall\t__clzdi2");
+            emit("\tsubl\t$32, %%eax");
+            return;
+        }
+        /* LP64: long = 64bit。l/ll サフィックス版は 64bit で通す */
+        if (strcmp(b, "popcountl") == 0 || strcmp(b, "popcountll") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tcall\t__popcountdi2");
+            return;
+        }
+        if (strcmp(b, "ctzl") == 0 || strcmp(b, "ctzll") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tcall\t__ctzdi2");
+            return;
+        }
+        if (strcmp(b, "clzl") == 0 || strcmp(b, "clzll") == 0) {
+            gen_expr_int(e->u.call.args[0]);
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tcall\t__clzdi2");
+            return;
+        }
+    }
     if (fn->kind == NK_IDENT && strcmp(fn->u.ident.name, "__builtin_va_copy") == 0 && n == 2) {
         gen_expr_int(e->u.call.args[0]);
         sp_push_rax();
@@ -1285,12 +1346,7 @@ static void gen_call(Expr* e) {
             if (strcmp(callee, "popcountll") == 0) callee = "__popcountdi2";
             else if (strcmp(callee, "ctzll") == 0) callee = "__ctzdi2";
             else if (strcmp(callee, "clzll") == 0) callee = "__clzdi2";
-            else if (strcmp(callee, "popcountl") == 0) callee = "__popcountsi2";
-            else if (strcmp(callee, "ctzl") == 0) callee = "__ctzsi2";
-            else if (strcmp(callee, "clzl") == 0) callee = "__clzsi2";
-            else if (strcmp(callee, "popcount") == 0) callee = "__popcountsi2";
-            else if (strcmp(callee, "ctz") == 0) callee = "__ctzsi2";
-            else if (strcmp(callee, "clz") == 0) callee = "__clzsi2";
+
             else if (strcmp(callee, "bswap16") == 0) callee = "__bswaphi2";
             else if (strcmp(callee, "bswap32") == 0) callee = "__bswapsi2";
             else if (strcmp(callee, "bswap64") == 0) callee = "__bswapdi2";

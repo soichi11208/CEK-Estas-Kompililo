@@ -69,3 +69,6 @@ FILE* freopen(const char* path, const char* mode, FILE* stream);
 /* LP64 では off_t = long */
 int fseeko(FILE* stream, long offset, int whence);
 long ftello(FILE* stream);
+int putc(int c, FILE* stream);
+int getchar(void);
+void clearerr(FILE* stream);

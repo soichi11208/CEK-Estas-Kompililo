@@ -30,8 +30,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_199
-.Lepi_199:
+	jmp	.Lepi_203
+.Lepi_203:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -77,8 +77,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_200
-.Lepi_200:
+	jmp	.Lepi_204
+.Lepi_204:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -168,8 +168,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_201
-.Lepi_201:
+	jmp	.Lepi_205
+.Lepi_205:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -204,7 +204,7 @@ read_file:
 	testq	%rax, %rax
 	je	.L6
 	movq	$0, %rax
-	jmp	.Lepi_274
+	jmp	.Lepi_278
 .L6:
 	movq	-24(%rbp), %rax
 	pushq	%rax
@@ -313,7 +313,7 @@ read_file:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_274
+	jmp	.Lepi_278
 .L8:
 	movq	-32(%rbp), %rax
 	pushq	%rax
@@ -376,7 +376,7 @@ read_file:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	$0, %rax
-	jmp	.Lepi_274
+	jmp	.Lepi_278
 .L11:
 	movq	-32(%rbp), %rax
 	movq	%rax, %rcx
@@ -419,8 +419,8 @@ read_file:
 	movq	%rdx, %rax
 .L13:
 	movq	-40(%rbp), %rax
-	jmp	.Lepi_274
-.Lepi_274:
+	jmp	.Lepi_278
+.Lepi_278:
 	leave
 	ret
 	.size	read_file, .-read_file
@@ -463,7 +463,7 @@ run_cc:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_275
+	jmp	.Lepi_279
 .L15:
 	movslq	-32(%rbp), %rax
 	pushq	%rax
@@ -635,8 +635,8 @@ run_cc:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_275
-.Lepi_275:
+	jmp	.Lepi_279
+.Lepi_279:
 	leave
 	ret
 	.size	run_cc, .-run_cc
@@ -802,7 +802,7 @@ default_out_name:
 	movl	$0, %eax
 	call	strcpy
 	addq	$16, %rsp
-.Lepi_276:
+.Lepi_280:
 	leave
 	ret
 	.size	default_out_name, .-default_out_name
@@ -1257,7 +1257,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L46:
 	leaq	-56(%rbp), %rax
 	pushq	%rax
@@ -1330,7 +1330,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 	jmp	.L48
 .L47:
 	movslq	-64(%rbp), %rax
@@ -1416,7 +1416,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 	jmp	.L50
 .L49:
 	movslq	-64(%rbp), %rax
@@ -1888,7 +1888,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L67:
 	movq	-32(%rbp), %rax
 	testq	%rax, %rax
@@ -2093,7 +2093,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L79:
 .L77:
 .L75:
@@ -2140,7 +2140,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L81:
 	movq	-24(%rbp), %rax
 	pushq	%rax
@@ -2269,7 +2269,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L85:
 	movq	-1096(%rbp), %rax
 	pushq	%rax
@@ -2426,7 +2426,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L89:
 	movq	-1144(%rbp), %rax
 	pushq	%rax
@@ -2498,7 +2498,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L94:
 	movzbl	-40(%rbp), %eax
 	testq	%rax, %rax
@@ -2599,7 +2599,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L100:
 	movzbl	-40(%rbp), %eax
 	testq	%rax, %rax
@@ -2611,7 +2611,7 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L102:
 	leaq	-2176(%rbp), %rax
 	pushq	%rax
@@ -2696,15 +2696,15 @@ main:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 .L104:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_281
 	xorl	%eax, %eax
-.Lepi_277:
+.Lepi_281:
 	leave
 	ret
 	.size	main, .-main

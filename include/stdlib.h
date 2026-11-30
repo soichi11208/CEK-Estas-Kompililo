@@ -42,3 +42,5 @@ double fabs(double x);
 int rand(void);
 int rand_r(unsigned int* seed);
 void srand(unsigned int seed);
+/* C11 */
+void* aligned_alloc(unsigned long alignment, unsigned long size);
