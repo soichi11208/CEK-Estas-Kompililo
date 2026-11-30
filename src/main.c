@@ -113,6 +113,7 @@ int main(int argc, char** argv) {
     }
 
     // 2) 字句解析・構文解析(展開後ソースに対して)
+    parse_set_std(strcmp(std_version, "202311L") == 0);
     diag_init(input, expanded);
     int parse_errs = 0;
     Program* prog = parse_program(input, expanded, &parse_errs);

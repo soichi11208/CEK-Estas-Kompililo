@@ -8,6 +8,8 @@ typedef struct {
     int col;
 } Lexer;
 
+extern bool g_lex_c23;   // C23 の数値リテラル拡張を受理するか(-std=c17 などで false)
+
 void   lex_init(Lexer* lx, const char* source);
 Token  lex_next(Lexer* lx);
 

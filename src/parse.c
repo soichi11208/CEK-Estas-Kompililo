@@ -16,6 +16,7 @@ static void program_init(void) { memset(&g_program, 0, sizeof(g_program)); }
 
 static bool g_constexpr_mode;
 static const char* g_current_func_name;   // 関数本体の解析中: __func__ 用
+static bool g_std_c23 = true;               // -std=c23 のとき true(C17 では C23 専用構文を拒否する)
 // --- switch 入れ子ラベル解析用状態(miniz のコルーチン風マクロなど) ---
 static int g_parse_switch_depth;      // switch の本体を解析中なら >0
 static bool g_in_switch_top;          // switch 本体の直下(case を直接解釈する位置)なら true
@@ -171,10 +172,21 @@ static bool check_kw(const char* s) {
 }
 static bool accept_punct(const char* s) { if (check_punct(s)) { next_token(); return true; } return false; }
 static bool accept_kw(const char* s) { if (check_kw(s)) { next_token(); return true; } return false; }
+// 構文エラー後の同期点(`;` `}` 文頭キーワード)までトークンを進める。
+// 消費した位置から解析を再開するので、1 ミスによる後続の誤検知(カスケード)を抑える。
+static bool is_sync_token(void) {
+    if (check_punct(";") || check_punct("}")) return true;
+    if (g_cur.kind != TK_IDENT) return false;
+    static const char* sync_kws[] = { "return", "case", "default", "do", "else", NULL };
+    for (const char** k = sync_kws; *k; k++)
+        if (check_kw(*k)) return true;
+    return false;
+}
 static void expect_punct(const char* s) {
     if (!check_punct(s)) {
         diag_error(g_cur.line, g_cur.col, "expected '%s', got '%.*s'", s, tok_len(&g_cur), tok_text(&g_cur));
         next_token();
+        while (g_cur.kind != TK_EOF && !is_sync_token()) next_token();
     } else next_token();
 }
 static char* eat_ident(void) {
@@ -881,7 +893,7 @@ static void skip_attributes(void) {
             continue;
         }
         // C23 標準属性 [[...]]: alignas 以外の効果は無いので読み飛ばす。
-        if (check_punct("[")) {
+        if (check_punct("[") && g_std_c23) {
             Lexer save_lx = g_lx; Token save_cur = g_cur;
             next_token();
             if (check_punct("[")) {
@@ -910,7 +922,7 @@ static void skip_attributes(void) {
             skip_balanced_parens();
             continue;
         }
-        if (check_punct("[")) {
+        if (check_punct("[") && g_std_c23) {
             // C23 属性 [[...]] / [[gnu::attr(...)]]
             Lexer save_lx = g_lx; Token save_cur = g_cur;
             next_token();
@@ -1281,7 +1293,10 @@ static Type* unqualified_type(Type* type) {
 }
 
 static Type* parse_type_inner(bool allow_void) {
-    if (accept_kw("auto")) {
+    if (check_kw("auto")) {
+        if (!g_std_c23)
+            diag_error(g_cur.line, g_cur.col, "'auto' type deduction is only available with -std=c23");
+        next_token();
         Lexer save_lx = g_lx;
         Token save_cur = g_cur;
         Type* explicit_type = parse_type(allow_void);
@@ -1313,7 +1328,10 @@ static Type* parse_type_inner(bool allow_void) {
             return type_make(is_unsigned ? T_USHORT : T_SHORT);
         }
         if (accept_kw("char") || accept_kw("char8_t")) return type_make(is_unsigned ? T_UCHAR : T_SCHAR);
-        if (accept_kw("_BitInt")) {
+        if (check_kw("_BitInt")) {
+            if (!g_std_c23)
+                diag_error(g_cur.line, g_cur.col, "'_BitInt' is only available with -std=c23");
+            next_token();
             expect_punct("(");
             Expr* we = parse_ternary();
             expect_punct(")");
@@ -1355,9 +1373,12 @@ static Type* parse_type_inner(bool allow_void) {
         if (accept_kw("_Complex")) { Type* c = type_make(T_COMPLEX); c->elem = type_make(T_DOUBLE); c->size = 16; c->is_signed = true; return c; }
         return type_make(T_DOUBLE);
     }
-    if (accept_kw("_Bool") || accept_kw("bool")) return type_make(T_BOOL);
+    if (accept_kw("_Bool") || (g_std_c23 && accept_kw("bool"))) return type_make(T_BOOL);
     if (accept_kw("char8_t")) return type_make(T_UCHAR);
-    if (accept_kw("_BitInt")) {
+    if (check_kw("_BitInt")) {
+        if (!g_std_c23)
+            diag_error(g_cur.line, g_cur.col, "'_BitInt' is only available with -std=c23");
+        next_token();
         expect_punct("(");
         Expr* we = parse_ternary();
         expect_punct(")");
@@ -2385,14 +2406,14 @@ static Expr* parse_primary(void) {
         expect_punct(")");
         return mk_int((int64_t)off, line, col);
     }
-    if (check_kw("true") || check_kw("false")) {
+    if ((check_kw("true") || check_kw("false")) && g_std_c23) {
         bool v = check_kw("true");
         next_token();
         Expr* literal = mk_int(v ? 1 : 0, line, col);
         literal->ty = type_make(T_BOOL);
         return literal;
     }
-    if (check_kw("nullptr")) {
+    if (check_kw("nullptr") && g_std_c23) {
         next_token();
         Expr* nl = xcalloc(1, sizeof(Expr));
         nl->kind = NK_NULL;
@@ -3287,8 +3308,11 @@ static bool parse_top_level(void) {
     return parse_global_decl_after_type(t, is_static, is_extern, line, col, parse_alignment_specifiers(alignment));
 }
 
+void parse_set_std(bool c23) { g_std_c23 = c23; }
+
 Program* parse_program(const char* filename, const char* source, int* err_or_0) {
     (void)filename;
+    g_lex_c23 = g_std_c23;   // lex 側の C23 数値拡張も同じ設定に揃える
     program_init();
     g_n_ptvars = 0;
     lex_init(&g_lx, source);
@@ -3296,7 +3320,20 @@ Program* parse_program(const char* filename, const char* source, int* err_or_0) 
 
     while (g_cur.kind != TK_EOF) {
         if (!parse_top_level()) {
-            while (g_cur.kind != TK_EOF && !check_punct(";")) next_token();
+            // 顶层の復旧: `;` で切る。`{ ... }` はブロックごと消費して関数本体の誤爆を防ぐ。
+            while (g_cur.kind != TK_EOF && !check_punct(";")) {
+                if (accept_punct("{")) {
+                    int depth = 1;
+                    while (g_cur.kind != TK_EOF && depth > 0) {
+                        if (check_punct("{")) depth++;
+                        else if (check_punct("}")) depth--;
+                        if (depth == 0) { next_token(); break; }
+                        next_token();
+                    }
+                    continue;
+                }
+                next_token();
+            }
             if (check_punct(";")) next_token();
         }
     }

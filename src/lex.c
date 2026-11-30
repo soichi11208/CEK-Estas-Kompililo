@@ -1,4 +1,5 @@
 #include "lex.h"
+#include "diag.h"
 #include <ctype.h>
 #include <string.h>
 
@@ -112,22 +113,27 @@ Token lex_next(Lexer* lx) {
     if (is_digit(c) || (c == '.' && is_digit((unsigned char)lx->cur[1]))) {
         const char* start = lx->cur;
         bool is_float = false;
+        bool seen_sep = false;
         bool hex = c == '0' && (lx->cur[1] == 'x' || lx->cur[1] == 'X');
+        bool c23_prefix = false;
         if (hex) {
             lx->cur += 2;
             lx->col += 2;
         }
         if (!hex && c == '0' && (lx->cur[1] == 'o' || lx->cur[1] == 'O' ||
                                  lx->cur[1] == 'b' || lx->cur[1] == 'B')) {
+            c23_prefix = true;
             lx->cur += 2;
             lx->col += 2;
             while (is_digit((unsigned char)*lx->cur) || *lx->cur == '_' || *lx->cur == '\'') {
+                if (*lx->cur == '\'') { if (!seen_sep) { seen_sep = true; if (!g_lex_c23) diag_error(lx->line, lx->col, "digit separators are only available with -std=c23"); } }
                 lx->cur++;
                 lx->col++;
             }
         } else {
             while ((hex ? is_hexdigit((unsigned char)*lx->cur) : is_digit((unsigned char)*lx->cur)) ||
                    *lx->cur == '_' || *lx->cur == '\'') {
+                if (*lx->cur == '\'') { if (!seen_sep) { seen_sep = true; if (!g_lex_c23) diag_error(lx->line, lx->col, "digit separators are only available with -std=c23"); } }
                 lx->cur++;
                 lx->col++;
             }
@@ -137,6 +143,7 @@ Token lex_next(Lexer* lx) {
                 lx->col++;
                 while ((hex ? is_hexdigit((unsigned char)*lx->cur) : is_digit((unsigned char)*lx->cur)) ||
                        *lx->cur == '_' || *lx->cur == '\'') {
+                    if (*lx->cur == '\'') { if (!seen_sep) { seen_sep = true; if (!g_lex_c23) diag_error(lx->line, lx->col, "digit separators are only available with -std=c23"); } }
                     lx->cur++;
                     lx->col++;
                 }
@@ -148,17 +155,23 @@ Token lex_next(Lexer* lx) {
                 lx->col++;
                 if (*lx->cur == '+' || *lx->cur == '-') { lx->cur++; lx->col++; }
                 while (is_digit((unsigned char)*lx->cur) || *lx->cur == '_' || *lx->cur == '\'') {
+                    if (*lx->cur == '\'') { if (!seen_sep) { seen_sep = true; if (!g_lex_c23) diag_error(lx->line, lx->col, "digit separators are only available with -std=c23"); } }
                     lx->cur++;
                     lx->col++;
                 }
             }
         }
+        if (!g_lex_c23 && c23_prefix && !seen_sep)
+            diag_error(lx->line, lx->col, "'%c' integer prefixes are only available with -std=c23",
+                       start[1]);
         if (!is_float) {
             const char* suffix = lx->cur;
             bool unsigned_prefix = *suffix == 'u' || *suffix == 'U';
             if (unsigned_prefix) suffix++;
             if ((suffix[0] == 'w' && suffix[1] == 'b') ||
                 (suffix[0] == 'W' && suffix[1] == 'B')) {
+                if (!g_lex_c23)
+                    diag_error(lx->line, lx->col, "'wb' integer suffixes are only available with -std=c23");
                 suffix += 2;
                 if (!unsigned_prefix && (*suffix == 'u' || *suffix == 'U')) suffix++;
                 lx->col += (int)(suffix - lx->cur);
@@ -256,6 +269,9 @@ unsigned decode_utf8(const char* q, int* adv) {
     if ((c & 0xF8) == 0xF0 && (q[1] & 0xC0) == 0x80 && (q[2] & 0xC0) == 0x80 && (q[3] & 0xC0) == 0x80) { *adv = 4; return ((unsigned)(c & 0x07) << 18) | ((unsigned char)(q[1] & 0x3F) << 12) | ((unsigned char)(q[2] & 0x3F) << 6) | (unsigned char)(q[3] & 0x3F); }
     *adv = 1; return c;   // 不正列はそのまま
 }
+
+// 数値リテラルの C23 拡張(0b/0o 前置き、' 区切り、wb 接尾辞)を受理するか。
+bool g_lex_c23 = true;
 
 bool decode_universal_character(const char* p, const char* end, unsigned* value, int* advance) {
     int digits = p[1] == 'u' ? 4 : 8;

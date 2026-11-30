@@ -1,0 +1,1 @@
+'auto' type deduction is only available with -std=c23
