@@ -180,6 +180,8 @@ Token lex_next(Lexer* lx) {
         } else if (*lx->cur == 'f' || *lx->cur == 'F') {
             is_float = true;
             lx->cur++; lx->col++;
+            // C23 の 16bit 浮動小数接尾辞: 1.0f16 / 1.0F16
+            if (*lx->cur == '1' && lx->cur[1] == '6') { lx->cur += 2; lx->col += 2; }
             if (*lx->cur == 'i' || *lx->cur == 'I') { lx->cur++; lx->col++; }   // 2.0fi
         } else if (*lx->cur == 'i' || *lx->cur == 'I') {
             is_float = true;

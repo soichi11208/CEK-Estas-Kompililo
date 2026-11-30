@@ -18,8 +18,21 @@ static int g_scope_stack[256];
 static int g_scope_depth;
 
 #define MAX_FUNCS 512
-static FuncInfo g_funcs[MAX_FUNCS];
+static FuncInfo* g_funcs;
+static int g_funcs_cap;
 static int g_n_funcs;
+
+// 関数テーブルは必要に応じて拡張する(glew.c のように関数の多い翻訳単位対策)。
+static FuncInfo* func_add(void) {
+    if (g_n_funcs >= g_funcs_cap) {
+        int cap = g_funcs_cap ? g_funcs_cap * 2 : MAX_FUNCS;
+        g_funcs = xrealloc(g_funcs, sizeof(FuncInfo) * (size_t)cap);
+        g_funcs_cap = cap;
+    }
+    FuncInfo* f = &g_funcs[g_n_funcs++];
+    memset(f, 0, sizeof(*f));
+    return f;
+}
 
 static int g_frame_size;
 static int g_frame_alignment;
@@ -243,7 +256,7 @@ bool is_integer_type(Type* t) {
 }
 static bool is_floating_type(Type* t) {
     if (!t) return false;
-    return t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE;
+    return t->kind == T_HALF || t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE;
 }
 static bool is_complex_type(Type* t) { return t && t->kind == T_COMPLEX; }
 static bool is_scalar_type(Type* t) {
@@ -281,6 +294,7 @@ static Type* ty_long(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_LON
 static Type* ty_ulong(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_ULONG;t->size = 8; t->is_signed = false; return t; }
 static Type* ty_double(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_DOUBLE; t->size = 8; t->is_signed = true; return t; }
 static Type* ty_float4(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_FLOAT; t->size = 4; t->is_signed = true; return t; }
+static Type* ty_half(void)  { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_HALF;  t->size = 2; t->is_signed = true; return t; }
 static Type* ty_cplx(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_COMPLEX; t->size = 16; t->is_signed = true; t->elem = ty_double(); return t; }
 static Type* ty_char(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_CHAR; t->size = 1; t->is_signed = true; return t; }
 static Type* ty_charp(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_POINTER; t->size = 8; t->elem = ty_char(); return t; }
@@ -323,7 +337,8 @@ Type* usual_arith(Type* a, Type* b) {
     if (is_floating_type(a) || is_floating_type(b)) {
         if ((a && a->kind == T_LONGDOUBLE) || (b && b->kind == T_LONGDOUBLE)) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_LONGDOUBLE; t->size = 16; t->is_signed = true; return t; }
         if ((a && a->kind == T_DOUBLE) || (b && b->kind == T_DOUBLE)) return ty_double();
-        return ty_float4();
+        if ((a && a->kind == T_FLOAT) || (b && b->kind == T_FLOAT)) return ty_float4();
+        return ty_half();   // 残りは _Float16 と整数など
     }
     if (is_integer_type(a) && is_integer_type(b))
         return integer_common_type(a, b);
@@ -1033,9 +1048,8 @@ static Type* infer(Expr* e) {
             }
             if (!fi && strncmp(fn->u.ident.name, "__builtin_", 10) == 0) {
                 // コンパイラ組み込み関数: 宣言なしで許可し、戻り型を推定する
-                if (g_n_funcs < MAX_FUNCS) {
-                    FuncInfo* nf = &g_funcs[g_n_funcs++];
-                    memset(nf, 0, sizeof(*nf));
+                {
+                    FuncInfo* nf = func_add();
                     nf->name = strdup(fn->u.ident.name);
                     if (strcmp(fn->u.ident.name, "__builtin_trap") == 0)
                         nf->ret_ty = ty_void();
@@ -1048,9 +1062,8 @@ static Type* infer(Expr* e) {
             if (!fi) {
                 diag_error(e->line, e->col, "implicit declaration of function '%s' (calling as extern)", fn->u.ident.name);
                 // int fn(...) を自動登録
-                if (g_n_funcs < MAX_FUNCS) {
-                    FuncInfo* nf = &g_funcs[g_n_funcs++];
-                    memset(nf, 0, sizeof(*nf));
+                {
+                    FuncInfo* nf = func_add();
                     nf->name = strdup(fn->u.ident.name);
                     nf->ret_ty = ty_int();
                     nf->variadic = true;
@@ -1594,9 +1607,7 @@ static void register_forward_decls(Program* p) {
         FuncDef* fd = p->functions[i];
         FuncInfo* fi = sema_find_func(fd->name);
         if (!fi) {
-            if (g_n_funcs >= MAX_FUNCS) { diag_error(fd->line, fd->col, "too many functions"); return; }
-            fi = &g_funcs[g_n_funcs++];
-            memset(fi, 0, sizeof(*fi));
+            fi = func_add();
             fi->name = fd->name;
             fi->ret_ty = fd->ret_ty;
             fi->param_types = fd->param_types;

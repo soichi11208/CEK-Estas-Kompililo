@@ -71,7 +71,8 @@ typedef struct {
     int line;
 } PpMacro;
 
-static PpMacro g_macros[PP_MAX_MACROS];
+static PpMacro* g_macros;
+static int g_macros_cap;
 static int g_n_macros;
 static const char* g_source_file;
 static long long g_source_line;
@@ -104,10 +105,11 @@ static void macro_undef(const char* name) {
 
 static void macro_define(const char* name, bool is_function, char* args, char* body, int line) {
     macro_undef(name);
-    if (g_n_macros >= PP_MAX_MACROS) {
-        diag_error(line, 0, "preprocessor: too many macros defined");
-        free(args); free(body);
-        return;
+    if (g_n_macros >= g_macros_cap) {   // マクロ表は必要に応じて拡張する
+        int cap = g_macros_cap ? g_macros_cap * 2 : PP_MAX_MACROS;
+        g_macros = xrealloc(g_macros, sizeof(PpMacro) * (size_t)cap);
+        memset(g_macros + g_macros_cap, 0, sizeof(PpMacro) * (size_t)(cap - g_macros_cap));
+        g_macros_cap = cap;
     }
     PpMacro* m = &g_macros[g_n_macros++];
     memset(m, 0, sizeof(*m));

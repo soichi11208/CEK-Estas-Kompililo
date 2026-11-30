@@ -25,3 +25,4 @@ size_t strcspn(const char* s, const char* reject);
 size_t strspn(const char* s, const char* accept);
 char* strpbrk(const char* s, const char* accept);
 char* strtok(char* s, const char* delim);
+char* strncat(char* dst, const char* src, size_t n);

@@ -44,3 +44,11 @@ long sysconf(int name);
 #define SEEK_SET 0
 #define SEEK_CUR 1
 #define SEEK_END 2
+/* POSIX の追加宣言 */
+unsigned int getuid(void);
+unsigned int geteuid(void);
+unsigned int getgid(void);
+unsigned int getegid(void);
+int access(const char* path, int mode);
+int unlink(const char* path);
+int rmdir(const char* path);

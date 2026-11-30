@@ -63,7 +63,11 @@ static bool is_int_ty(Type* t) {
     default: return false;
     }
 }
-static bool is_flt_ty(Type* t) { return t && (t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE); }
+#define MAX_CALL_ARGS 256   // 呼び出し引数の上限(stbir などの広い引数リスト対策)
+
+static bool is_flt_ty(Type* t) { return t && (t->kind == T_HALF || t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE); }
+// 引き渡し分類: _Float16 は GPR(16bit 値)で通す独自規約(cc23 同士で一貫させる)。
+static bool passes_in_xmm(Type* t) { return is_flt_ty(t) && t->kind != T_HALF; }
 static bool is_cplx_ty(Type* t) { return t && t->kind == T_COMPLEX; }
 static int ty_size(Type* t) { extern int field_size_public(Type*); return field_size_public(t); }
 static bool ty_is_signed(Type* t) { return t && t->is_signed; }
@@ -410,6 +414,34 @@ static void gwrite_flush(int total) {
 static void emit_global_init(Type* t, int off, Expr* init);
 static void emit_ginit_object(Type* t, int off, InitCur* c, bool is_top);
 
+// IEEE binary16 のビット列を計算する(定数初期化用、丸めは nearest even)。
+static long long half_bits(double d) {
+    float f = (float)d;
+    unsigned x;
+    memcpy(&x, &f, sizeof(x));
+    unsigned sign = (x >> 16) & 0x8000u;
+    unsigned raw = x & 0x7fffffffu;
+    unsigned exp = (raw >> 23) & 0xffu;
+    unsigned mant = raw & 0x7fffffu;
+    if (exp == 0xff) return (long long)(sign | (mant ? 0x7e00u : 0x7c00u));
+    int e = (int)exp - 127 + 15;
+    if (e >= 31) return (long long)(sign | 0x7c00u);            // オーバーフローは Inf
+    if (e <= 0) {                                               // 非正規
+        if (e < -10) return (long long)sign;
+        unsigned m = mant | 0x800000u;
+        unsigned shift = (unsigned)(14 - e);
+        unsigned r = m >> shift;
+        if ((m >> (shift - 1)) & 1u) {
+            unsigned low = (1u << (shift - 1)) - 1u;
+            if ((m & low) || (r & 1u)) r++;
+        }
+        return (long long)(sign | r);
+    }
+    unsigned r = ((unsigned)e << 10) | (mant >> 13);
+    if ((mant >> 12) & 1u) { if ((mant & 0xfffu) || (r & 1u)) r++; }
+    return (long long)(sign | r);
+}
+
 static void emit_ginit_scalar(Type* t, int off, Expr* v) {
     int sz = ty_size(t);
     if (sz <= 0) sz = 8;
@@ -439,7 +471,9 @@ static void emit_ginit_scalar(Type* t, int off, Expr* v) {
             diag_error(v->line, v->col, "cannot evaluate floating-point initializer at compile time");
             return;
         }
-        if (t->kind == T_FLOAT) {
+        if (t->kind == T_HALF) {
+            gwrite_add(off, 2, half_bits(value), NULL);
+        } else if (t->kind == T_FLOAT) {
             float single = (float)value;
             uint32_t bits;
             memcpy(&bits, &single, sizeof(bits));
@@ -512,8 +546,7 @@ static void emit_ginit_from_value(Type* t, int off, Expr* v) {
                v->u.compound.init->kind == NK_INIT_LIST) {
         InitCur sub = { v->u.compound.init->u.init.items, v->u.compound.init->u.init.n, 0 };
         emit_ginit_object(t, off, &sub, true);
-    } else if (t && (t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_ARRAY) &&
-               v->kind == NK_INDEX && v->u.index.base && v->u.index.base->kind == NK_IDENT) {
+    } else if (v->kind == NK_INDEX && v->u.index.base && v->u.index.base->kind == NK_IDENT) {
         // constexpr 配列の要素を集成体の初期値として使う。
         int64_t idx = 0;
         Expr* init = ginit_find_initializer(v->u.index.base->u.ident.name);
@@ -539,6 +572,16 @@ static void emit_ginit_object(Type* t, int off, InitCur* c, bool is_top) {
             InitCur sub = { it->value->u.init.items, it->value->u.init.n, 0 };
             c->pos++;
             emit_ginit_object(t, off, &sub, true);
+            return;
+        }
+        //集成体そのものを初期化する式: PROJ[0] や constexpr オブジェクト名
+        if (!it->member && it->index < 0 && it->value &&
+            (it->value->kind == NK_INDEX || it->value->kind == NK_IDENT) &&
+            it->value->ty && (it->value->ty->kind == T_STRUCT || it->value->ty->kind == T_UNION ||
+                               it->value->ty->kind == T_ARRAY) &&
+            (t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_ARRAY)) {
+            c->pos++;
+            emit_ginit_from_value(t, off, it->value);
             return;
         }
         // 複合リテラルで集成体を初期化: (T){...}
@@ -643,7 +686,8 @@ static void emit_ginit_object(Type* t, int off, InitCur* c, bool is_top) {
         return;
     }
     if (c->pos >= c->n) return;
-    emit_ginit_scalar(t, off, c->items[c->pos].value);
+    // constexpr 変数名や配列要素もここで解決する(emit_ginit_from_value がフォールバックで scalar へ送る)
+    emit_ginit_from_value(t, off, c->items[c->pos].value);
     c->pos++;
 }
 
@@ -933,8 +977,27 @@ static void gen_addr(Expr* e) {
 }
 
 // %rax 指す場所の値を %rdx(整数) / %xmm0(浮動) へ
+// _Float16 は内部的に double で保持し、メモリとの受け渡しだけ F16C 命令で行う。
+static void gen_load_half_rax(void) {
+    emit("\tmovzwl\t(%%rax), %%edx");
+    emit("\tmovd\t%%edx, %%xmm1");
+    emit("\tvcvtph2ps\t%%xmm1, %%xmm0");
+    emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+}
+
+static void gen_store_half_rax(void) {
+    emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
+    emit("\tvcvtps2ph\t$0, %%xmm2, %%xmm2");
+    // %rdx は呼び出し側で値入れに使われることがあるので退避してから借りる。
+    emit("\tpushq\t%%rdx");
+    emit("\tmovd\t%%xmm2, %%edx");
+    emit("\tmovw\t%%dx, (%%rax)");
+    emit("\tpopq\t%%rdx");
+}
+
 static void load_val_from_rax(Type* t) {
     int sz = ty_size(t);
+    if (t && t->kind == T_HALF) { gen_load_half_rax(); return; }
     if (t && is_flt_ty(t)) {
         if (sz <= 4) emit("\tcvtss2sd\t(%%rax), %%xmm0");
         else emit("\tmovsd\t(%%rax), %%xmm0");
@@ -964,6 +1027,7 @@ static void gen_atomic_exchange_from_rcx(int size) {
 // %rax が指す場所へ %valreg(整数) / %xmm0(浮動) を格納
 static void store_val_to_rax_addr(Type* t, const char* valreg) {
     int sz = ty_size(t);
+    if (t && t->kind == T_HALF) { gen_store_half_rax(); return; }
     if (t && is_flt_ty(t)) {
         if (sz <= 4) {
             emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
@@ -1112,9 +1176,12 @@ static void gen_call(Expr* e) {
         }
         return;
     }
-    if (n > 24) { diag_error(e->line, e->col, "too many call arguments (max 24)"); n = 24; }
-    Type* argument_types[24];
-    int locations[24];
+    if (n > MAX_CALL_ARGS) {
+        diag_error(e->line, e->col, "too many call arguments (max %d)", MAX_CALL_ARGS);
+        n = MAX_CALL_ARGS;
+    }
+    Type* argument_types[MAX_CALL_ARGS];
+    int locations[MAX_CALL_ARGS];
     int nflt = 0, ngp = 0, nstack = 0, ncplx = 0;
     bool indirect = fn->kind != NK_IDENT || fn->var_slot > 0;
     if (indirect) {
@@ -1126,8 +1193,8 @@ static void gen_call(Expr* e) {
             e->u.call.args[i]->ty;
         argument_types[i] = type;
         if (is_cplx_ty(type)) ncplx++;
-        if (is_flt_ty(type) && nflt < 8) locations[i] = nflt++;
-        else if (!is_flt_ty(type) && ngp < 6) locations[i] = ngp++;
+        if (passes_in_xmm(type) && nflt < 8) locations[i] = nflt++;
+        else if (!passes_in_xmm(type) && ngp < 6) locations[i] = ngp++;
         else locations[i] = -1 - nstack++;
     }
     if (ncplx > 0) {
@@ -1158,7 +1225,7 @@ static void gen_call(Expr* e) {
             emit("\taddq\t$%d, %%rax", coff);
             sp_push_rax();   // 以降の引数評価で rsp が動くため値(絶対アドレス)を保存
             cplx_next += 16;
-        } else if (is_flt_ty(type)) {
+        } else if (passes_in_xmm(type)) {
             bool single = i < e->u.call.n_parameters && type->kind == T_FLOAT;
             gen_real_operand(a, single);
             if (single) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
@@ -1166,7 +1233,15 @@ static void gen_call(Expr* e) {
             emit("\tmovq\t%%xmm0, (%%rsp)");
             g_sp_depth += 8;
         } else {
-            gen_integer_conversion(a, type);
+            if (type && type->kind == T_HALF) {
+                // _Float16 引数: binary16 のビット列を GPR で渡す
+                gen_real_operand(a, false);
+                emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
+                emit("\tvcvtps2ph\t$0, %%xmm2, %%xmm2");
+                emit("\tmovd\t%%xmm2, %%eax");
+            } else {
+                gen_integer_conversion(a, type);
+            }
             sp_push_rax();
         }
     }
@@ -1174,7 +1249,7 @@ static void gen_call(Expr* e) {
     for (int i = 0; i < n; i++) {
         int location = locations[i];
         if (location < 0) continue;
-        if (is_flt_ty(argument_types[i]))
+        if (passes_in_xmm(argument_types[i]))
             emit("\tmovq\t%d(%%rsp), %%xmm%d", (n - 1 - i) * 8, location);
         else
             emit("\tmovq\t%d(%%rsp), %%%s", (n - 1 - i) * 8, argreg[location]);
@@ -1460,7 +1535,12 @@ static void gen_atomic_fetch_add(Type* type) {
 }
 
 static void gen_atomic_exchange_value(Expr* value, Type* type) {
-    if (is_flt_ty(type)) {
+    if (type->kind == T_HALF) {
+        gen_real_operand(value, false);
+        emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
+        emit("\tvcvtps2ph\t$0, %%xmm2, %%xmm2");
+        emit("\tmovd\t%%xmm2, %%ecx");
+    } else if (is_flt_ty(type)) {
         bool single = type->kind == T_FLOAT;
         gen_real_operand(value, single);
         if (single) {
@@ -1512,7 +1592,11 @@ static void gen_atomic_exchange(Expr* e) {
     gen_atomic_exchange_value(e->u.armw.val, type);
     sp_pop_reg("rax");
     gen_atomic_exchange_from_rcx(ty_size(type));
-    if (type->kind == T_FLOAT) {
+    if (type->kind == T_HALF) {
+        emit("\tmovd\t%%ecx, %%xmm1");
+        emit("\tvcvtph2ps\t%%xmm1, %%xmm0");
+        emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+    } else if (type->kind == T_FLOAT) {
         emit("\tmovd\t%%ecx, %%xmm0");
         emit("\tcvtss2sd\t%%xmm0, %%xmm0");
     } else if (is_flt_ty(type)) {
@@ -2907,6 +2991,13 @@ static void gen_stmt(Stmt* s) {
         g_continue_vla = save_continue_vla;
         return;
     }
+    case SK_CASE: {
+        // switch 本体の深い位置にあるラベル(miniz のコルーチン風マクロなど)。
+        // 比較チェーンから .Lcase%d へ飛んできるので、ここでラベルを打つ。
+        if (s->u.case_.nested) emit(".Lcase%d:", s->u.case_.label);
+        for (int i = 0; i < s->u.case_.n_body; i++) gen_stmt(s->u.case_.body[i]);
+        return;
+    }
     case SK_SWITCH: {
         // 単純な比較チェーン: 各 case へのジャンプを先に並べ、本体を出現順に並べる(fallthrough 対応)
         int l_end = new_label();
@@ -2917,18 +3008,23 @@ static void gen_stmt(Stmt* s) {
         for (int i = 0; i < s->u.switch_.n_body; i++) lcases[i] = new_label();
         // 比較チェーン
         int l_default = l_end;
+        int l_default_case = -1;          // 入れ子の default ラベル(末尾にラベルを出す)
         for (int i = 0; i < s->u.switch_.n_body; i++) {
             Stmt* c = s->u.switch_.body[i];
             if (c->kind != SK_CASE) continue;
+            bool placeholder = c->u.case_.nested && c->u.case_.n_body == 0;
             if (c->u.case_.is_default) {
-                l_default = lcases[i];
+                if (placeholder) l_default_case = c->u.case_.label;
+                else l_default = lcases[i];
             } else {
                 emit("\tmovabsq\t$%ld, %%rdx", (long)c->u.case_.value);
                 emit("\tcmpq\t%%rdx, %%rax");
-                emit("\tje\t.L%d", lcases[i]);
+                emit(placeholder ? "\tje\t.Lcase%d" : "\tje\t.L%d",
+                     placeholder ? c->u.case_.label : lcases[i]);
             }
         }
-        emit("\tjmp\t.L%d", l_default);
+        if (l_default_case >= 0) emit("\tjmp\t.Lcase%d", l_default_case);
+        else emit("\tjmp\t.L%d", l_default);
         Stmt* save_break_vla = g_break_vla;
         Stmt* entry = g_active_vla;
         g_break_vla = entry;
@@ -2940,6 +3036,7 @@ static void gen_stmt(Stmt* s) {
                 gen_stmt(c);
                 continue;
             }
+            if (c->u.case_.nested && c->u.case_.n_body == 0) continue;   // 入れ子ラベルは本体側で打つ
             emit(".L%d:", lcases[i]);
             for (int j = 0; j < c->u.case_.n_body; j++) gen_stmt(c->u.case_.body[j]);
         }
@@ -3007,9 +3104,6 @@ static void gen_stmt(Stmt* s) {
     case SK_LABEL:
         emit(".Luser_%d_%d:", g_cur_epilogue, s->u.label.id);
         return;
-    case SK_CASE:
-        for (int i = 0; i < s->u.case_.n_body; i++) gen_stmt(s->u.case_.body[i]);
-        return;
     default:
         emit("\t# unsupported stmt kind %d", (int)s->kind);
         return;
@@ -3030,7 +3124,7 @@ static void gen_function(FuncDef* fd) {
     if (variadic) {
         for (int i = 0; i < fd->n_params; i++) {
             Type* pt = fd->param_types[i];
-            if (is_flt_ty(pt)) {
+            if (passes_in_xmm(pt)) {
                 if (g_va_named_flt < 8) g_va_named_flt++;
                 else g_va_named_stack++;
             } else if (g_va_named_gp < 6) g_va_named_gp++;
@@ -3071,13 +3165,22 @@ static void gen_function(FuncDef* fd) {
     int named_gp = 0, named_fp = 0, stack_index = 0;
     for (int i = 0; i < fd->n_params; i++) {
         Type* type = fd->param_types[i];
-        bool floating = is_flt_ty(type);
+        bool floating = passes_in_xmm(type);
         int reg = floating ? named_fp++ : named_gp++;
         bool on_stack = reg >= (floating ? 8 : 6);
         int incoming = on_stack ? 16 + stack_index++ * 8 : 0;
         VarInfo* v = fd->param_slots[i] ? sema_var_at(fd->param_slots[i] - 1) : NULL;
         if (!v) continue;
 
+        if (type->kind == T_HALF) {
+            static const char* gp[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+            // GPR(またはスタック)の下位 16bit = binary16
+            if (on_stack) emit("\tmovq\t%d(%%%s), %%rax", incoming, g_incoming_frame_slot ? "r11" : "rbp");
+            else emit("\tmovq\t%%%s, %%rax", gp[reg]);
+            emit("\tmovw\t%%ax, %d(%%rbp)", v->offset);
+            (void)0;
+            continue;
+        }
         if (type->kind == T_FLOAT) {
             if (on_stack)
                 emit("\tmovss\t%d(%%%s), %%xmm8", incoming, g_incoming_frame_slot ? "r11" : "rbp");

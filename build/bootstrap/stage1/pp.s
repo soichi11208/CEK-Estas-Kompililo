@@ -2,7 +2,11 @@
 	.data
 	.balign	8
 g_macros:
-	.zero	294912
+	.zero	8
+	.data
+	.balign	4
+g_macros_cap:
+	.zero	4
 	.data
 	.balign	4
 g_n_macros:
@@ -156,8 +160,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_189
-.Lepi_189:
+	jmp	.Lepi_199
+.Lepi_199:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -203,8 +207,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_190
-.Lepi_190:
+	jmp	.Lepi_200
+.Lepi_200:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -294,8 +298,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_191
-.Lepi_191:
+	jmp	.Lepi_201
+.Lepi_201:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -330,7 +334,7 @@ buf_init:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.Lepi_270:
+.Lepi_287:
 	leave
 	ret
 	.size	buf_init, .-buf_init
@@ -465,7 +469,7 @@ buf_ensure:
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
 .L6:
-.Lepi_271:
+.Lepi_288:
 	leave
 	ret
 	.size	buf_ensure, .-buf_ensure
@@ -536,7 +540,7 @@ buf_putc:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.Lepi_272:
+.Lepi_289:
 	leave
 	ret
 	.size	buf_putc, .-buf_putc
@@ -565,7 +569,7 @@ buf_putn:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L12
-	jmp	.Lepi_273
+	jmp	.Lepi_290
 .L12:
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -638,7 +642,7 @@ buf_putn:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.Lepi_273:
+.Lepi_290:
 	leave
 	ret
 	.size	buf_putn, .-buf_putn
@@ -662,7 +666,7 @@ buf_puts:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L14
-	jmp	.Lepi_274
+	jmp	.Lepi_291
 .L14:
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -685,7 +689,7 @@ buf_puts:
 	call	buf_putn
 	addq	$8, %rsp
 	addq	$24, %rsp
-.Lepi_274:
+.Lepi_291:
 	leave
 	ret
 	.size	buf_puts, .-buf_puts
@@ -722,7 +726,7 @@ macro_lookup:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
@@ -748,7 +752,7 @@ macro_lookup:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
@@ -787,10 +791,10 @@ macro_lookup:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
-	jmp	.Lepi_275
+	jmp	.Lepi_292
 .L19:
 .L17:
 	leaq	-24(%rbp), %rax
@@ -805,8 +809,8 @@ macro_lookup:
 	jmp	.L15
 .L16:
 	movq	$0, %rax
-	jmp	.Lepi_275
-.Lepi_275:
+	jmp	.Lepi_292
+.Lepi_292:
 	leave
 	ret
 	.size	macro_lookup, .-macro_lookup
@@ -898,8 +902,8 @@ macro_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_276
-.Lepi_276:
+	jmp	.Lepi_293
+.Lepi_293:
 	leave
 	ret
 	.size	macro_defined, .-macro_defined
@@ -934,7 +938,7 @@ macro_undef:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
@@ -964,7 +968,7 @@ macro_undef:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	addq	$264, %rax
@@ -981,7 +985,7 @@ macro_undef:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	addq	$272, %rax
@@ -998,7 +1002,7 @@ macro_undef:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
@@ -1014,7 +1018,7 @@ macro_undef:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
@@ -1058,7 +1062,7 @@ macro_undef:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.Lepi_277
+	jmp	.Lepi_294
 .L27:
 .L25:
 	leaq	-16(%rbp), %rax
@@ -1072,7 +1076,7 @@ macro_undef:
 	movq	%r8, %rax
 	jmp	.L23
 .L24:
-.Lepi_277:
+.Lepi_294:
 	leave
 	ret
 	.size	macro_undef, .-macro_undef
@@ -1081,7 +1085,7 @@ macro_undef:
 macro_define:
 	pushq	%rbp
 	movq	%rsp, %rbp
-	subq	$48, %rsp
+	subq	$64, %rsp
 	movq	%rdi, %rax
 	movq	%rax, -8(%rbp)
 	movq	%rsi, %rax
@@ -1102,7 +1106,7 @@ macro_define:
 	addq	$8, %rsp
 	movslq	g_n_macros(%rip), %rax
 	pushq	%rax
-	movq	$1024, %rax
+	movslq	g_macros_cap(%rip), %rax
 	movq	%rax, %rcx
 	popq	%rax
 	cmpq	%rcx, %rax
@@ -1113,43 +1117,100 @@ macro_define:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L29
-	movslq	-40(%rbp), %rax
+	movslq	g_macros_cap(%rip), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L30
+	movslq	g_macros_cap(%rip), %rax
+	pushq	%rax
+	movq	$2, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	imulq	%rcx, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
+	jmp	.L31
+.L30:
+	movq	$1024, %rax
+.L31:
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, -48(%rbp)
+	leaq	g_macros(%rip), %rax
+	pushq	%rax
+	movq	g_macros(%rip), %rax
+	pushq	%rax
+	movq	$288, %rax
+	pushq	%rax
+	movslq	-48(%rbp), %rax
+	movq	%rax, %rcx
+	popq	%rax
+	imulq	%rcx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	xrealloc
+	addq	$8, %rsp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	popq	%rax
+	movq	%rdx, (%rax)
+	movq	%rdx, %rax
+	movq	g_macros(%rip), %rax
+	pushq	%rax
+	movslq	g_macros_cap(%rip), %rax
+	movq	%rax, %rcx
+	popq	%rax
+	imulq	$288, %rcx, %rcx
+	addq	%rcx, %rax
 	pushq	%rax
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC43(%rip), %rax
+	movq	$288, %rax
+	pushq	%rax
+	movslq	-48(%rbp), %rax
+	pushq	%rax
+	movslq	g_macros_cap(%rip), %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	imulq	%rcx, %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
 	movq	0(%rsp), %rdx
 	subq	$8, %rsp
 	movl	$0, %eax
-	call	diag_error
+	call	memset
 	addq	$8, %rsp
 	addq	$24, %rsp
-	movq	-24(%rbp), %rax
+	leaq	g_macros_cap(%rip), %rax
 	pushq	%rax
-	movq	0(%rsp), %rdi
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	free
-	addq	$8, %rsp
-	addq	$8, %rsp
-	movq	-32(%rbp), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	free
-	addq	$8, %rsp
-	addq	$8, %rsp
-	jmp	.Lepi_278
+	movslq	-48(%rbp), %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movl	%edx, (%rax)
+	movq	%rdx, %rax
 .L29:
 	leaq	g_n_macros(%rip), %rax
 	movq	%rax, %rcx
@@ -1163,11 +1224,11 @@ macro_define:
 	movq	%rax, %rcx
 	imulq	$288, %rcx, %rcx
 	pushq	%rcx
-	leaq	g_macros(%rip), %rax
+	movq	g_macros(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
-	movq	%rax, -48(%rbp)
-	movq	-48(%rbp), %rax
+	movq	%rax, -56(%rbp)
+	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
 	movq	%rax, %rdx
@@ -1184,7 +1245,7 @@ macro_define:
 	call	memset
 	addq	$8, %rsp
 	addq	$24, %rsp
-	movq	-48(%rbp), %rax
+	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -1198,7 +1259,7 @@ macro_define:
 	call	strlcpy
 	addq	$8, %rsp
 	addq	$24, %rsp
-	movq	-48(%rbp), %rax
+	movq	-56(%rbp), %rax
 	addq	$256, %rax
 	pushq	%rax
 	movzbl	-16(%rbp), %eax
@@ -1209,7 +1270,7 @@ macro_define:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	movq	-48(%rbp), %rax
+	movq	-56(%rbp), %rax
 	addq	$264, %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -1217,7 +1278,7 @@ macro_define:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	movq	-48(%rbp), %rax
+	movq	-56(%rbp), %rax
 	addq	$272, %rax
 	pushq	%rax
 	movq	-32(%rbp), %rax
@@ -1225,7 +1286,7 @@ macro_define:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	movq	-48(%rbp), %rax
+	movq	-56(%rbp), %rax
 	addq	$280, %rax
 	pushq	%rax
 	movslq	-40(%rbp), %rax
@@ -1236,7 +1297,7 @@ macro_define:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.Lepi_278:
+.Lepi_295:
 	leave
 	ret
 	.size	macro_define, .-macro_define
@@ -1248,8 +1309,8 @@ skip_ws_comment:
 	subq	$16, %rsp
 	movq	%rdi, %rax
 	movq	%rax, -8(%rbp)
-.L30:
-.L33:
+.L32:
+.L35:
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1273,89 +1334,7 @@ skip_ws_comment:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L34
-	leaq	-8(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L33
-.L34:
-	movq	$0, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L37
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L37:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
 	je	.L36
-.L38:
-	movq	-8(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L40
-	movq	-8(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L40:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L39
 	leaq	-8(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -1364,9 +1343,7 @@ skip_ws_comment:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L38
-.L39:
-	jmp	.L32
+	jmp	.L35
 .L36:
 	movq	$0, %rax
 	movq	%rax, %rcx
@@ -1387,67 +1364,7 @@ skip_ws_comment:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L43
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L43:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L42
-	leaq	-8(%rbp), %rax
-	pushq	%rax
-	movq	(%rax), %rdx
-	pushq	%rdx
-	movq	$2, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movq	%rdx, (%rax)
-	movq	%rdx, %rax
-.L44:
-	movq	-8(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L46
-	movq	-8(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L47
+	je	.L39
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -1466,20 +1383,40 @@ skip_ws_comment:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L47:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	xorq	$1, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L46:
+.L39:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L45
+	je	.L38
+.L40:
+	movq	-8(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L42
+	movq	-8(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L42:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L41
 	leaq	-8(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -1488,8 +1425,75 @@ skip_ws_comment:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L44
+	jmp	.L40
+.L41:
+	jmp	.L34
+.L38:
+	movq	$0, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L45
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L45:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L44
+	leaq	-8(%rbp), %rax
+	pushq	%rax
+	movq	(%rax), %rdx
+	pushq	%rdx
+	movq	$2, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movq	%rdx, (%rax)
+	movq	%rdx, %rax
+.L46:
+	movq	-8(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L48
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1504,7 +1508,7 @@ skip_ws_comment:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L50
+	je	.L49
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -1523,12 +1527,69 @@ skip_ws_comment:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L50:
+.L49:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	xorq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L48:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L49
+	je	.L47
+	leaq	-8(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L46
+.L47:
+	movq	-8(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L52
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L52:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L51
 	leaq	-8(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -1541,16 +1602,16 @@ skip_ws_comment:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L49:
+.L51:
+	jmp	.L34
+.L44:
+	jmp	.L33
+.L34:
 	jmp	.L32
-.L42:
-	jmp	.L31
-.L32:
-	jmp	.L30
-.L31:
+.L33:
 	movq	-8(%rbp), %rax
-	jmp	.Lepi_279
-.Lepi_279:
+	jmp	.Lepi_296
+.Lepi_296:
 	leave
 	ret
 	.size	skip_ws_comment, .-skip_ws_comment
@@ -1589,7 +1650,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L53
+	je	.L55
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1604,7 +1665,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L54
+	je	.L56
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -1632,7 +1693,7 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L54:
+.L56:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -1640,15 +1701,15 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L53:
+.L55:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L52
+	je	.L54
 	movq	-8(%rbp), %rax
-	jmp	.Lepi_280
-.L52:
+	jmp	.Lepi_297
+.L54:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -1656,7 +1717,7 @@ pp_number_end:
 	popq	%rax
 	addq	%rcx, %rax
 	movq	%rax, -16(%rbp)
-.L55:
+.L57:
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1664,7 +1725,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L56
+	je	.L58
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1688,7 +1749,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L60
+	jne	.L62
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1702,12 +1763,12 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L60:
+.L62:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L59
+	jne	.L61
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1721,12 +1782,12 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L59:
+.L61:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L57
+	je	.L59
 	leaq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -1735,8 +1796,8 @@ pp_number_end:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L58
-.L57:
+	jmp	.L60
+.L59:
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1751,7 +1812,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L63
+	je	.L65
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -1780,7 +1841,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L64
+	jne	.L66
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -1799,16 +1860,16 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L64:
+.L66:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L63:
+.L65:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L61
+	je	.L63
 	leaq	-16(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -1821,8 +1882,8 @@ pp_number_end:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L62
-.L61:
+	jmp	.L64
+.L63:
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1837,7 +1898,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L68
+	jne	.L70
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -1851,12 +1912,12 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L68:
+.L70:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L67
+	je	.L69
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -1880,7 +1941,7 @@ pp_number_end:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L71
+	jne	.L73
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -1903,12 +1964,12 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L71:
+.L73:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L70
+	jne	.L72
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -1931,12 +1992,12 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L70:
+.L72:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L69
+	jne	.L71
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -1959,16 +2020,16 @@ pp_number_end:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L71:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L69:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L67:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L65
+	je	.L67
 	leaq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -1977,17 +2038,17 @@ pp_number_end:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L66
-.L65:
-	jmp	.L56
-.L66:
-.L62:
+	jmp	.L68
+.L67:
+	jmp	.L58
+.L68:
+.L64:
+.L60:
+	jmp	.L57
 .L58:
-	jmp	.L55
-.L56:
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_280
-.Lepi_280:
+	jmp	.Lepi_297
+.Lepi_297:
 	leave
 	ret
 	.size	pp_number_end, .-pp_number_end
@@ -2018,7 +2079,7 @@ pp_literal_quote:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L75
+	je	.L77
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2037,12 +2098,12 @@ pp_literal_quote:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L75:
+.L77:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L74
+	je	.L76
 	movq	$2, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2062,7 +2123,7 @@ pp_literal_quote:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L76
+	jne	.L78
 	movq	$2, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2081,24 +2142,24 @@ pp_literal_quote:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L78:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L76:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L74:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L73
+	je	.L75
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$2, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	addq	%rcx, %rax
-	jmp	.Lepi_281
-.L73:
+	jmp	.Lepi_298
+.L75:
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2118,7 +2179,7 @@ pp_literal_quote:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L81
+	jne	.L83
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2137,12 +2198,12 @@ pp_literal_quote:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L81:
+.L83:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L80
+	jne	.L82
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2161,68 +2222,68 @@ pp_literal_quote:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L80:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L79
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$34, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L82
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$39, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
 .L82:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L79:
+	testq	%rax, %rax
+	je	.L81
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$34, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L78
+	jne	.L84
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$39, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L84:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L81:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L80
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	addq	%rcx, %rax
-	jmp	.Lepi_281
-.L78:
+	jmp	.Lepi_298
+.L80:
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2237,7 +2298,7 @@ pp_literal_quote:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L85
+	jne	.L87
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2251,18 +2312,18 @@ pp_literal_quote:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L85:
+.L87:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L84
+	je	.L86
 	movq	-8(%rbp), %rax
-	jmp	.Lepi_281
-.L84:
+	jmp	.Lepi_298
+.L86:
 	movq	$0, %rax
-	jmp	.Lepi_281
-.Lepi_281:
+	jmp	.Lepi_298
+.Lepi_298:
 	leave
 	ret
 	.size	pp_literal_quote, .-pp_literal_quote
@@ -2302,7 +2363,7 @@ copy_literal:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L86:
+.L88:
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2310,7 +2371,7 @@ copy_literal:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L87
+	je	.L89
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2325,7 +2386,7 @@ copy_literal:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L90
+	je	.L92
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2337,12 +2398,12 @@ copy_literal:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L90:
+.L92:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L89
+	je	.L91
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-16(%rbp), %rax
@@ -2385,8 +2446,8 @@ copy_literal:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L86
-.L89:
+	jmp	.L88
+.L91:
 	movq	-16(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2401,7 +2462,7 @@ copy_literal:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L92
+	je	.L94
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-16(%rbp), %rax
@@ -2424,8 +2485,8 @@ copy_literal:
 	call	buf_putc
 	addq	$16, %rsp
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_282
-.L92:
+	jmp	.Lepi_299
+.L94:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-16(%rbp), %rax
@@ -2447,11 +2508,11 @@ copy_literal:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L86
-.L87:
+	jmp	.L88
+.L89:
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_282
-.Lepi_282:
+	jmp	.Lepi_299
+.Lepi_299:
 	leave
 	ret
 	.size	copy_literal, .-copy_literal
@@ -2480,7 +2541,7 @@ find_close_paren:
 	movq	%rax, -32(%rbp)
 	movq	-8(%rbp), %rax
 	movq	%rax, -40(%rbp)
-.L93:
+.L95:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2488,13 +2549,13 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L94
+	je	.L96
 	movzbl	-24(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L97
+	je	.L99
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2509,7 +2570,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L99
+	je	.L101
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -2518,8 +2579,8 @@ find_close_paren:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L95
-.L99:
+	jmp	.L97
+.L101:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2534,7 +2595,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L101
+	je	.L103
 	leaq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -2545,15 +2606,15 @@ find_close_paren:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L101:
-	jmp	.L95
-.L97:
+.L103:
+	jmp	.L97
+.L99:
 	movzbl	-32(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L103
+	je	.L105
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2568,7 +2629,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L105
+	je	.L107
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -2577,8 +2638,8 @@ find_close_paren:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L95
-.L105:
+	jmp	.L97
+.L107:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2593,7 +2654,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L107
+	je	.L109
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -2604,9 +2665,9 @@ find_close_paren:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L107:
-	jmp	.L95
-.L103:
+.L109:
+	jmp	.L97
+.L105:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -2628,7 +2689,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L109
+	je	.L111
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -2641,8 +2702,8 @@ find_close_paren:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L95
-.L109:
+	jmp	.L97
+.L111:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2657,7 +2718,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L111
+	je	.L113
 	leaq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -2668,8 +2729,8 @@ find_close_paren:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L95
-.L111:
+	jmp	.L97
+.L113:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2684,7 +2745,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L113
+	je	.L115
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -2695,86 +2756,7 @@ find_close_paren:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L95
-.L113:
-	movq	-40(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L116
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-40(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L116:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L115
-.L117:
-	movq	-40(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L119
-	movq	-40(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L119:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L118
-	leaq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L117
-.L118:
-	jmp	.L95
+	jmp	.L97
 .L115:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
@@ -2790,7 +2772,86 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L122
+	je	.L118
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-40(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L118:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L117
+.L119:
+	movq	-40(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L121
+	movq	-40(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L121:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L120
+	leaq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L119
+.L120:
+	jmp	.L97
+.L117:
+	movq	-40(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L124
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2809,12 +2870,12 @@ find_close_paren:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L122:
+.L124:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L121
+	je	.L123
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -2827,7 +2888,7 @@ find_close_paren:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L123:
+.L125:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2835,7 +2896,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L125
+	je	.L127
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2850,7 +2911,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L126
+	je	.L128
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2869,7 +2930,7 @@ find_close_paren:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L126:
+.L128:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -2877,12 +2938,12 @@ find_close_paren:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L125:
+.L127:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L124
+	je	.L126
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -2891,8 +2952,8 @@ find_close_paren:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L123
-.L124:
+	jmp	.L125
+.L126:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2907,7 +2968,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L129
+	je	.L131
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -2926,12 +2987,12 @@ find_close_paren:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L129:
+.L131:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L128
+	je	.L130
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -2940,9 +3001,9 @@ find_close_paren:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L128:
-	jmp	.L95
-.L121:
+.L130:
+	jmp	.L97
+.L123:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2957,7 +3018,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L130
+	je	.L132
 	leaq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -2967,8 +3028,8 @@ find_close_paren:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L131
-.L130:
+	jmp	.L133
+.L132:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -2983,7 +3044,7 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L133
+	je	.L135
 	leaq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -3005,13 +3066,13 @@ find_close_paren:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L135
+	je	.L137
 	movq	-40(%rbp), %rax
-	jmp	.Lepi_283
+	jmp	.Lepi_300
+.L137:
 .L135:
 .L133:
-.L131:
-.L95:
+.L97:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -3020,11 +3081,11 @@ find_close_paren:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L93
-.L94:
+	jmp	.L95
+.L96:
 	movq	$0, %rax
-	jmp	.Lepi_283
-.Lepi_283:
+	jmp	.Lepi_300
+.Lepi_300:
 	leave
 	ret
 	.size	find_close_paren, .-find_close_paren
@@ -3066,7 +3127,7 @@ split_top_level:
 	movq	%rax, -72(%rbp)
 	movq	$0, %rax
 	movq	%rax, -80(%rbp)
-.L136:
+.L138:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3079,13 +3140,13 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L137
+	je	.L139
 	movzbl	-56(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L140
+	je	.L142
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3105,7 +3166,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L142
+	je	.L144
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -3114,8 +3175,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L138
-.L142:
+	jmp	.L140
+.L144:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3135,7 +3196,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L144
+	je	.L146
 	leaq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -3146,15 +3207,15 @@ split_top_level:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L144:
-	jmp	.L138
-.L140:
+.L146:
+	jmp	.L140
+.L142:
 	movzbl	-64(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L146
+	je	.L148
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3174,7 +3235,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L148
+	je	.L150
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -3183,8 +3244,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L138
-.L148:
+	jmp	.L140
+.L150:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3204,7 +3265,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L150
+	je	.L152
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -3215,9 +3276,9 @@ split_top_level:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L150:
-	jmp	.L138
-.L146:
+.L152:
+	jmp	.L140
+.L148:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -3249,7 +3310,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L152
+	je	.L154
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-88(%rbp), %rax
@@ -3267,8 +3328,8 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L138
-.L152:
+	jmp	.L140
+.L154:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3288,7 +3349,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L154
+	je	.L156
 	leaq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -3299,8 +3360,8 @@ split_top_level:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L138
-.L154:
+	jmp	.L140
+.L156:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3320,7 +3381,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L156
+	je	.L158
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -3331,106 +3392,7 @@ split_top_level:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L138
-.L156:
-	movq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L159
-	movq	-80(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L159:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L158
-.L160:
-	movq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L162
-	movq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L162:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L161
-	leaq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L160
-.L161:
-	jmp	.L138
+	jmp	.L140
 .L158:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
@@ -3451,82 +3413,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L165
-	movq	-80(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L165:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L164
-	leaq	-80(%rbp), %rax
-	pushq	%rax
-	movq	(%rax), %rdx
-	pushq	%rdx
-	movq	$2, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movq	%rdx, (%rax)
-	movq	%rdx, %rax
-.L166:
-	movq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L168
-	movq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L169
+	je	.L161
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -3550,30 +3437,13 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L169:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	xorq	$1, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L168:
+.L161:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L167
-	leaq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L166
-.L167:
+	je	.L160
+.L162:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3586,7 +3456,31 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L171
+	je	.L164
+	movq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L164:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L163
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -3595,9 +3489,176 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
+	jmp	.L162
+.L163:
+	jmp	.L140
+.L160:
+	movq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L167
+	movq	-80(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L167:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L166
+	leaq	-80(%rbp), %rax
+	pushq	%rax
+	movq	(%rax), %rdx
+	pushq	%rdx
+	movq	$2, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movq	%rdx, (%rax)
+	movq	%rdx, %rax
+.L168:
+	movq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L170
+	movq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L171
+	movq	-80(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L171:
-	jmp	.L138
-.L164:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	xorq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L170:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L169
+	leaq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L168
+.L169:
+	movq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L173
+	leaq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+.L173:
+	jmp	.L140
+.L166:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3617,7 +3678,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L175
+	jne	.L177
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3636,12 +3697,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L175:
+.L177:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L174
+	jne	.L176
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3660,12 +3721,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L174:
+.L176:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L172
+	je	.L174
 	leaq	-48(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -3675,8 +3736,8 @@ split_top_level:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L173
-.L172:
+	jmp	.L175
+.L174:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3696,7 +3757,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L179
+	jne	.L181
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3715,12 +3776,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L179:
+.L181:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L178
+	jne	.L180
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3739,12 +3800,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L178:
+.L180:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L176
+	je	.L178
 	leaq	-48(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -3754,8 +3815,8 @@ split_top_level:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L177
-.L176:
+	jmp	.L179
+.L178:
 	movq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -3775,7 +3836,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L182
+	je	.L184
 	movslq	-48(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -3787,12 +3848,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L182:
+.L184:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L181
+	je	.L183
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -3850,7 +3911,7 @@ split_top_level:
 	movq	%rdx, %rax
 	movq	-104(%rbp), %rax
 	movq	%rax, -112(%rbp)
-.L183:
+.L185:
 	movq	-112(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -3865,7 +3926,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L187
+	jne	.L189
 	movq	-112(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -3879,12 +3940,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L187:
+.L189:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L186
+	jne	.L188
 	movq	-112(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -3898,12 +3959,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L186:
+.L188:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L185
+	jne	.L187
 	movq	-112(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -3917,12 +3978,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L185:
+.L187:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L184
+	je	.L186
 	leaq	-112(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -3931,8 +3992,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L183
-.L184:
+	jmp	.L185
+.L186:
 	movq	-112(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -3942,7 +4003,7 @@ split_top_level:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	%rax, -120(%rbp)
-.L188:
+.L190:
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -3955,7 +4016,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L190
+	je	.L192
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -3976,6 +4037,64 @@ split_top_level:
 	cmpq	%rcx, %rax
 	sete	%al
 	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L195
+	movq	-120(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-112(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$9, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L195:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L194
+	movq	-120(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-112(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$13, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L194:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -3995,7 +4114,7 @@ split_top_level:
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	movq	$9, %rax
+	movq	$10, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	cmpq	%rcx, %rax
@@ -4008,70 +4127,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L192
-	movq	-120(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-112(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$13, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
 .L192:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L191
-	movq	-120(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-112(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L191:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L190:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L189
+	je	.L191
 	leaq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -4080,8 +4141,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L188
-.L189:
+	jmp	.L190
+.L191:
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -4137,13 +4198,13 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L194
+	je	.L196
 	movq	-32(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L197
+	je	.L199
 	movslq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -4167,7 +4228,7 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L197:
+.L199:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -4189,8 +4250,8 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L195
-.L194:
+	jmp	.L197
+.L196:
 	movq	-128(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4199,7 +4260,7 @@ split_top_level:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L195:
+.L197:
 	movq	-104(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4220,10 +4281,10 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L181:
-.L177:
-.L173:
-.L138:
+.L183:
+.L179:
+.L175:
+.L140:
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -4232,8 +4293,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L136
-.L137:
+	jmp	.L138
+.L139:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -4298,7 +4359,7 @@ split_top_level:
 	movq	%rdx, %rax
 	movq	-144(%rbp), %rax
 	movq	%rax, -152(%rbp)
-.L198:
+.L200:
 	movq	-152(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4313,7 +4374,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L202
+	jne	.L204
 	movq	-152(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4327,12 +4388,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L202:
+.L204:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L201
+	jne	.L203
 	movq	-152(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4346,12 +4407,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L201:
+.L203:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L200
+	jne	.L202
 	movq	-152(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4365,12 +4426,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L200:
+.L202:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L199
+	je	.L201
 	leaq	-152(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -4379,8 +4440,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L198
-.L199:
+	jmp	.L200
+.L201:
 	movq	-152(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4390,7 +4451,7 @@ split_top_level:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	%rax, -160(%rbp)
-.L203:
+.L205:
 	movq	-160(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -4403,7 +4464,7 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L205
+	je	.L207
 	movq	-160(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -4424,6 +4485,64 @@ split_top_level:
 	cmpq	%rcx, %rax
 	sete	%al
 	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L210
+	movq	-160(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-152(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$9, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L210:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L209
+	movq	-160(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-152(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$13, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L209:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -4443,7 +4562,7 @@ split_top_level:
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	movq	$9, %rax
+	movq	$10, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	cmpq	%rcx, %rax
@@ -4456,70 +4575,12 @@ split_top_level:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L207
-	movq	-160(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-152(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$13, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
 .L207:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L206
-	movq	-160(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-152(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L206:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L205:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L204
+	je	.L206
 	leaq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -4528,8 +4589,8 @@ split_top_level:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L203
-.L204:
+	jmp	.L205
+.L206:
 	movq	-160(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -4585,13 +4646,13 @@ split_top_level:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L209
+	je	.L211
 	movq	-32(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L212
+	je	.L214
 	movslq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -4615,7 +4676,7 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L212:
+.L214:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -4637,8 +4698,8 @@ split_top_level:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L210
-.L209:
+	jmp	.L212
+.L211:
 	movq	-168(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4647,7 +4708,7 @@ split_top_level:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L210:
+.L212:
 	movq	-144(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4660,8 +4721,8 @@ split_top_level:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_284
-.Lepi_284:
+	jmp	.Lepi_301
+.Lepi_301:
 	leave
 	ret
 	.size	split_top_level, .-split_top_level
@@ -4696,7 +4757,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L213:
+.L215:
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4704,7 +4765,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L214
+	je	.L216
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4728,7 +4789,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L216
+	je	.L218
 	leaq	-24(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -4748,7 +4809,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L218
+	je	.L220
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$32, %rax
@@ -4761,9 +4822,9 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
+.L220:
+	jmp	.L215
 .L218:
-	jmp	.L213
-.L216:
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -4785,7 +4846,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L220
+	je	.L222
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -4812,8 +4873,8 @@ stringify_argument:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L213
-.L220:
+	jmp	.L215
+.L222:
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4828,7 +4889,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L223
+	jne	.L225
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4842,12 +4903,12 @@ stringify_argument:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L223:
+.L225:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L222
+	je	.L224
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4867,7 +4928,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L225
+	je	.L227
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -4880,7 +4941,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L225:
+.L227:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-24(%rbp), %rax
@@ -4902,7 +4963,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L226:
+.L228:
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -4910,7 +4971,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L227
+	je	.L229
 	leaq	-24(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -4937,7 +4998,7 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L230
+	jne	.L232
 	movsbq	-48(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -4949,12 +5010,12 @@ stringify_argument:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L230:
+.L232:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L229
+	je	.L231
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -4967,7 +5028,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L229:
+.L231:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movsbq	-48(%rbp), %rax
@@ -4992,9 +5053,9 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L232
-	jmp	.L227
-.L232:
+	je	.L234
+	jmp	.L229
+.L234:
 	movsbq	-48(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -5007,53 +5068,53 @@ stringify_argument:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L235
-	movq	-24(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L235:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L234
-	movq	-24(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$34, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L238
-	movq	-24(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$92, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L238:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
 	je	.L237
+	movq	-24(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L237:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L236
+	movq	-24(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$34, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L240
+	movq	-24(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$92, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L240:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L239
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -5066,7 +5127,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L237:
+.L239:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-24(%rbp), %rax
@@ -5088,11 +5149,11 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L234:
-	jmp	.L226
-.L227:
-	jmp	.L213
-.L222:
+.L236:
+	jmp	.L228
+.L229:
+	jmp	.L215
+.L224:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-24(%rbp), %rax
@@ -5114,8 +5175,8 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L213
-.L214:
+	jmp	.L215
+.L216:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$34, %rax
@@ -5128,7 +5189,7 @@ stringify_argument:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.Lepi_285:
+.Lepi_302:
 	leave
 	ret
 	.size	stringify_argument, .-stringify_argument
@@ -5166,7 +5227,7 @@ substitute_args:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -72(%rbp)
-.L239:
+.L241:
 	movslq	-72(%rbp), %rax
 	pushq	%rax
 	movslq	-32(%rbp), %rax
@@ -5179,7 +5240,39 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L240
+	je	.L242
+	movslq	-72(%rbp), %rax
+	movq	%rax, %rcx
+	imulq	$8, %rcx, %rcx
+	pushq	%rcx
+	movq	-24(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC43(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	strcmp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L246
 	movslq	-72(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -5210,44 +5303,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L244
-	movslq	-72(%rbp), %rax
-	movq	%rax, %rcx
-	imulq	$8, %rcx, %rcx
-	pushq	%rcx
-	movq	-24(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC45(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	strcmp
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L244:
+.L246:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L243
+	je	.L245
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movslq	-72(%rbp), %rax
@@ -5258,8 +5319,8 @@ substitute_args:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
+.L245:
 .L243:
-.L241:
 	leaq	-72(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -5269,8 +5330,8 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L239
-.L240:
+	jmp	.L241
+.L242:
 	movq	-16(%rbp), %rax
 	movq	%rax, -80(%rbp)
 	movq	$0, %rax
@@ -5278,7 +5339,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	movq	%rax, -88(%rbp)
-.L245:
+.L247:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5286,7 +5347,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L246
+	je	.L248
 	movzbl	-88(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -5321,7 +5382,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L249
+	je	.L251
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5340,13 +5401,13 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L249:
+.L251:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L248
-.L250:
+	je	.L250
+.L252:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5354,7 +5415,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L252
+	je	.L254
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5368,12 +5429,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L252:
+.L254:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L251
+	je	.L253
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -5382,10 +5443,10 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L250
-.L251:
-	jmp	.L245
-.L248:
+	jmp	.L252
+.L253:
+	jmp	.L247
+.L250:
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5405,7 +5466,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L255
+	je	.L257
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5424,12 +5485,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L255:
+.L257:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L254
+	je	.L256
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -5442,7 +5503,7 @@ substitute_args:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L256:
+.L258:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5450,7 +5511,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L258
+	je	.L260
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5470,7 +5531,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L259
+	je	.L261
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5489,7 +5550,7 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L259:
+.L261:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -5497,12 +5558,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L258:
+.L260:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L257
+	je	.L259
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -5511,8 +5572,8 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L256
-.L257:
+	jmp	.L258
+.L259:
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5532,7 +5593,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L262
+	je	.L264
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5551,12 +5612,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L262:
+.L264:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L261
+	je	.L263
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -5569,9 +5630,9 @@ substitute_args:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L261:
-	jmp	.L245
-.L254:
+.L263:
+	jmp	.L247
+.L256:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -5593,7 +5654,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L264
+	je	.L266
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -5620,8 +5681,8 @@ substitute_args:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L245
-.L264:
+	jmp	.L247
+.L266:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -5636,7 +5697,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L266
+	je	.L268
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -5673,245 +5734,7 @@ substitute_args:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L245
-.L266:
-	movq	$0, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-80(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$35, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L269
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-80(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$35, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L269:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L268
-.L270:
-	movq	-8(%rbp), %rax
-	addq	$8, %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	seta	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L272
-	movq	-8(%rbp), %rax
-	addq	$8, %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$32, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L273
-	movq	-8(%rbp), %rax
-	addq	$8, %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$9, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L273:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L272:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L271
-	movq	-8(%rbp), %rax
-	addq	$8, %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	subq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L270
-.L271:
-	movq	-8(%rbp), %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L275
-	movq	-8(%rbp), %rax
-	addq	$8, %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	movq	(%rax), %rdx
-	movq	%rdx, %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movsbq	%dl, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-.L275:
-	leaq	-80(%rbp), %rax
-	pushq	%rax
-	movq	(%rax), %rdx
-	pushq	%rdx
-	movq	$2, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movq	%rdx, (%rax)
-	movq	%rdx, %rax
-.L276:
-	movq	-80(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$32, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L278
-	movq	-80(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$9, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L278:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L277
-	leaq	-80(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L276
-.L277:
-	leaq	-88(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-	jmp	.L245
+	jmp	.L247
 .L268:
 	movq	$0, %rax
 	movq	%rax, %rcx
@@ -5932,7 +5755,245 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L281
+	je	.L271
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-80(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$35, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L271:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L270
+.L272:
+	movq	-8(%rbp), %rax
+	addq	$8, %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	seta	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L274
+	movq	-8(%rbp), %rax
+	addq	$8, %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$32, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L275
+	movq	-8(%rbp), %rax
+	addq	$8, %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$9, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L275:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L274:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L273
+	movq	-8(%rbp), %rax
+	addq	$8, %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	subq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L272
+.L273:
+	movq	-8(%rbp), %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L277
+	movq	-8(%rbp), %rax
+	addq	$8, %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	movq	(%rax), %rdx
+	movq	%rdx, %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movsbq	%dl, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+.L277:
+	leaq	-80(%rbp), %rax
+	pushq	%rax
+	movq	(%rax), %rdx
+	pushq	%rdx
+	movq	$2, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movq	%rdx, (%rax)
+	movq	%rdx, %rax
+.L278:
+	movq	-80(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$32, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L280
+	movq	-80(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$9, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L280:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L279
+	leaq	-80(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L278
+.L279:
+	leaq	-88(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+	jmp	.L247
+.L270:
+	movq	$0, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-80(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$35, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L283
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -5951,12 +6012,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L281:
+.L283:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L280
+	je	.L282
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -5964,7 +6025,7 @@ substitute_args:
 	popq	%rax
 	addq	%rcx, %rax
 	movq	%rax, -120(%rbp)
-.L282:
+.L284:
 	movq	-120(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5979,7 +6040,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L284
+	jne	.L286
 	movq	-120(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -5993,12 +6054,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L284:
+.L286:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L283
+	je	.L285
 	leaq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -6007,8 +6068,8 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L282
-.L283:
+	jmp	.L284
+.L285:
 	movq	-120(%rbp), %rax
 	movq	%rax, -128(%rbp)
 	movq	-120(%rbp), %rax
@@ -6034,7 +6095,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L287
+	jne	.L289
 	movq	-120(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6048,13 +6109,13 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L287:
+.L289:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L286
-.L288:
+	je	.L288
+.L290:
 	movq	-120(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6078,7 +6139,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L290
+	jne	.L292
 	movq	-120(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6092,12 +6153,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L290:
+.L292:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L289
+	je	.L291
 	leaq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -6106,8 +6167,8 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L288
-.L289:
+	jmp	.L290
+.L291:
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	-128(%rbp), %rax
@@ -6120,7 +6181,7 @@ substitute_args:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -144(%rbp)
-.L291:
+.L293:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movslq	-32(%rbp), %rax
@@ -6133,7 +6194,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L292
+	je	.L294
 	movslq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -6161,7 +6222,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L296
+	je	.L298
 	movslq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -6197,12 +6258,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L296:
+.L298:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L295
+	je	.L297
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movslq	-56(%rbp), %rax
@@ -6215,7 +6276,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L297
+	je	.L299
 	movslq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -6225,10 +6286,10 @@ substitute_args:
 	addq	%rcx, %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L298
-.L297:
-	leaq	.LC46(%rip), %rax
-.L298:
+	jmp	.L300
+.L299:
+	leaq	.LC45(%rip), %rax
+.L300:
 	movq	%rax, -152(%rbp)
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -6246,9 +6307,9 @@ substitute_args:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.Luser_286_1
+	jmp	.Luser_303_1
+.L297:
 .L295:
-.L293:
 	leaq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -6258,13 +6319,13 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L291
-.L292:
-.L286:
-.L280:
+	jmp	.L293
+.L294:
+.L288:
+.L282:
 	movq	-80(%rbp), %rax
 	pushq	%rax
-	leaq	.LC47(%rip), %rax
+	leaq	.LC46(%rip), %rax
 	pushq	%rax
 	movq	$10, %rax
 	pushq	%rax
@@ -6290,7 +6351,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L301
+	je	.L303
 	movq	$10, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -6309,12 +6370,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L301:
+.L303:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L300
+	je	.L302
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -6336,7 +6397,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L303
+	je	.L305
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -6351,7 +6412,7 @@ substitute_args:
 	movq	%rax, -176(%rbp)
 	movq	-176(%rbp), %rax
 	movq	%rax, -184(%rbp)
-.L304:
+.L306:
 	movq	-184(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6359,7 +6420,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L305
+	je	.L307
 	movq	-184(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6374,7 +6435,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L306
+	je	.L308
 	leaq	-168(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -6384,8 +6445,8 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L307
-.L306:
+	jmp	.L309
+.L308:
 	movq	-184(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6400,7 +6461,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L309
+	je	.L311
 	movslq	-168(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -6413,9 +6474,9 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L311
-	jmp	.L305
-.L311:
+	je	.L313
+	jmp	.L307
+.L313:
 	leaq	-168(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -6425,8 +6486,8 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
+.L311:
 .L309:
-.L307:
 	leaq	-184(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -6435,8 +6496,8 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L304
-.L305:
+	jmp	.L306
+.L307:
 	movslq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -6449,7 +6510,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L312
+	je	.L314
 	movslq	-56(%rbp), %rax
 	pushq	%rax
 	movslq	-64(%rbp), %rax
@@ -6470,7 +6531,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L313
+	jne	.L315
 	movslq	-56(%rbp), %rax
 	pushq	%rax
 	movslq	-64(%rbp), %rax
@@ -6483,7 +6544,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L314
+	je	.L316
 	movslq	-64(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -6505,15 +6566,15 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L316:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L315:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L314:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L313:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L312:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -6523,7 +6584,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L316
+	je	.L318
 	movq	-176(%rbp), %rax
 	pushq	%rax
 	movq	-184(%rbp), %rax
@@ -6580,7 +6641,7 @@ substitute_args:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L316:
+.L318:
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-184(%rbp), %rax
@@ -6597,24 +6658,24 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L317
+	je	.L319
 	movq	-184(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	addq	%rcx, %rax
-	jmp	.L318
-.L317:
+	jmp	.L320
+.L319:
 	movq	-184(%rbp), %rax
-.L318:
+.L320:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L245
-.L303:
-.L300:
+	jmp	.L247
+.L305:
+.L302:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6638,7 +6699,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L321
+	jne	.L323
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6652,15 +6713,15 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L321:
+.L323:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L320
+	je	.L322
 	movq	-80(%rbp), %rax
 	movq	%rax, -208(%rbp)
-.L322:
+.L324:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6684,7 +6745,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L324
+	jne	.L326
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -6698,12 +6759,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L324:
+.L326:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L323
+	je	.L325
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -6712,8 +6773,8 @@ substitute_args:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L322
-.L323:
+	jmp	.L324
+.L325:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-208(%rbp), %rax
@@ -6749,7 +6810,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L325
+	je	.L327
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -6768,7 +6829,7 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L325:
+.L327:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -6778,22 +6839,22 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L328
+	jne	.L330
 	movzbl	-232(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L328:
+.L330:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L326
+	je	.L328
 	movq	-40(%rbp), %rax
-	jmp	.L327
-.L326:
+	jmp	.L329
+.L328:
 	movq	-48(%rbp), %rax
-.L327:
+.L329:
 	movq	%rax, -240(%rbp)
 	movq	-216(%rbp), %rax
 	pushq	%rax
@@ -6807,10 +6868,10 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L332
+	je	.L334
 	movq	-208(%rbp), %rax
 	pushq	%rax
-	leaq	.LC45(%rip), %rax
+	leaq	.LC44(%rip), %rax
 	pushq	%rax
 	movq	$11, %rax
 	pushq	%rax
@@ -6835,12 +6896,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L332:
+.L334:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L331
+	je	.L333
 	movslq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -6852,18 +6913,18 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L331:
+.L333:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L330
+	je	.L332
 	movslq	-64(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -248(%rbp)
-.L333:
+.L335:
 	movslq	-248(%rbp), %rax
 	pushq	%rax
 	movslq	-56(%rbp), %rax
@@ -6876,7 +6937,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L334
+	je	.L336
 	movslq	-248(%rbp), %rax
 	pushq	%rax
 	movslq	-64(%rbp), %rax
@@ -6889,17 +6950,17 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L337
+	je	.L339
 	movq	-8(%rbp), %rax
 	pushq	%rax
-	leaq	.LC48(%rip), %rax
+	leaq	.LC47(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L337:
+.L339:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movslq	-248(%rbp), %rax
@@ -6917,7 +6978,7 @@ substitute_args:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L335:
+.L337:
 	leaq	-248(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -6927,10 +6988,10 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L333
-.L334:
-	jmp	.L245
-.L330:
+	jmp	.L335
+.L336:
+	jmp	.L247
+.L332:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -6941,7 +7002,7 @@ substitute_args:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -264(%rbp)
-.L338:
+.L340:
 	movslq	-264(%rbp), %rax
 	pushq	%rax
 	movslq	-32(%rbp), %rax
@@ -6954,7 +7015,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L339
+	je	.L341
 	movslq	-264(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -6982,7 +7043,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L343
+	je	.L345
 	movslq	-264(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -7018,12 +7079,12 @@ substitute_args:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L343:
+.L345:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L342
+	je	.L344
 	movslq	-264(%rbp), %rax
 	pushq	%rax
 	movslq	-56(%rbp), %rax
@@ -7036,7 +7097,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L345
+	je	.L347
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movslq	-264(%rbp), %rax
@@ -7054,7 +7115,7 @@ substitute_args:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L345:
+.L347:
 	leaq	-256(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -7065,9 +7126,9 @@ substitute_args:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L339
+	jmp	.L341
+.L344:
 .L342:
-.L340:
 	leaq	-264(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -7077,8 +7138,8 @@ substitute_args:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L338
-.L339:
+	jmp	.L340
+.L341:
 	movzbl	-256(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -7088,7 +7149,7 @@ substitute_args:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L347
+	je	.L349
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-208(%rbp), %rax
@@ -7103,9 +7164,9 @@ substitute_args:
 	call	buf_putn
 	addq	$8, %rsp
 	addq	$24, %rsp
-.L347:
-	jmp	.L245
-.L320:
+.L349:
+	jmp	.L247
+.L322:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-80(%rbp), %rax
@@ -7127,11 +7188,11 @@ substitute_args:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.Luser_286_1:
+.Luser_303_1:
 	movq	$0, %rax
-	jmp	.L245
-.L246:
-.Lepi_286:
+	jmp	.L247
+.L248:
+.Lepi_303:
 	leave
 	ret
 	.size	substitute_args, .-substitute_args
@@ -7172,8 +7233,8 @@ expansion_line:
 	movq	%rax, %rcx
 	popq	%rax
 	addq	%rcx, %rax
-	jmp	.Lepi_287
-.Lepi_287:
+	jmp	.Lepi_304
+.Lepi_304:
 	leave
 	ret
 	.size	expansion_line, .-expansion_line
@@ -7189,13 +7250,13 @@ read_macro_arguments:
 	movq	%rax, -16(%rbp)
 	movq	%rdx, %rax
 	movq	%rax, -24(%rbp)
-.L348:
+.L350:
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L350
+	je	.L352
 	movq	-8(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7217,12 +7278,12 @@ read_macro_arguments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L350:
+.L352:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L349
+	je	.L351
 	leaq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -7233,14 +7294,14 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L348
-.L349:
+	jmp	.L350
+.L351:
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L351
+	je	.L353
 	movq	-8(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7253,10 +7314,10 @@ read_macro_arguments:
 	call	skip_ws_comment
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L352
-.L351:
+	jmp	.L354
+.L353:
 	movq	$0, %rax
-.L352:
+.L354:
 	movq	%rax, -32(%rbp)
 	movq	-32(%rbp), %rax
 	testq	%rax, %rax
@@ -7267,7 +7328,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L355
+	jne	.L357
 	movq	-32(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7281,15 +7342,15 @@ read_macro_arguments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L355:
+.L357:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L354
+	je	.L356
 	movq	$0, %rax
-	jmp	.Lepi_288
-.L354:
+	jmp	.Lepi_305
+.L356:
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -7304,7 +7365,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L357
+	je	.L359
 	movq	-8(%rbp), %rax
 	addq	$24, %rax
 	movq	(%rax), %rdx
@@ -7313,7 +7374,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L359
+	je	.L361
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -7365,7 +7426,7 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L359:
+.L361:
 	movq	-8(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7404,8 +7465,8 @@ read_macro_arguments:
 	movl	$0, %eax
 	call	strndup
 	addq	$16, %rsp
-	jmp	.Lepi_288
-.L357:
+	jmp	.Lepi_305
+.L359:
 	movq	-8(%rbp), %rax
 	addq	$8, %rax
 	movq	(%rax), %rdx
@@ -7418,10 +7479,10 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L361
+	je	.L363
 	movq	$0, %rax
-	jmp	.Lepi_288
-.L361:
+	jmp	.Lepi_305
+.L363:
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -7444,13 +7505,13 @@ read_macro_arguments:
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
 	movq	%rax, -72(%rbp)
-.L362:
+.L364:
 	movq	-72(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L363
+	je	.L365
 	leaq	-64(%rbp), %rax
 	addq	$8, %rax
 	movq	(%rax), %rdx
@@ -7505,7 +7566,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L366
+	je	.L368
 	leaq	-64(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7535,7 +7596,7 @@ read_macro_arguments:
 	call	strndup
 	addq	$16, %rsp
 	movq	%rax, -88(%rbp)
-.L367:
+.L369:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -7548,7 +7609,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L368
+	je	.L370
 	movq	-8(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7574,7 +7635,7 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L369:
+.L371:
 	leaq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -7585,8 +7646,8 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L367
-.L368:
+	jmp	.L369
+.L370:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	leaq	-64(%rbp), %rax
@@ -7609,7 +7670,7 @@ read_macro_arguments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L371
+	je	.L373
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -7642,7 +7703,7 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L371:
+.L373:
 	movq	-72(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7673,9 +7734,9 @@ read_macro_arguments:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	-88(%rbp), %rax
-	jmp	.Lepi_288
+	jmp	.Lepi_305
+.L368:
 .L366:
-.L364:
 	leaq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -7686,8 +7747,8 @@ read_macro_arguments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L362
-.L363:
+	jmp	.L364
+.L365:
 	leaq	-64(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7699,8 +7760,8 @@ read_macro_arguments:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	$0, %rax
-	jmp	.Lepi_288
-.Lepi_288:
+	jmp	.Lepi_305
+.Lepi_305:
 	leave
 	ret
 	.size	read_macro_arguments, .-read_macro_arguments
@@ -7734,7 +7795,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L374
+	jne	.L376
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -7743,18 +7804,18 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L374:
+.L376:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L373
+	je	.L375
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L376
+	je	.L378
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -7764,12 +7825,12 @@ expand_into:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L376:
-	jmp	.Lepi_290
-.L373:
+.L378:
+	jmp	.Lepi_307
+.L375:
 	movq	-16(%rbp), %rax
 	movq	%rax, -56(%rbp)
-.L377:
+.L379:
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -7777,13 +7838,13 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L378
+	je	.L380
 	movq	-48(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L380
+	je	.L382
 	leaq	g_source_line(%rip), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -7811,90 +7872,6 @@ expand_into:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L380:
-	movq	$0, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-56(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L383
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-56(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$47, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L383:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L382
-.L384:
-	movq	-56(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L386
-	movq	-56(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L386:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L385
-	leaq	-56(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	jmp	.L384
-.L385:
-	jmp	.L377
 .L382:
 	movq	$0, %rax
 	movq	%rax, %rcx
@@ -7915,72 +7892,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L389
-	movq	$1, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-56(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L389:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L388
-	leaq	-56(%rbp), %rax
-	pushq	%rax
-	movq	(%rax), %rdx
-	pushq	%rdx
-	movq	$2, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movq	%rdx, (%rax)
-	movq	%rdx, %rax
-.L390:
-	movq	-56(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L392
-	movq	$0, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-56(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$42, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L393
+	je	.L385
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -7999,20 +7911,40 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L393:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	xorq	$1, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L392:
+.L385:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L391
+	je	.L384
+.L386:
+	movq	-56(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L388
+	movq	-56(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L388:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L387
 	leaq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -8021,8 +7953,75 @@ expand_into:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L390
+	jmp	.L386
+.L387:
+	jmp	.L379
+.L384:
+	movq	$0, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-56(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L391
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-56(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L391:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L390
+	leaq	-56(%rbp), %rax
+	pushq	%rax
+	movq	(%rax), %rdx
+	pushq	%rdx
+	movq	$2, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movq	%rdx, (%rax)
+	movq	%rdx, %rax
+.L392:
+	movq	-56(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L394
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -8042,7 +8041,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L396
+	je	.L395
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -8061,12 +8060,74 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L396:
+.L395:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	xorq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L394:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L395
+	je	.L393
+	leaq	-56(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	jmp	.L392
+.L393:
+	movq	$0, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-56(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$42, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L398
+	movq	$1, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-56(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$47, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L398:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L397
 	leaq	-56(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -8079,9 +8140,9 @@ expand_into:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L395:
-	jmp	.L377
-.L388:
+.L397:
+	jmp	.L379
+.L390:
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -8103,7 +8164,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L398
+	je	.L400
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-56(%rbp), %rax
@@ -8130,8 +8191,8 @@ expand_into:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L377
-.L398:
+	jmp	.L379
+.L400:
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -8146,7 +8207,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L400
+	je	.L402
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-56(%rbp), %rax
@@ -8183,8 +8244,8 @@ expand_into:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L377
-.L400:
+	jmp	.L379
+.L402:
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -8208,7 +8269,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L403
+	jne	.L405
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -8222,15 +8283,15 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L403:
+.L405:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L402
+	je	.L404
 	movq	-56(%rbp), %rax
 	movq	%rax, -80(%rbp)
-.L404:
+.L406:
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -8254,7 +8315,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L406
+	jne	.L408
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -8268,12 +8329,12 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L406:
+.L408:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L405
+	je	.L407
 	leaq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -8282,8 +8343,8 @@ expand_into:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L404
-.L405:
+	jmp	.L406
+.L407:
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -8303,7 +8364,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L409
+	je	.L411
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	leaq	.LC41(%rip), %rax
@@ -8331,17 +8392,17 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L409:
+.L411:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L408
+	je	.L410
 	leaq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$32, %rax
 	pushq	%rax
-	leaq	.LC49(%rip), %rax
+	leaq	.LC48(%rip), %rax
 	pushq	%rax
 	movq	g_source_line(%rip), %rax
 	pushq	%rax
@@ -8364,8 +8425,8 @@ expand_into:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-	jmp	.L377
-.L408:
+	jmp	.L379
+.L410:
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$8, %rax
@@ -8378,7 +8439,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L412
+	je	.L414
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	leaq	.LC42(%rip), %rax
@@ -8406,12 +8467,12 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L412:
+.L414:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L411
+	je	.L413
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	g_source_file(%rip), %rax
@@ -8421,8 +8482,8 @@ expand_into:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-	jmp	.L377
-.L411:
+	jmp	.L379
+.L413:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-88(%rbp), %rax
@@ -8438,7 +8499,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L415
+	je	.L417
 	movq	-128(%rbp), %rax
 	addq	$257, %rax
 	movzbl	(%rax), %edx
@@ -8450,12 +8511,12 @@ expand_into:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L415:
+.L417:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L414
+	je	.L416
 	movq	g_source_line(%rip), %rax
 	movq	%rax, -136(%rbp)
 	movq	$0, -168(%rbp)
@@ -8486,7 +8547,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L416
+	je	.L418
 	movq	$0, %rax
 	movq	%rax, -176(%rbp)
 	movq	$0, %rax
@@ -8515,7 +8576,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L419
+	je	.L421
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -8530,8 +8591,8 @@ expand_into:
 	call	buf_putn
 	addq	$8, %rsp
 	addq	$24, %rsp
-	jmp	.L377
-.L419:
+	jmp	.L379
+.L421:
 	movq	$0, -448(%rbp)
 	movq	$0, -440(%rbp)
 	movq	$0, -432(%rbp)
@@ -8709,7 +8770,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L420
+	je	.L422
 	movq	-128(%rbp), %rax
 	addq	$264, %rax
 	movq	(%rax), %rdx
@@ -8734,10 +8795,10 @@ expand_into:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.L421
-.L420:
+	jmp	.L423
+.L422:
 	movq	$0, %rax
-.L421:
+.L423:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -8750,7 +8811,7 @@ expand_into:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -1240(%rbp)
-.L422:
+.L424:
 	movslq	-1240(%rbp), %rax
 	pushq	%rax
 	movslq	-1224(%rbp), %rax
@@ -8763,7 +8824,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L423
+	je	.L425
 	leaq	-1264(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -8784,7 +8845,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L425
+	je	.L427
 	movq	-176(%rbp), %rax
 	pushq	%rax
 	movslq	-1240(%rbp), %rax
@@ -8799,10 +8860,10 @@ expand_into:
 	movq	%rax, %rcx
 	popq	%rax
 	addq	%rcx, %rax
-	jmp	.L426
-.L425:
+	jmp	.L428
+.L427:
 	movq	$0, %rax
-.L426:
+.L428:
 	movq	%rax, -1272(%rbp)
 	leaq	-1264(%rbp), %rax
 	pushq	%rax
@@ -8859,24 +8920,24 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L427
+	je	.L429
 	leaq	-1264(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L428
-.L427:
-	leaq	.LC46(%rip), %rax
+	jmp	.L430
+.L429:
+	leaq	.LC45(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
 	call	strdup
 	addq	$8, %rsp
-.L428:
+.L430:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L424:
+.L426:
 	leaq	-1240(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -8886,8 +8947,8 @@ expand_into:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L422
-.L423:
+	jmp	.L424
+.L425:
 	leaq	-1296(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -8939,7 +9000,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L429
+	je	.L431
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-184(%rbp), %rax
@@ -8951,10 +9012,10 @@ expand_into:
 	call	expansion_line
 	addq	$8, %rsp
 	addq	$16, %rsp
-	jmp	.L430
-.L429:
+	jmp	.L432
+.L431:
 	movq	-136(%rbp), %rax
-.L430:
+.L432:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
@@ -9054,7 +9115,7 @@ expand_into:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -1304(%rbp)
-.L431:
+.L433:
 	movslq	-1304(%rbp), %rax
 	pushq	%rax
 	movslq	-1224(%rbp), %rax
@@ -9067,7 +9128,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L432
+	je	.L434
 	movslq	-1304(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -9100,7 +9161,7 @@ expand_into:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L433:
+.L435:
 	leaq	-1304(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -9110,14 +9171,14 @@ expand_into:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L431
-.L432:
+	jmp	.L433
+.L434:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -1312(%rbp)
-.L434:
+.L436:
 	movslq	-1312(%rbp), %rax
 	pushq	%rax
 	movslq	-1232(%rbp), %rax
@@ -9130,7 +9191,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L435
+	je	.L437
 	movslq	-1312(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -9147,7 +9208,7 @@ expand_into:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L436:
+.L438:
 	leaq	-1312(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -9157,8 +9218,8 @@ expand_into:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L434
-.L435:
+	jmp	.L436
+.L437:
 	movq	-192(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -9167,8 +9228,8 @@ expand_into:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L417
-.L416:
+	jmp	.L419
+.L418:
 	movq	-128(%rbp), %rax
 	addq	$257, %rax
 	pushq	%rax
@@ -9250,7 +9311,7 @@ expand_into:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L417:
+.L419:
 	leaq	g_source_line(%rip), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -9258,7 +9319,7 @@ expand_into:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L437
+	je	.L439
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -9280,16 +9341,16 @@ expand_into:
 	call	expansion_line
 	addq	$8, %rsp
 	addq	$16, %rsp
-	jmp	.L438
-.L437:
+	jmp	.L440
+.L439:
 	movq	-136(%rbp), %rax
-.L438:
+.L440:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L377
-.L414:
+	jmp	.L379
+.L416:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -9304,8 +9365,8 @@ expand_into:
 	call	buf_putn
 	addq	$8, %rsp
 	addq	$24, %rsp
-	jmp	.L377
-.L402:
+	jmp	.L379
+.L404:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-56(%rbp), %rax
@@ -9327,9 +9388,9 @@ expand_into:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L377
-.L378:
-.Lepi_290:
+	jmp	.L379
+.L380:
+.Lepi_307:
 	leave
 	ret
 	.size	expand_into, .-expand_into
@@ -9382,13 +9443,13 @@ expand_string:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L439
+	je	.L441
 	leaq	-40(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L440
-.L439:
-	leaq	.LC46(%rip), %rax
+	jmp	.L442
+.L441:
+	leaq	.LC45(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -9396,9 +9457,9 @@ expand_string:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L440:
-	jmp	.Lepi_291
-.Lepi_291:
+.L442:
+	jmp	.Lepi_308
+.Lepi_308:
 	leave
 	ret
 	.size	expand_string, .-expand_string
@@ -9421,7 +9482,7 @@ e_tokenize:
 	movq	%rax, -32(%rbp)
 	movq	-8(%rbp), %rax
 	movq	%rax, -40(%rbp)
-.L441:
+.L443:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9429,7 +9490,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L443
+	je	.L445
 	movslq	-32(%rbp), %rax
 	pushq	%rax
 	movslq	-24(%rbp), %rax
@@ -9441,12 +9502,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L443:
+.L445:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L442
+	je	.L444
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9461,7 +9522,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L448
+	jne	.L450
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9475,12 +9536,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L448:
+.L450:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L447
+	jne	.L449
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9494,12 +9555,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L447:
+.L449:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L446
+	jne	.L448
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9513,12 +9574,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L446:
+.L448:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L445
+	je	.L447
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -9527,8 +9588,8 @@ e_tokenize:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L441
-.L445:
+	jmp	.L443
+.L447:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -9550,7 +9611,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L450
+	je	.L452
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -9570,7 +9631,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L452
+	je	.L454
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -9579,8 +9640,8 @@ e_tokenize:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_292
-.L452:
+	jmp	.Lepi_309
+.L454:
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -9675,8 +9736,8 @@ e_tokenize:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L441
-.L450:
+	jmp	.L443
+.L452:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -9691,7 +9752,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L455
+	je	.L457
 	movq	-64(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -9705,12 +9766,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L455:
+.L457:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L454
+	je	.L456
 	leaq	-88(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -9882,7 +9943,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L458
+	jne	.L460
 	leaq	-632(%rbp), %rax
 	addq	$24, %rax
 	movslq	(%rax), %rdx
@@ -9900,12 +9961,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L458:
+.L460:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L457
+	je	.L459
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -9914,8 +9975,8 @@ e_tokenize:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_292
-.L457:
+	jmp	.Lepi_309
+.L459:
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -10024,8 +10085,8 @@ e_tokenize:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L441
-.L454:
+	jmp	.L443
+.L456:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10049,7 +10110,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L461
+	jne	.L463
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10063,15 +10124,15 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L461:
+.L463:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L460
+	je	.L462
 	movq	-40(%rbp), %rax
 	movq	%rax, -640(%rbp)
-.L462:
+.L464:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10095,7 +10156,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L464
+	jne	.L466
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10109,12 +10170,12 @@ e_tokenize:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L464:
+.L466:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L463
+	je	.L465
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -10123,8 +10184,8 @@ e_tokenize:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L462
-.L463:
+	jmp	.L464
+.L465:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-640(%rbp), %rax
@@ -10144,7 +10205,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L466
+	je	.L468
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -10153,8 +10214,8 @@ e_tokenize:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_292
-.L466:
+	jmp	.Lepi_309
+.L468:
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -10243,8 +10304,8 @@ e_tokenize:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L441
-.L460:
+	jmp	.L443
+.L462:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -10252,7 +10313,7 @@ e_tokenize:
 	movq	%rax, -656(%rbp)
 	movq	$0, %rax
 	movq	%rax, -664(%rbp)
-.L467:
+.L469:
 	movq	-664(%rbp), %rax
 	pushq	%rax
 	movq	$272, %rax
@@ -10271,7 +10332,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L468
+	je	.L470
 	movq	-664(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -10325,7 +10386,7 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L471
+	je	.L473
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -10422,9 +10483,9 @@ e_tokenize:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L468
+	jmp	.L470
+.L473:
 .L471:
-.L469:
 	leaq	-664(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -10433,16 +10494,16 @@ e_tokenize:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L467
-.L468:
+	jmp	.L469
+.L470:
 	movzbl	-656(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L473
-	jmp	.L441
-.L473:
+	je	.L475
+	jmp	.L443
+.L475:
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -10451,9 +10512,9 @@ e_tokenize:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_292
-	jmp	.L441
-.L442:
+	jmp	.Lepi_309
+	jmp	.L443
+.L444:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10461,24 +10522,24 @@ e_tokenize:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L474
+	je	.L476
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.L475
-.L474:
+	jmp	.L477
+.L476:
 	movslq	-32(%rbp), %rax
-.L475:
+.L477:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_292
-.Lepi_292:
+	jmp	.Lepi_309
+.Lepi_309:
 	leave
 	ret
 	.size	e_tokenize, .-e_tokenize
@@ -10508,7 +10569,7 @@ ecur:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L476
+	je	.L478
 	movq	-8(%rbp), %rax
 	addq	$12, %rax
 	movslq	(%rax), %rdx
@@ -10521,12 +10582,12 @@ ecur:
 	movq	%rdx, %rax
 	popq	%rcx
 	addq	%rcx, %rax
-	jmp	.L477
-.L476:
+	jmp	.L479
+.L478:
 	movq	$0, %rax
-.L477:
-	jmp	.Lepi_293
-.Lepi_293:
+.L479:
+	jmp	.Lepi_310
+.Lepi_310:
 	leave
 	ret
 	.size	ecur, .-ecur
@@ -10556,7 +10617,7 @@ epick:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L478
+	je	.L480
 	movq	-8(%rbp), %rax
 	addq	$12, %rax
 	movq	%rax, %rcx
@@ -10575,12 +10636,12 @@ epick:
 	movq	%rdx, %rax
 	popq	%rcx
 	addq	%rcx, %rax
-	jmp	.L479
-.L478:
+	jmp	.L481
+.L480:
 	movq	$0, %rax
-.L479:
-	jmp	.Lepi_294
-.Lepi_294:
+.L481:
+	jmp	.Lepi_311
+.Lepi_311:
 	leave
 	ret
 	.size	epick, .-epick
@@ -10612,7 +10673,7 @@ echeck_punct:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L482
+	jne	.L484
 	movq	-24(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10626,18 +10687,18 @@ echeck_punct:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L482:
+.L484:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L481
+	je	.L483
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_295
-.L481:
+	jmp	.Lepi_312
+.L483:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -10662,7 +10723,7 @@ echeck_punct:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L483
+	je	.L485
 	movq	-24(%rbp), %rax
 	addq	$4, %rax
 	pushq	%rax
@@ -10691,12 +10752,12 @@ echeck_punct:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L483:
+.L485:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_295
-.Lepi_295:
+	jmp	.Lepi_312
+.Lepi_312:
 	leave
 	ret
 	.size	echeck_punct, .-echeck_punct
@@ -10728,7 +10789,7 @@ eaccept_punct:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L485
+	je	.L487
 	movq	-8(%rbp), %rax
 	addq	$12, %rax
 	movq	%rax, %rcx
@@ -10743,14 +10804,14 @@ eaccept_punct:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_296
-.L485:
+	jmp	.Lepi_313
+.L487:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_296
-.Lepi_296:
+	jmp	.Lepi_313
+.Lepi_313:
 	leave
 	ret
 	.size	eaccept_punct, .-eaccept_punct
@@ -10782,7 +10843,7 @@ echeck_ident:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L488
+	jne	.L490
 	movq	-24(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -10796,18 +10857,18 @@ echeck_ident:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L488:
+.L490:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L487
+	je	.L489
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_297
-.L487:
+	jmp	.Lepi_314
+.L489:
 	movq	-24(%rbp), %rax
 	addq	$68, %rax
 	movslq	(%rax), %rdx
@@ -10828,7 +10889,7 @@ echeck_ident:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L489
+	je	.L491
 	movq	-24(%rbp), %rax
 	addq	$4, %rax
 	pushq	%rax
@@ -10864,12 +10925,12 @@ echeck_ident:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L489:
+.L491:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_297
-.Lepi_297:
+	jmp	.Lepi_314
+.Lepi_314:
 	leave
 	ret
 	.size	echeck_ident, .-echeck_ident
@@ -10897,7 +10958,7 @@ e_eval_number:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -120(%rbp)
-.L490:
+.L492:
 	movslq	-120(%rbp), %rax
 	pushq	%rax
 	movslq	-24(%rbp), %rax
@@ -10910,7 +10971,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L491
+	je	.L493
 	movslq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -10930,7 +10991,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L495
+	je	.L497
 	movslq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -10949,12 +11010,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L495:
+.L497:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L494
+	je	.L496
 	leaq	-112(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -10985,8 +11046,8 @@ e_eval_number:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
+.L496:
 .L494:
-.L492:
 	leaq	-120(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -10996,8 +11057,8 @@ e_eval_number:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L490
-.L491:
+	jmp	.L492
+.L493:
 	movslq	-112(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11032,12 +11093,12 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L496
+	je	.L498
 	movq	$8, %rax
-	jmp	.L497
-.L496:
+	jmp	.L499
+.L498:
 	movq	$10, %rax
-.L497:
+.L499:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -11059,7 +11120,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L499
+	je	.L501
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11079,7 +11140,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L502
+	jne	.L504
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11098,12 +11159,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L502:
+.L504:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L500
+	je	.L502
 	leaq	-128(%rbp), %rax
 	pushq	%rax
 	movq	$16, %rax
@@ -11126,8 +11187,8 @@ e_eval_number:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L501
-.L500:
+	jmp	.L503
+.L502:
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11147,7 +11208,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L505
+	jne	.L507
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11166,12 +11227,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L505:
+.L507:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L503
+	je	.L505
 	leaq	-128(%rbp), %rax
 	pushq	%rax
 	movq	$2, %rax
@@ -11194,8 +11255,8 @@ e_eval_number:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L504
-.L503:
+	jmp	.L506
+.L505:
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11215,7 +11276,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L508
+	jne	.L510
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11234,12 +11295,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L508:
+.L510:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L507
+	je	.L509
 	leaq	-136(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -11252,10 +11313,10 @@ e_eval_number:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L507:
-.L504:
+.L509:
+.L506:
+.L503:
 .L501:
-.L499:
 	movl	$0, %eax
 	call	__errno_location
 	addq	$0, %rsp
@@ -11300,7 +11361,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L509
+	je	.L511
 	movl	$0, %eax
 	call	__errno_location
 	addq	$0, %rsp
@@ -11316,7 +11377,7 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L509:
+.L511:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -11335,7 +11396,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L510
+	jne	.L512
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11349,7 +11410,7 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L510:
+.L512:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -11359,7 +11420,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L512
+	je	.L514
 	leaq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -11368,13 +11429,13 @@ e_eval_number:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L512:
+.L514:
 	movzbl	g_c23_mode(%rip), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L513
+	je	.L515
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11394,7 +11455,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L515
+	je	.L517
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11413,12 +11474,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L515:
+.L517:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L514
+	jne	.L516
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11438,7 +11499,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L516
+	je	.L518
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -11457,15 +11518,15 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L518:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L516:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L514:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L513:
+.L515:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -11475,7 +11536,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L517
+	je	.L519
 	leaq	-144(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -11488,8 +11549,8 @@ e_eval_number:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L518
-.L517:
+	jmp	.L520
+.L519:
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11504,7 +11565,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L521
+	jne	.L523
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11518,12 +11579,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L521:
+.L523:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L520
+	je	.L522
 	leaq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -11552,7 +11613,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L523
+	je	.L525
 	leaq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -11561,9 +11622,9 @@ e_eval_number:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L523:
+.L525:
+.L522:
 .L520:
-.L518:
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -11573,7 +11634,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L526
+	je	.L528
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11588,7 +11649,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L527
+	jne	.L529
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11602,16 +11663,16 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L527:
+.L529:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L526:
+.L528:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L525
+	je	.L527
 	leaq	-168(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -11630,7 +11691,7 @@ e_eval_number:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L525:
+.L527:
 	movq	-144(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11638,7 +11699,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L531
+	jne	.L533
 	movzbl	-160(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -11647,12 +11708,12 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L531:
+.L533:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L530
+	jne	.L532
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -11662,7 +11723,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L533
+	je	.L535
 	movslq	-128(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -11675,21 +11736,21 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L534
+	jne	.L536
 	movzbl	-176(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L534:
+.L536:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L533:
+.L535:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L532
+	je	.L534
 	movq	-152(%rbp), %rax
 	pushq	%rax
 	movq	$9223372036854775807, %rax
@@ -11701,16 +11762,16 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L534:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L532:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L530:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L529
+	je	.L531
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -11722,8 +11783,8 @@ e_eval_number:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_311
-.L529:
+	jmp	.Lepi_328
+.L531:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	pushq	%rax
@@ -11732,7 +11793,7 @@ e_eval_number:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L535
+	jne	.L537
 	movq	-152(%rbp), %rax
 	pushq	%rax
 	movq	$9223372036854775807, %rax
@@ -11744,7 +11805,7 @@ e_eval_number:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L535:
+.L537:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -11753,8 +11814,8 @@ e_eval_number:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	-152(%rbp), %rax
-	jmp	.Lepi_311
-.Lepi_311:
+	jmp	.Lepi_328
+.Lepi_328:
 	leave
 	ret
 	.size	e_eval_number, .-e_eval_number
@@ -11797,7 +11858,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L537
+	je	.L539
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -11809,8 +11870,8 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.L537:
+	jmp	.Lepi_329
+.L539:
 	movq	-24(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11825,7 +11886,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L539
+	je	.L541
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -11871,7 +11932,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L541
+	je	.L543
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -11883,11 +11944,11 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.L541:
+	jmp	.Lepi_329
+.L543:
 	movq	-40(%rbp), %rax
-	jmp	.Lepi_312
-.L539:
+	jmp	.Lepi_329
+.L541:
 	movq	-24(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11902,7 +11963,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L543
+	je	.L545
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -11949,7 +12010,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L545
+	je	.L547
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -11960,10 +12021,10 @@ e_eval_primary:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L545:
+.L547:
 	movq	-48(%rbp), %rax
-	jmp	.Lepi_312
-.L543:
+	jmp	.Lepi_329
+.L545:
 	movq	-24(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -11978,11 +12039,11 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L547
+	je	.L549
 	movq	-24(%rbp), %rax
 	addq	$4, %rax
 	pushq	%rax
-	leaq	.LC50(%rip), %rax
+	leaq	.LC49(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -12003,7 +12064,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L549
+	je	.L551
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -12035,7 +12096,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L551
+	je	.L553
 	movq	-8(%rbp), %rax
 	addq	$12, %rax
 	movq	%rax, %rcx
@@ -12056,7 +12117,7 @@ e_eval_primary:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L551:
+.L553:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -12075,7 +12136,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L554
+	jne	.L556
 	movq	-64(%rbp), %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -12089,12 +12150,12 @@ e_eval_primary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L554:
+.L556:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L553
+	je	.L555
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -12106,8 +12167,8 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.L553:
+	jmp	.Lepi_329
+.L555:
 	movq	-64(%rbp), %rax
 	addq	$68, %rax
 	movslq	(%rax), %rdx
@@ -12134,13 +12195,13 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L555
+	je	.L557
 	movq	-64(%rbp), %rax
 	addq	$68, %rax
 	movslq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L556
-.L555:
+	jmp	.L558
+.L557:
 	movq	$256, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -12153,7 +12214,7 @@ e_eval_primary:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-.L556:
+.L558:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -12204,7 +12265,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L559
+	je	.L561
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC31(%rip), %rax
@@ -12226,12 +12287,12 @@ e_eval_primary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L559:
+.L561:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L558
+	je	.L560
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -12243,8 +12304,8 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.L558:
+	jmp	.Lepi_329
+.L560:
 	leaq	-320(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -12262,17 +12323,17 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L560
+	je	.L562
 	movq	$1, %rax
-	jmp	.L561
-.L560:
+	jmp	.L563
+.L562:
 	movq	$0, %rax
-.L561:
+.L563:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_312
-.L549:
+	jmp	.Lepi_329
+.L551:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -12286,11 +12347,11 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L562
+	je	.L564
 	movq	-24(%rbp), %rax
 	addq	$4, %rax
 	pushq	%rax
-	leaq	.LC51(%rip), %rax
+	leaq	.LC50(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -12310,9 +12371,9 @@ e_eval_primary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L562:
-	jmp	.Lepi_312
-.L547:
+.L564:
+	jmp	.Lepi_329
+.L549:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC30(%rip), %rax
@@ -12331,7 +12392,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L564
+	je	.L566
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -12364,7 +12425,7 @@ e_eval_primary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L566
+	je	.L568
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -12376,11 +12437,11 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.L566:
+	jmp	.Lepi_329
+.L568:
 	movq	-336(%rbp), %rax
-	jmp	.Lepi_312
-.L564:
+	jmp	.Lepi_329
+.L566:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -12392,8 +12453,8 @@ e_eval_primary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_312
-.Lepi_312:
+	jmp	.Lepi_329
+.Lepi_329:
 	leave
 	ret
 	.size	e_eval_primary, .-e_eval_primary
@@ -12425,7 +12486,7 @@ e_parse_unary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L568
+	je	.L570
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -12467,59 +12528,20 @@ e_parse_unary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L569
+	je	.L571
 	movq	$1, %rax
-	jmp	.L570
-.L569:
+	jmp	.L572
+.L571:
 	movq	$0, %rax
-.L570:
+.L572:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_313
-.L568:
+	jmp	.Lepi_330
+.L570:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC24(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	echeck_punct
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	testq	%rdx, %rdx
-	setne	%dl
-	movzbq	%dl, %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L572
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	epick
-	addq	$8, %rsp
-	addq	$8, %rsp
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	-16(%rbp), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	e_parse_unary
-	addq	$16, %rsp
-	notq	%rax
-	jmp	.Lepi_313
-.L572:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	leaq	.LC26(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -12544,27 +12566,21 @@ e_parse_unary:
 	call	epick
 	addq	$8, %rsp
 	addq	$8, %rsp
-	movq	$0, %rax
-	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
-	subq	$8, %rsp
 	movl	$0, %eax
 	call	e_parse_unary
-	addq	$8, %rsp
 	addq	$16, %rsp
-	movq	%rax, %rcx
-	popq	%rax
-	subq	%rcx, %rax
-	jmp	.Lepi_313
+	notq	%rax
+	jmp	.Lepi_330
 .L574:
 	movq	-8(%rbp), %rax
 	pushq	%rax
-	leaq	.LC25(%rip), %rax
+	leaq	.LC26(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -12589,6 +12605,51 @@ e_parse_unary:
 	call	epick
 	addq	$8, %rsp
 	addq	$8, %rsp
+	movq	$0, %rax
+	pushq	%rax
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	-16(%rbp), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	e_parse_unary
+	addq	$8, %rsp
+	addq	$16, %rsp
+	movq	%rax, %rcx
+	popq	%rax
+	subq	%rcx, %rax
+	jmp	.Lepi_330
+.L576:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	leaq	.LC25(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	echeck_punct
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	testq	%rdx, %rdx
+	setne	%dl
+	movzbq	%dl, %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L578
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	0(%rsp), %rdi
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	epick
+	addq	$8, %rsp
+	addq	$8, %rsp
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -12598,8 +12659,8 @@ e_parse_unary:
 	movl	$0, %eax
 	call	e_parse_unary
 	addq	$16, %rsp
-	jmp	.Lepi_313
-.L576:
+	jmp	.Lepi_330
+.L578:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -12609,8 +12670,8 @@ e_parse_unary:
 	movl	$0, %eax
 	call	e_eval_primary
 	addq	$16, %rsp
-	jmp	.Lepi_313
-.Lepi_313:
+	jmp	.Lepi_330
+.Lepi_330:
 	leave
 	ret
 	.size	e_parse_unary, .-e_parse_unary
@@ -12640,7 +12701,7 @@ pp_fold:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L577
+	je	.L579
 	movslq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$18, %rax
@@ -12653,7 +12714,7 @@ pp_fold:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L578
+	je	.L580
 	movslq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$23, %rax
@@ -12665,7 +12726,7 @@ pp_fold:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L578:
+.L580:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -12673,7 +12734,7 @@ pp_fold:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L577:
+.L579:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -12689,10 +12750,10 @@ pp_fold:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L580
+	je	.L582
 	movq	$0, %rax
-	jmp	.Lepi_314
-.L580:
+	jmp	.Lepi_331
+.L582:
 	movq	$0, -360(%rbp)
 	movq	$0, -352(%rbp)
 	movq	$0, -344(%rbp)
@@ -12770,12 +12831,12 @@ pp_fold:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L583
+	je	.L585
 	leaq	-360(%rbp), %rax
-	jmp	.L584
-.L583:
+	jmp	.L586
+.L585:
 	movq	$0, %rax
-.L584:
+.L586:
 	pushq	%rax
 	movq	-24(%rbp), %rax
 	pushq	%rax
@@ -12806,7 +12867,7 @@ pp_fold:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L582
+	je	.L584
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -12818,11 +12879,11 @@ pp_fold:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_314
-.L582:
+	jmp	.Lepi_331
+.L584:
 	movq	-368(%rbp), %rax
-	jmp	.Lepi_314
-.Lepi_314:
+	jmp	.Lepi_331
+.Lepi_331:
 	leave
 	ret
 	.size	pp_fold, .-pp_fold
@@ -12846,7 +12907,7 @@ e_parse_multiplicative:
 	call	e_parse_unary
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L585:
+.L587:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC27(%rip), %rax
@@ -12865,7 +12926,7 @@ e_parse_multiplicative:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L588
+	je	.L590
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$13, %rax
@@ -12876,8 +12937,8 @@ e_parse_multiplicative:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L589
-.L588:
+	jmp	.L591
+.L590:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC28(%rip), %rax
@@ -12896,7 +12957,7 @@ e_parse_multiplicative:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L590
+	je	.L592
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$14, %rax
@@ -12907,8 +12968,8 @@ e_parse_multiplicative:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L591
-.L590:
+	jmp	.L593
+.L592:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC29(%rip), %rax
@@ -12927,7 +12988,7 @@ e_parse_multiplicative:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L592
+	je	.L594
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$15, %rax
@@ -12938,13 +12999,13 @@ e_parse_multiplicative:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L593
-.L592:
+	jmp	.L595
+.L594:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_315
+	jmp	.Lepi_332
+.L595:
 .L593:
 .L591:
-.L589:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -12984,12 +13045,12 @@ e_parse_multiplicative:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L594
+	jne	.L596
 	movzbl	-40(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L594:
+.L596:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13011,10 +13072,10 @@ e_parse_multiplicative:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L587:
-	jmp	.L585
-.L586:
-.Lepi_315:
+.L589:
+	jmp	.L587
+.L588:
+.Lepi_332:
 	leave
 	ret
 	.size	e_parse_multiplicative, .-e_parse_multiplicative
@@ -13038,7 +13099,7 @@ e_parse_additive:
 	call	e_parse_multiplicative
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L595:
+.L597:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC25(%rip), %rax
@@ -13057,7 +13118,7 @@ e_parse_additive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L598
+	je	.L600
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$11, %rax
@@ -13068,8 +13129,8 @@ e_parse_additive:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L599
-.L598:
+	jmp	.L601
+.L600:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC26(%rip), %rax
@@ -13088,7 +13149,7 @@ e_parse_additive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L600
+	je	.L602
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$12, %rax
@@ -13099,12 +13160,12 @@ e_parse_additive:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L601
-.L600:
+	jmp	.L603
+.L602:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_316
+	jmp	.Lepi_333
+.L603:
 .L601:
-.L599:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13144,12 +13205,12 @@ e_parse_additive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L602
+	jne	.L604
 	movzbl	-40(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L602:
+.L604:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13171,10 +13232,10 @@ e_parse_additive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L597:
-	jmp	.L595
-.L596:
-.Lepi_316:
+.L599:
+	jmp	.L597
+.L598:
+.Lepi_333:
 	leave
 	ret
 	.size	e_parse_additive, .-e_parse_additive
@@ -13198,7 +13259,7 @@ e_parse_shift:
 	call	e_parse_additive
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L603:
+.L605:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC8(%rip), %rax
@@ -13217,7 +13278,7 @@ e_parse_shift:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L606
+	je	.L608
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$16, %rax
@@ -13228,8 +13289,8 @@ e_parse_shift:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L607
-.L606:
+	jmp	.L609
+.L608:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC9(%rip), %rax
@@ -13248,7 +13309,7 @@ e_parse_shift:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L608
+	je	.L610
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$17, %rax
@@ -13259,12 +13320,12 @@ e_parse_shift:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L609
-.L608:
+	jmp	.L611
+.L610:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_317
+	jmp	.Lepi_334
+.L611:
 .L609:
-.L607:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13318,10 +13379,10 @@ e_parse_shift:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L605:
-	jmp	.L603
-.L604:
-.Lepi_317:
+.L607:
+	jmp	.L605
+.L606:
+.Lepi_334:
 	leave
 	ret
 	.size	e_parse_shift, .-e_parse_shift
@@ -13345,7 +13406,7 @@ e_parse_relational:
 	call	e_parse_shift
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L610:
+.L612:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC4(%rip), %rax
@@ -13364,7 +13425,7 @@ e_parse_relational:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L613
+	je	.L615
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$19, %rax
@@ -13375,8 +13436,8 @@ e_parse_relational:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L614
-.L613:
+	jmp	.L616
+.L615:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC5(%rip), %rax
@@ -13395,7 +13456,7 @@ e_parse_relational:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L615
+	je	.L617
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$21, %rax
@@ -13406,8 +13467,8 @@ e_parse_relational:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L616
-.L615:
+	jmp	.L618
+.L617:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC19(%rip), %rax
@@ -13426,7 +13487,7 @@ e_parse_relational:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L617
+	je	.L619
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$18, %rax
@@ -13437,8 +13498,8 @@ e_parse_relational:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L618
-.L617:
+	jmp	.L620
+.L619:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC20(%rip), %rax
@@ -13457,7 +13518,7 @@ e_parse_relational:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L619
+	je	.L621
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$20, %rax
@@ -13468,14 +13529,14 @@ e_parse_relational:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L620
-.L619:
+	jmp	.L622
+.L621:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_318
+	jmp	.Lepi_335
+.L622:
 .L620:
 .L618:
 .L616:
-.L614:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13512,7 +13573,7 @@ e_parse_relational:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L621
+	jne	.L623
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13520,7 +13581,7 @@ e_parse_relational:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L621:
+.L623:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13542,10 +13603,10 @@ e_parse_relational:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L612:
-	jmp	.L610
-.L611:
-.Lepi_318:
+.L614:
+	jmp	.L612
+.L613:
+.Lepi_335:
 	leave
 	ret
 	.size	e_parse_relational, .-e_parse_relational
@@ -13569,7 +13630,7 @@ e_parse_equality:
 	call	e_parse_relational
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L622:
+.L624:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC2(%rip), %rax
@@ -13588,7 +13649,7 @@ e_parse_equality:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L625
+	je	.L627
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$22, %rax
@@ -13599,8 +13660,8 @@ e_parse_equality:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L626
-.L625:
+	jmp	.L628
+.L627:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC3(%rip), %rax
@@ -13619,7 +13680,7 @@ e_parse_equality:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L627
+	je	.L629
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$23, %rax
@@ -13630,12 +13691,12 @@ e_parse_equality:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L628
-.L627:
+	jmp	.L630
+.L629:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_319
+	jmp	.Lepi_336
+.L630:
 .L628:
-.L626:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13672,7 +13733,7 @@ e_parse_equality:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L629
+	jne	.L631
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13680,7 +13741,7 @@ e_parse_equality:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L629:
+.L631:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13702,10 +13763,10 @@ e_parse_equality:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L624:
-	jmp	.L622
-.L623:
-.Lepi_319:
+.L626:
+	jmp	.L624
+.L625:
+.Lepi_336:
 	leave
 	ret
 	.size	e_parse_equality, .-e_parse_equality
@@ -13729,7 +13790,7 @@ e_parse_bitand:
 	call	e_parse_equality
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L630:
+.L632:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC21(%rip), %rax
@@ -13748,7 +13809,7 @@ e_parse_bitand:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L633
+	je	.L635
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$24, %rax
@@ -13759,11 +13820,11 @@ e_parse_bitand:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L634
-.L633:
+	jmp	.L636
+.L635:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_320
-.L634:
+	jmp	.Lepi_337
+.L636:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13800,7 +13861,7 @@ e_parse_bitand:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L635
+	jne	.L637
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13808,7 +13869,7 @@ e_parse_bitand:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L635:
+.L637:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13830,10 +13891,10 @@ e_parse_bitand:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L632:
-	jmp	.L630
-.L631:
-.Lepi_320:
+.L634:
+	jmp	.L632
+.L633:
+.Lepi_337:
 	leave
 	ret
 	.size	e_parse_bitand, .-e_parse_bitand
@@ -13857,7 +13918,7 @@ e_parse_bitxor:
 	call	e_parse_bitand
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L636:
+.L638:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC23(%rip), %rax
@@ -13876,7 +13937,7 @@ e_parse_bitxor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L639
+	je	.L641
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$26, %rax
@@ -13887,11 +13948,11 @@ e_parse_bitxor:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L640
-.L639:
+	jmp	.L642
+.L641:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_321
-.L640:
+	jmp	.Lepi_338
+.L642:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13928,7 +13989,7 @@ e_parse_bitxor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L641
+	jne	.L643
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -13936,7 +13997,7 @@ e_parse_bitxor:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L641:
+.L643:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -13958,10 +14019,10 @@ e_parse_bitxor:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L638:
-	jmp	.L636
-.L637:
-.Lepi_321:
+.L640:
+	jmp	.L638
+.L639:
+.Lepi_338:
 	leave
 	ret
 	.size	e_parse_bitxor, .-e_parse_bitxor
@@ -13985,7 +14046,7 @@ e_parse_bitor:
 	call	e_parse_bitxor
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L642:
+.L644:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC22(%rip), %rax
@@ -14004,7 +14065,7 @@ e_parse_bitor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L645
+	je	.L647
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$25, %rax
@@ -14015,11 +14076,11 @@ e_parse_bitor:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L646
-.L645:
+	jmp	.L648
+.L647:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_322
-.L646:
+	jmp	.Lepi_339
+.L648:
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -14056,7 +14117,7 @@ e_parse_bitor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L647
+	jne	.L649
 	movq	-8(%rbp), %rax
 	addq	$17, %rax
 	movzbl	(%rax), %edx
@@ -14064,7 +14125,7 @@ e_parse_bitor:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L647:
+.L649:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14086,10 +14147,10 @@ e_parse_bitor:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L644:
-	jmp	.L642
-.L643:
-.Lepi_322:
+.L646:
+	jmp	.L644
+.L645:
+.Lepi_339:
 	leave
 	ret
 	.size	e_parse_bitor, .-e_parse_bitor
@@ -14113,7 +14174,7 @@ e_parse_logand:
 	call	e_parse_bitor
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L648:
+.L650:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC6(%rip), %rax
@@ -14132,7 +14193,7 @@ e_parse_logand:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L651
+	je	.L653
 	movq	-8(%rbp), %rax
 	addq	$16, %rax
 	movzbl	(%rax), %edx
@@ -14149,7 +14210,7 @@ e_parse_logand:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L653
+	jne	.L655
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14161,7 +14222,7 @@ e_parse_logand:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L653:
+.L655:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14215,7 +14276,7 @@ e_parse_logand:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L656
+	je	.L658
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14227,17 +14288,17 @@ e_parse_logand:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L656:
+.L658:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L654
+	je	.L656
 	movq	$1, %rax
-	jmp	.L655
-.L654:
+	jmp	.L657
+.L656:
 	movq	$0, %rax
-.L655:
+.L657:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -14245,15 +14306,15 @@ e_parse_logand:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L652
-.L651:
+	jmp	.L654
+.L653:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_323
+	jmp	.Lepi_340
+.L654:
 .L652:
-.L650:
-	jmp	.L648
-.L649:
-.Lepi_323:
+	jmp	.L650
+.L651:
+.Lepi_340:
 	leave
 	ret
 	.size	e_parse_logand, .-e_parse_logand
@@ -14277,7 +14338,7 @@ e_parse_logor:
 	call	e_parse_logand
 	addq	$16, %rsp
 	movq	%rax, -24(%rbp)
-.L657:
+.L659:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	.LC7(%rip), %rax
@@ -14296,7 +14357,7 @@ e_parse_logor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L660
+	je	.L662
 	movq	-8(%rbp), %rax
 	addq	$16, %rax
 	movzbl	(%rax), %edx
@@ -14313,7 +14374,7 @@ e_parse_logor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L662
+	jne	.L664
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14325,7 +14386,7 @@ e_parse_logor:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L662:
+.L664:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14379,7 +14440,7 @@ e_parse_logor:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L665
+	jne	.L667
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14391,17 +14452,17 @@ e_parse_logor:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L665:
+.L667:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L663
+	je	.L665
 	movq	$1, %rax
-	jmp	.L664
-.L663:
+	jmp	.L666
+.L665:
 	movq	$0, %rax
-.L664:
+.L666:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -14409,15 +14470,15 @@ e_parse_logor:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L661
-.L660:
+	jmp	.L663
+.L662:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_324
+	jmp	.Lepi_341
+.L663:
 .L661:
-.L659:
-	jmp	.L657
-.L658:
-.Lepi_324:
+	jmp	.L659
+.L660:
+.Lepi_341:
 	leave
 	ret
 	.size	e_parse_logor, .-e_parse_logor
@@ -14459,7 +14520,7 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L667
+	je	.L669
 	movq	-8(%rbp), %rax
 	addq	$16, %rax
 	movzbl	(%rax), %edx
@@ -14476,7 +14537,7 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L668
+	jne	.L670
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14488,7 +14549,7 @@ e_parse_ternary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L668:
+.L670:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14547,7 +14608,7 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L670
+	je	.L672
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14559,8 +14620,8 @@ e_parse_ternary:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_325
-.L670:
+	jmp	.Lepi_342
+.L672:
 	movq	-8(%rbp), %rax
 	addq	$16, %rax
 	pushq	%rax
@@ -14569,7 +14630,7 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L671
+	jne	.L673
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -14581,7 +14642,7 @@ e_parse_ternary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L671:
+.L673:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14621,12 +14682,12 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L672
+	jne	.L674
 	movzbl	-48(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L672:
+.L674:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -14639,17 +14700,17 @@ e_parse_ternary:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L673
+	je	.L675
 	movq	-40(%rbp), %rax
-	jmp	.L674
-.L673:
+	jmp	.L676
+.L675:
 	movq	-56(%rbp), %rax
-.L674:
-	jmp	.Lepi_325
-.L667:
+.L676:
+	jmp	.Lepi_342
+.L669:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_325
-.Lepi_325:
+	jmp	.Lepi_342
+.Lepi_342:
 	leave
 	ret
 	.size	e_parse_ternary, .-e_parse_ternary
@@ -14673,7 +14734,7 @@ pp_is_ident_start:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L677
+	je	.L679
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$122, %rax
@@ -14685,12 +14746,12 @@ pp_is_ident_start:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L677:
+.L679:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L676
+	jne	.L678
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$65, %rax
@@ -14703,7 +14764,7 @@ pp_is_ident_start:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L678
+	je	.L680
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$90, %rax
@@ -14715,16 +14776,16 @@ pp_is_ident_start:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L680:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 .L678:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L676:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L675
+	jne	.L677
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$95, %rax
@@ -14736,12 +14797,12 @@ pp_is_ident_start:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L675:
+.L677:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_326
-.Lepi_326:
+	jmp	.Lepi_343
+.Lepi_343:
 	leave
 	ret
 	.size	pp_is_ident_start, .-pp_is_ident_start
@@ -14773,7 +14834,7 @@ pp_is_ident_char:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L679
+	jne	.L681
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$48, %rax
@@ -14786,7 +14847,7 @@ pp_is_ident_char:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L680
+	je	.L682
 	movslq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$57, %rax
@@ -14798,16 +14859,16 @@ pp_is_ident_char:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L680:
+.L682:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L679:
+.L681:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_327
-.Lepi_327:
+	jmp	.Lepi_344
+.Lepi_344:
 	leave
 	ret
 	.size	pp_is_ident_char, .-pp_is_ident_char
@@ -14821,7 +14882,7 @@ pp_file_exists_probe:
 	movq	%rax, -8(%rbp)
 	movq	-8(%rbp), %rax
 	pushq	%rax
-	leaq	.LC52(%rip), %rax
+	leaq	.LC51(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -14838,13 +14899,13 @@ pp_file_exists_probe:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L682
+	je	.L684
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_329
-.L682:
+	jmp	.Lepi_346
+.L684:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -14860,8 +14921,8 @@ pp_file_exists_probe:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_329
-.Lepi_329:
+	jmp	.Lepi_346
+.Lepi_346:
 	leave
 	ret
 	.size	pp_file_exists_probe, .-pp_file_exists_probe
@@ -14891,7 +14952,7 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L684
+	je	.L686
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -14908,41 +14969,41 @@ pp_include_exists:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_330
-.L684:
+	jmp	.Lepi_347
+.L686:
 	movzbl	-16(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L688
+	je	.L690
 	movq	-24(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L688:
+.L690:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L687
+	je	.L689
 	movq	-8(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L687:
+.L689:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L686
+	je	.L688
 	leaq	-4120(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
 	pushq	%rax
@@ -14978,20 +15039,20 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L690
+	je	.L692
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_330
-.L690:
-.L686:
+	jmp	.Lepi_347
+.L692:
+.L688:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -4128(%rbp)
-.L691:
+.L693:
 	movslq	-4128(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_builtin_dirs(%rip), %rax
@@ -15004,12 +15065,12 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L692
+	je	.L694
 	leaq	-8224(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movslq	-4128(%rbp), %rax
 	movq	%rax, %rcx
@@ -15053,14 +15114,14 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L695
+	je	.L697
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_330
+	jmp	.Lepi_347
+.L697:
 .L695:
-.L693:
 	leaq	-4128(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -15070,14 +15131,14 @@ pp_include_exists:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L691
-.L692:
+	jmp	.L693
+.L694:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -8232(%rbp)
-.L696:
+.L698:
 	movslq	-8232(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_system_dirs(%rip), %rax
@@ -15090,12 +15151,12 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L697
+	je	.L699
 	leaq	-12328(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movslq	-8232(%rbp), %rax
 	movq	%rax, %rcx
@@ -15139,14 +15200,14 @@ pp_include_exists:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L700
+	je	.L702
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_330
+	jmp	.Lepi_347
+.L702:
 .L700:
-.L698:
 	leaq	-8232(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -15156,14 +15217,14 @@ pp_include_exists:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L696
-.L697:
+	jmp	.L698
+.L699:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_330
-.Lepi_330:
+	jmp	.Lepi_347
+.Lepi_347:
 	leave
 	ret
 	.size	pp_include_exists, .-pp_include_exists
@@ -15202,7 +15263,7 @@ parse_header_name:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L703
+	je	.L705
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -15216,12 +15277,12 @@ parse_header_name:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L703:
+.L705:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L702
+	je	.L704
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -15254,7 +15315,7 @@ parse_header_name:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L702:
+.L704:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -15283,7 +15344,7 @@ parse_header_name:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L706
+	jne	.L708
 	movq	-24(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -15297,12 +15358,12 @@ parse_header_name:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L706:
+.L708:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L705
+	je	.L707
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -15317,12 +15378,12 @@ parse_header_name:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L707
+	je	.L709
 	movq	$34, %rax
-	jmp	.L708
-.L707:
+	jmp	.L710
+.L709:
 	movq	$62, %rax
-.L708:
+.L710:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -15341,7 +15402,7 @@ parse_header_name:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L712
+	je	.L714
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -15358,12 +15419,12 @@ parse_header_name:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L712:
+.L714:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L711
+	je	.L713
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -15386,12 +15447,12 @@ parse_header_name:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L711:
+.L713:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L710
+	je	.L712
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -15424,8 +15485,8 @@ parse_header_name:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L710:
-.L705:
+.L712:
+.L707:
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15435,8 +15496,8 @@ parse_header_name:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	-40(%rbp), %rax
-	jmp	.Lepi_331
-.Lepi_331:
+	jmp	.Lepi_348
+.Lepi_348:
 	leave
 	ret
 	.size	parse_header_name, .-parse_header_name
@@ -15481,7 +15542,7 @@ write_pp_condition:
 	popq	%rax
 	addq	%rcx, %rax
 	movq	%rax, -40(%rbp)
-.L713:
+.L715:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-32(%rbp), %rax
@@ -15494,7 +15555,7 @@ write_pp_condition:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L714
+	je	.L716
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$32, %rax
@@ -15507,7 +15568,7 @@ write_pp_condition:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L715:
+.L717:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -15516,9 +15577,9 @@ write_pp_condition:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L713
-.L714:
-.Lepi_333:
+	jmp	.L715
+.L716:
+.Lepi_350:
 	leave
 	ret
 	.size	write_pp_condition, .-write_pp_condition
@@ -15542,7 +15603,7 @@ pp_subst_defined:
 	addq	$8, %rsp
 	movq	-8(%rbp), %rax
 	movq	%rax, -48(%rbp)
-.L716:
+.L718:
 	movq	-48(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -15550,7 +15611,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L717
+	je	.L719
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15572,7 +15633,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L719
+	je	.L721
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -15599,8 +15660,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L719:
+	jmp	.L718
+.L721:
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15615,7 +15676,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L721
+	je	.L723
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -15652,8 +15713,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L721:
+	jmp	.L718
+.L723:
 	movq	-48(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -15679,10 +15740,10 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L723
+	je	.L725
 	movq	-48(%rbp), %rax
 	movq	%rax, -72(%rbp)
-.L724:
+.L726:
 	movq	-72(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -15708,7 +15769,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L725
+	je	.L727
 	leaq	-72(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -15717,8 +15778,8 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L724
-.L725:
+	jmp	.L726
+.L727:
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -15744,10 +15805,10 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L728
+	je	.L730
 	movq	-48(%rbp), %rax
 	pushq	%rax
-	leaq	.LC54(%rip), %rax
+	leaq	.LC53(%rip), %rax
 	pushq	%rax
 	movq	$11, %rax
 	pushq	%rax
@@ -15772,12 +15833,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L728:
+.L730:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L727
+	je	.L729
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15801,7 +15862,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L729
+	je	.L731
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15810,17 +15871,17 @@ pp_subst_defined:
 	call	find_close_paren
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L730
-.L729:
+	jmp	.L732
+.L731:
 	movq	$0, %rax
-.L730:
+.L732:
 	movq	%rax, -96(%rbp)
 	movq	-96(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L732
+	je	.L734
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -15914,9 +15975,9 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L732:
-.L727:
+	jmp	.L718
+.L734:
+.L729:
 	movslq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$13, %rax
@@ -15929,10 +15990,10 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L735
+	je	.L737
 	movq	-48(%rbp), %rax
 	pushq	%rax
-	leaq	.LC55(%rip), %rax
+	leaq	.LC54(%rip), %rax
 	pushq	%rax
 	movq	$13, %rax
 	pushq	%rax
@@ -15957,12 +16018,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L735:
+.L737:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L734
+	je	.L736
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15986,7 +16047,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L736
+	je	.L738
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -15995,17 +16056,17 @@ pp_subst_defined:
 	call	find_close_paren
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L737
-.L736:
+	jmp	.L739
+.L738:
 	movq	$0, %rax
-.L737:
+.L739:
 	movq	%rax, -128(%rbp)
 	movq	-128(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L739
+	je	.L741
 	movq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -16051,7 +16112,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L741
+	je	.L743
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-152(%rbp), %rax
@@ -16122,8 +16183,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L741:
+	jmp	.L718
+.L743:
 	movq	-136(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -16132,8 +16193,8 @@ pp_subst_defined:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L739:
-.L734:
+.L741:
+.L736:
 	movslq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$18, %rax
@@ -16146,57 +16207,57 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L745
+	je	.L747
+	movq	-48(%rbp), %rax
+	pushq	%rax
+	leaq	.LC55(%rip), %rax
+	pushq	%rax
+	movq	$18, %rax
+	pushq	%rax
+	movq	16(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	movq	0(%rsp), %rdx
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	memcmp
+	addq	$8, %rsp
+	addq	$24, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L747:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L746
+	movslq	-80(%rbp), %rax
+	pushq	%rax
+	movq	$15, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L748
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	leaq	.LC56(%rip), %rax
 	pushq	%rax
-	movq	$18, %rax
-	pushq	%rax
-	movq	16(%rsp), %rdi
-	movq	8(%rsp), %rsi
-	movq	0(%rsp), %rdx
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	memcmp
-	addq	$8, %rsp
-	addq	$24, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L745:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L744
-	movslq	-80(%rbp), %rax
-	pushq	%rax
-	movq	$15, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L746
-	movq	-48(%rbp), %rax
-	pushq	%rax
-	leaq	.LC57(%rip), %rax
-	pushq	%rax
 	movq	$15, %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
@@ -16217,6 +16278,10 @@ pp_subst_defined:
 	cmpq	%rcx, %rax
 	sete	%al
 	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L748:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -16224,15 +16289,11 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L744:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L743
+	je	.L745
 	movq	-72(%rbp), %rax
 	movq	%rax, -160(%rbp)
-.L747:
+.L749:
 	movq	-160(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16247,7 +16308,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L749
+	jne	.L751
 	movq	-160(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16261,12 +16322,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L749:
+.L751:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L748
+	je	.L750
 	leaq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16275,8 +16336,8 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L747
-.L748:
+	jmp	.L749
+.L750:
 	movq	-160(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16287,25 +16348,25 @@ pp_subst_defined:
 	cmpq	%rcx, %rax
 	sete	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L751
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	movq	%rax, -168(%rbp)
-.L752:
-	movq	-160(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L753
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, -168(%rbp)
+.L754:
+	movq	-160(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L755
 	movq	-160(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16320,7 +16381,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L754
+	je	.L756
 	leaq	-168(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -16330,8 +16391,8 @@ pp_subst_defined:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L755
-.L754:
+	jmp	.L757
+.L756:
 	movq	-160(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16346,7 +16407,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L757
+	je	.L759
 	leaq	-168(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -16365,7 +16426,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L759
+	je	.L761
 	leaq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16374,10 +16435,10 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L753
+	jmp	.L755
+.L761:
 .L759:
 .L757:
-.L755:
 	leaq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16386,9 +16447,9 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L752
+	jmp	.L754
+.L755:
 .L753:
-.L751:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -16414,8 +16475,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L743:
+	jmp	.L718
+.L745:
 	movslq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$7, %rax
@@ -16428,10 +16489,10 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L762
+	je	.L764
 	movq	-48(%rbp), %rax
 	pushq	%rax
-	leaq	.LC50(%rip), %rax
+	leaq	.LC49(%rip), %rax
 	pushq	%rax
 	movq	$7, %rax
 	pushq	%rax
@@ -16456,15 +16517,15 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L762:
+.L764:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L761
+	je	.L763
 	movq	-72(%rbp), %rax
 	movq	%rax, -176(%rbp)
-.L763:
+.L765:
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16479,7 +16540,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L765
+	jne	.L767
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16493,12 +16554,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L765:
+.L767:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L764
+	je	.L766
 	leaq	-176(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16507,8 +16568,8 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L763
-.L764:
+	jmp	.L765
+.L766:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -16528,7 +16589,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L767
+	je	.L769
 	leaq	-184(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -16547,7 +16608,7 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L768:
+.L770:
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16562,7 +16623,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L770
+	jne	.L772
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16576,12 +16637,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L770:
+.L772:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L769
+	je	.L771
 	leaq	-176(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16590,15 +16651,15 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L768
+	jmp	.L770
+.L771:
 .L769:
-.L767:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -448(%rbp)
-.L771:
+.L773:
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16624,7 +16685,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L773
+	je	.L775
 	movslq	-448(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -16647,12 +16708,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L773:
+.L775:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L772
+	je	.L774
 	leaq	-448(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -16685,8 +16746,8 @@ pp_subst_defined:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L771
-.L772:
+	jmp	.L773
+.L774:
 	movslq	-448(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -16707,8 +16768,8 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L775
-.L776:
+	je	.L777
+.L778:
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16723,7 +16784,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L778
+	jne	.L780
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16737,12 +16798,12 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L778:
+.L780:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L777
+	je	.L779
 	leaq	-176(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16751,8 +16812,8 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L776
-.L777:
+	jmp	.L778
+.L779:
 	movq	-176(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16767,7 +16828,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L780
+	je	.L782
 	leaq	-176(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -16776,8 +16837,8 @@ pp_subst_defined:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L780:
-.L775:
+.L782:
+.L777:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movslq	-448(%rbp), %rax
@@ -16792,7 +16853,7 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L781
+	je	.L783
 	leaq	-440(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -16807,7 +16868,7 @@ pp_subst_defined:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L781:
+.L783:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -16830,8 +16891,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L761:
+	jmp	.L718
+.L763:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -16853,8 +16914,8 @@ pp_subst_defined:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L716
-.L723:
+	jmp	.L718
+.L725:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	leaq	-48(%rbp), %rax
@@ -16876,8 +16937,8 @@ pp_subst_defined:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L716
-.L717:
+	jmp	.L718
+.L719:
 	leaq	-40(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -16885,13 +16946,13 @@ pp_subst_defined:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L782
+	je	.L784
 	leaq	-40(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L783
-.L782:
-	leaq	.LC46(%rip), %rax
+	jmp	.L785
+.L784:
+	leaq	.LC45(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -16899,9 +16960,9 @@ pp_subst_defined:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L783:
-	jmp	.Lepi_334
-.Lepi_334:
+.L785:
+	jmp	.Lepi_351
+.Lepi_351:
 	leave
 	ret
 	.size	pp_subst_defined, .-pp_subst_defined
@@ -16953,7 +17014,7 @@ eval_if_expr:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L785
+	je	.L787
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -16965,8 +17026,8 @@ eval_if_expr:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_335
-.L785:
+	jmp	.Lepi_352
+.L787:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -16977,7 +17038,7 @@ eval_if_expr:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -147504(%rbp)
-.L786:
+.L788:
 	movslq	-147504(%rbp), %rax
 	pushq	%rax
 	movslq	-147488(%rbp), %rax
@@ -16990,7 +17051,7 @@ eval_if_expr:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L787
+	je	.L789
 	movslq	-147504(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -17011,7 +17072,7 @@ eval_if_expr:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L791
+	je	.L793
 	movslq	-147504(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$72, %rcx, %rcx
@@ -17032,14 +17093,14 @@ eval_if_expr:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L791:
+.L793:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L790
-	jmp	.L788
-.L790:
+	je	.L792
+	jmp	.L790
+.L792:
 	leaq	-147496(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -17083,7 +17144,7 @@ eval_if_expr:
 	movq	%rdx, 56(%rax)
 	movq	64(%rsi), %rdx
 	movq	%rdx, 64(%rax)
-.L788:
+.L790:
 	leaq	-147504(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -17093,8 +17154,8 @@ eval_if_expr:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L786
-.L787:
+	jmp	.L788
+.L789:
 	movq	$0, -147528(%rbp)
 	movq	$0, -147520(%rbp)
 	movq	$0, -147512(%rbp)
@@ -17150,7 +17211,7 @@ eval_if_expr:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L792
+	je	.L794
 	leaq	-147528(%rbp), %rax
 	addq	$12, %rax
 	movslq	(%rax), %rdx
@@ -17165,7 +17226,7 @@ eval_if_expr:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L792:
+.L794:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -17185,7 +17246,7 @@ eval_if_expr:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L794
+	je	.L796
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	leaq	-147528(%rbp), %rax
@@ -17199,10 +17260,10 @@ eval_if_expr:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L794:
+.L796:
 	movq	-147544(%rbp), %rax
-	jmp	.Lepi_335
-.Lepi_335:
+	jmp	.Lepi_352
+.Lepi_352:
 	leave
 	ret
 	.size	eval_if_expr, .-eval_if_expr
@@ -17239,8 +17300,8 @@ file_exists:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_336
-.Lepi_336:
+	jmp	.Lepi_353
+.Lepi_353:
 	leave
 	ret
 	.size	file_exists, .-file_exists
@@ -17250,7 +17311,7 @@ exe_dir:
 	pushq	%rbp
 	movq	%rsp, %rbp
 	subq	$4112, %rsp
-	leaq	.LC58(%rip), %rax
+	leaq	.LC57(%rip), %rax
 	pushq	%rax
 	leaq	-4096(%rbp), %rax
 	pushq	%rax
@@ -17282,10 +17343,10 @@ exe_dir:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L796
+	je	.L798
 	movq	$0, %rax
-	jmp	.Lepi_337
-.L796:
+	jmp	.Lepi_354
+.L798:
 	movq	-4104(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -17323,10 +17384,10 @@ exe_dir:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L798
+	je	.L800
 	movq	$0, %rax
-	jmp	.Lepi_337
-.L798:
+	jmp	.Lepi_354
+.L800:
 	movq	-4112(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -17345,8 +17406,8 @@ exe_dir:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_337
-.Lepi_337:
+	jmp	.Lepi_354
+.Lepi_354:
 	leave
 	ret
 	.size	exe_dir, .-exe_dir
@@ -17368,9 +17429,9 @@ pp_add_include_dir:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L800
-	jmp	.Lepi_338
-.L800:
+	je	.L802
+	jmp	.Lepi_355
+.L802:
 	leaq	g_user_dirs(%rip), %rax
 	pushq	%rax
 	movq	g_user_dirs(%rip), %rax
@@ -17427,7 +17488,7 @@ pp_add_include_dir:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.Lepi_338:
+.Lepi_355:
 	leave
 	ret
 	.size	pp_add_include_dir, .-pp_add_include_dir
@@ -17449,9 +17510,9 @@ pp_add_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L802
-	jmp	.Lepi_339
-.L802:
+	je	.L804
+	jmp	.Lepi_356
+.L804:
 	leaq	g_user_defines(%rip), %rax
 	pushq	%rax
 	movq	g_user_defines(%rip), %rax
@@ -17508,7 +17569,7 @@ pp_add_define:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.Lepi_339:
+.Lepi_356:
 	leave
 	ret
 	.size	pp_add_define, .-pp_add_define
@@ -17527,12 +17588,12 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L804
+	je	.L806
 	leaq	-4104(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC59(%rip), %rax
+	leaq	.LC58(%rip), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -17563,7 +17624,7 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L806
+	je	.L808
 	leaq	g_builtin_dirs(%rip), %rax
 	pushq	%rax
 	movq	g_builtin_dirs(%rip), %rax
@@ -17620,12 +17681,12 @@ init_include_dirs:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L806:
+.L808:
 	leaq	-4104(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC60(%rip), %rax
+	leaq	.LC59(%rip), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -17654,7 +17715,7 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L809
+	je	.L811
 	movq	-4112(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -17671,12 +17732,12 @@ init_include_dirs:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L809:
+.L811:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L807
+	je	.L809
 	leaq	g_builtin_dirs(%rip), %rax
 	pushq	%rax
 	movq	g_builtin_dirs(%rip), %rax
@@ -17741,8 +17802,8 @@ init_include_dirs:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L808
-.L807:
+	jmp	.L810
+.L809:
 	movq	-4112(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -17751,7 +17812,7 @@ init_include_dirs:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L808:
+.L810:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -17760,8 +17821,8 @@ init_include_dirs:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L804:
-	leaq	.LC61(%rip), %rax
+.L806:
+	leaq	.LC60(%rip), %rax
 	movq	%rax, -4120(%rbp)
 	movq	-4120(%rbp), %rax
 	pushq	%rax
@@ -17780,7 +17841,7 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L811
+	je	.L813
 	leaq	g_builtin_dirs(%rip), %rax
 	pushq	%rax
 	movq	g_builtin_dirs(%rip), %rax
@@ -17837,10 +17898,10 @@ init_include_dirs:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L811:
+.L813:
 	movq	$0, %rax
 	movq	%rax, -4128(%rbp)
-.L812:
+.L814:
 	movq	-4128(%rbp), %rax
 	pushq	%rax
 	movq	$24, %rax
@@ -17859,7 +17920,7 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L813
+	je	.L815
 	movq	-4128(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -17885,7 +17946,7 @@ init_include_dirs:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L816
+	je	.L818
 	leaq	g_system_dirs(%rip), %rax
 	pushq	%rax
 	movq	g_system_dirs(%rip), %rax
@@ -17950,8 +18011,8 @@ init_include_dirs:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
+.L818:
 .L816:
-.L814:
 	leaq	-4128(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -17960,9 +18021,9 @@ init_include_dirs:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L812
-.L813:
-.Lepi_340:
+	jmp	.L814
+.L815:
+.Lepi_357:
 	leave
 	ret
 	.size	init_include_dirs, .-init_include_dirs
@@ -17983,8 +18044,8 @@ cur_dir_of:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L818
-	leaq	.LC62(%rip), %rax
+	je	.L820
+	leaq	.LC61(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -17992,8 +18053,8 @@ cur_dir_of:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_341
-.L818:
+	jmp	.Lepi_358
+.L820:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$47, %rax
@@ -18016,8 +18077,8 @@ cur_dir_of:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L820
-	leaq	.LC62(%rip), %rax
+	je	.L822
+	leaq	.LC61(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -18025,8 +18086,8 @@ cur_dir_of:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_341
-.L820:
+	jmp	.Lepi_358
+.L822:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -18046,7 +18107,7 @@ cur_dir_of:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L822
+	je	.L824
 	leaq	.LC28(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18055,8 +18116,8 @@ cur_dir_of:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_341
-.L822:
+	jmp	.Lepi_358
+.L824:
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -18101,8 +18162,8 @@ cur_dir_of:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	-32(%rbp), %rax
-	jmp	.Lepi_341
-.Lepi_341:
+	jmp	.Lepi_358
+.Lepi_358:
 	leave
 	ret
 	.size	cur_dir_of, .-cur_dir_of
@@ -18134,7 +18195,7 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L825
+	je	.L827
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18151,12 +18212,12 @@ resolve_include:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L825:
+.L827:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L824
+	je	.L826
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18165,29 +18226,29 @@ resolve_include:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_342
-.L824:
+	jmp	.Lepi_359
+.L826:
 	movzbl	-24(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L828
+	je	.L830
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L828:
+.L830:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L827
+	je	.L829
 	leaq	-4128(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
 	pushq	%rax
@@ -18223,7 +18284,7 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L830
+	je	.L832
 	leaq	-4128(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18232,15 +18293,15 @@ resolve_include:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_342
-.L830:
-.L827:
+	jmp	.Lepi_359
+.L832:
+.L829:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -4136(%rbp)
-.L831:
+.L833:
 	movslq	-4136(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_builtin_dirs(%rip), %rax
@@ -18253,12 +18314,12 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L832
+	je	.L834
 	leaq	-8232(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movslq	-4136(%rbp), %rax
 	movq	%rax, %rcx
@@ -18302,7 +18363,7 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L835
+	je	.L837
 	leaq	-8232(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18311,9 +18372,9 @@ resolve_include:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_342
+	jmp	.Lepi_359
+.L837:
 .L835:
-.L833:
 	leaq	-4136(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -18323,14 +18384,14 @@ resolve_include:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L831
-.L832:
+	jmp	.L833
+.L834:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -8240(%rbp)
-.L836:
+.L838:
 	movslq	-8240(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_system_dirs(%rip), %rax
@@ -18343,12 +18404,12 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L837
+	je	.L839
 	leaq	-12336(%rbp), %rax
 	pushq	%rax
 	movq	$4096, %rax
 	pushq	%rax
-	leaq	.LC53(%rip), %rax
+	leaq	.LC52(%rip), %rax
 	pushq	%rax
 	movslq	-8240(%rbp), %rax
 	movq	%rax, %rcx
@@ -18392,7 +18453,7 @@ resolve_include:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L840
+	je	.L842
 	leaq	-12336(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18401,9 +18462,9 @@ resolve_include:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.Lepi_342
+	jmp	.Lepi_359
+.L842:
 .L840:
-.L838:
 	leaq	-8240(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -18413,14 +18474,14 @@ resolve_include:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L836
-.L837:
+	jmp	.L838
+.L839:
 	movslq	-32(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L842
+	je	.L844
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -18431,7 +18492,7 @@ resolve_include:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC63(%rip), %rax
+	leaq	.LC62(%rip), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -18442,10 +18503,10 @@ resolve_include:
 	movl	$0, %eax
 	call	diag_error
 	addq	$32, %rsp
-.L842:
+.L844:
 	movq	$0, %rax
-	jmp	.Lepi_342
-.Lepi_342:
+	jmp	.Lepi_359
+.Lepi_359:
 	leave
 	ret
 	.size	resolve_include, .-resolve_include
@@ -18488,7 +18549,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L845
+	je	.L847
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -18502,12 +18563,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L845:
+.L847:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L844
+	je	.L846
 	leaq	-48(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -18540,7 +18601,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L844:
+.L846:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -18562,7 +18623,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L848
+	jne	.L850
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -18576,12 +18637,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L848:
+.L850:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L847
+	je	.L849
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -18596,12 +18657,12 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L849
+	je	.L851
 	movq	$34, %rax
-	jmp	.L850
-.L849:
+	jmp	.L852
+.L851:
 	movq	$62, %rax
-.L850:
+.L852:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -18620,7 +18681,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L847:
+.L849:
 	movq	-64(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -18630,7 +18691,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L853
+	jne	.L855
 	movq	-64(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -18647,18 +18708,18 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L853:
+.L855:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L852
+	je	.L854
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L855
+	je	.L857
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -18669,7 +18730,7 @@ process_embed:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC64(%rip), %rax
+	leaq	.LC63(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -18679,7 +18740,7 @@ process_embed:
 	call	diag_error
 	addq	$8, %rsp
 	addq	$24, %rsp
-.L855:
+.L857:
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18692,8 +18753,8 @@ process_embed:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_343
-.L852:
+	jmp	.Lepi_360
+.L854:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -18770,7 +18831,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L856:
+.L858:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -18778,10 +18839,10 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L857
+	je	.L859
 	movq	-40(%rbp), %rax
 	movq	%rax, -128(%rbp)
-.L859:
+.L861:
 	movq	-128(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -18807,7 +18868,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L860
+	je	.L862
 	leaq	-128(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -18816,8 +18877,8 @@ process_embed:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L859
-.L860:
+	jmp	.L861
+.L862:
 	movq	-128(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -18848,7 +18909,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L866
+	je	.L868
 	movq	$0, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -18867,12 +18928,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L866:
+.L868:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L865
+	je	.L867
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -18891,12 +18952,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L865:
+.L867:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L864
+	je	.L866
 	movq	$1, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -18919,12 +18980,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L864:
+.L866:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L863
+	je	.L865
 	movq	$2, %rax
 	negq	%rax
 	movq	%rax, %rdx
@@ -18947,12 +19008,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L863:
+.L865:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L862
+	je	.L864
 	leaq	-144(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -18977,13 +19038,13 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L862:
+.L864:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -160(%rbp)
-.L867:
+.L869:
 	movslq	-160(%rbp), %rax
 	pushq	%rax
 	movq	$4, %rax
@@ -18996,7 +19057,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L868
+	je	.L870
 	movslq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19024,7 +19085,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L872
+	je	.L874
 	movq	-144(%rbp), %rax
 	pushq	%rax
 	movslq	-160(%rbp), %rax
@@ -19060,15 +19121,15 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L872:
+.L874:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L871
-	jmp	.L868
+	je	.L873
+	jmp	.L870
+.L873:
 .L871:
-.L869:
 	leaq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -19078,8 +19139,8 @@ process_embed:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L867
-.L868:
+	jmp	.L869
+.L870:
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	-136(%rbp), %rax
@@ -19096,17 +19157,17 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L873
+	je	.L875
 	movq	-136(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
 	call	find_close_paren
 	addq	$8, %rsp
-	jmp	.L874
-.L873:
+	jmp	.L876
+.L875:
 	movq	$0, %rax
-.L874:
+.L876:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
@@ -19123,7 +19184,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L878
+	jne	.L880
 	movq	-64(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -19132,12 +19193,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L878:
+.L880:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L877
+	jne	.L879
 	movslq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19150,12 +19211,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L877:
+.L879:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L876
+	je	.L878
 	leaq	-120(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -19166,8 +19227,8 @@ process_embed:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L857
-.L876:
+	jmp	.L859
+.L878:
 	movslq	-160(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19206,7 +19267,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L858:
+.L860:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-64(%rbp), %rax
@@ -19224,8 +19285,8 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L856
-.L857:
+	jmp	.L858
+.L859:
 	movq	$-1, %rax
 	movq	%rax, -168(%rbp)
 	movzbl	-120(%rbp), %eax
@@ -19233,7 +19294,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L881
+	je	.L883
 	movq	$0, %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19246,12 +19307,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L881:
+.L883:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L880
+	je	.L882
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -19292,13 +19353,13 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L882
+	je	.L884
 	movzbl	-184(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L883
+	jne	.L885
 	movq	-192(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -19310,11 +19371,11 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L883:
+.L885:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L882:
+.L884:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -19327,7 +19388,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L885
+	je	.L887
 	leaq	-168(%rbp), %rax
 	pushq	%rax
 	movq	-192(%rbp), %rax
@@ -19335,8 +19396,8 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L885:
-.L880:
+.L887:
+.L882:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -19347,7 +19408,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L886
+	je	.L888
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -19375,20 +19436,20 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L888
+	je	.L890
 	movq	-208(%rbp), %rax
 	pushq	%rax
-	leaq	.LC52(%rip), %rax
+	leaq	.LC51(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
 	movl	$0, %eax
 	call	fopen
 	addq	$16, %rsp
-	jmp	.L889
-.L888:
+	jmp	.L891
+.L890:
 	movq	$0, %rax
-.L889:
+.L891:
 	movq	%rax, -216(%rbp)
 	movq	-208(%rbp), %rax
 	pushq	%rax
@@ -19403,19 +19464,19 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L891
+	je	.L893
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	movq	%rax, -4320(%rbp)
-.L892:
+.L894:
 	movq	-168(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L893
+	je	.L895
 	movq	$4096, %rax
 	movq	%rax, -4328(%rbp)
 	movq	-168(%rbp), %rax
@@ -19430,7 +19491,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L895
+	je	.L897
 	leaq	-4328(%rbp), %rax
 	pushq	%rax
 	movq	-168(%rbp), %rax
@@ -19438,7 +19499,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L895:
+.L897:
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -19448,7 +19509,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L897
+	je	.L899
 	leaq	-4328(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -19456,7 +19517,7 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L897:
+.L899:
 	leaq	-4312(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -19482,9 +19543,9 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L899
-	jmp	.L893
-.L899:
+	je	.L901
+	jmp	.L895
+.L901:
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -19494,7 +19555,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L901
+	je	.L903
 	leaq	-4320(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -19505,14 +19566,14 @@ process_embed:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L893
-.L901:
+	jmp	.L895
+.L903:
 	movzbl	-4320(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L904
+	je	.L906
 	movq	$1, %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19525,12 +19586,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L904:
+.L906:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L903
+	je	.L905
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -19560,10 +19621,10 @@ process_embed:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L903:
+.L905:
 	movq	$0, %rax
 	movq	%rax, -4344(%rbp)
-.L905:
+.L907:
 	movq	-4344(%rbp), %rax
 	pushq	%rax
 	movq	-4336(%rbp), %rax
@@ -19576,7 +19637,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L906
+	je	.L908
 	movzbl	-4320(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -19586,7 +19647,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L909
+	je	.L911
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$44, %rax
@@ -19599,12 +19660,12 @@ process_embed:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L909:
+.L911:
 	leaq	-4352(%rbp), %rax
 	pushq	%rax
 	movq	$8, %rax
 	pushq	%rax
-	leaq	.LC65(%rip), %rax
+	leaq	.LC64(%rip), %rax
 	pushq	%rax
 	movq	-4344(%rbp), %rax
 	movq	%rax, %rcx
@@ -19650,7 +19711,7 @@ process_embed:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L907:
+.L909:
 	leaq	-4344(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -19659,8 +19720,8 @@ process_embed:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L905
-.L906:
+	jmp	.L907
+.L908:
 	leaq	-168(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -19673,8 +19734,8 @@ process_embed:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L892
-.L893:
+	jmp	.L894
+.L895:
 	movq	-216(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -19694,7 +19755,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L911
+	je	.L913
 	leaq	-200(%rbp), %rax
 	pushq	%rax
 	movzbl	-4320(%rbp), %eax
@@ -19702,12 +19763,12 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L912
+	je	.L914
 	movq	$2, %rax
-	jmp	.L913
-.L912:
+	jmp	.L915
+.L914:
 	movq	$1, %rax
-.L913:
+.L915:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -19723,17 +19784,17 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L917
+	je	.L919
 	movzbl	-4320(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L917:
+.L919:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L916
+	je	.L918
 	movq	$3, %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19746,12 +19807,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L916:
+.L918:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L915
+	je	.L917
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$3, %rax
@@ -19769,13 +19830,13 @@ process_embed:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L915:
+.L917:
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L921
+	je	.L923
 	movzbl	-4320(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -19784,12 +19845,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L921:
+.L923:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L920
+	je	.L922
 	movq	$2, %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19802,12 +19863,12 @@ process_embed:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L920:
+.L922:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L919
+	je	.L921
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$32, %rax
@@ -19837,8 +19898,8 @@ process_embed:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L919:
-.L911:
+.L921:
+.L913:
 	movq	-216(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -19850,7 +19911,7 @@ process_embed:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-.L891:
+.L893:
 	movslq	-200(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -19860,17 +19921,47 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L924
+	je	.L926
 	movq	-8(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L924:
+.L926:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L923
+	je	.L925
+	movslq	-32(%rbp), %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC65(%rip), %rax
+	pushq	%rax
+	movq	-72(%rbp), %rax
+	pushq	%rax
+	movq	24(%rsp), %rdi
+	movq	16(%rsp), %rsi
+	movq	8(%rsp), %rdx
+	movq	0(%rsp), %rcx
+	movl	$0, %eax
+	call	diag_error
+	addq	$32, %rsp
+.L925:
+	jmp	.L889
+.L888:
+	movq	-8(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L928
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -19883,36 +19974,6 @@ process_embed:
 	pushq	%rax
 	leaq	.LC66(%rip), %rax
 	pushq	%rax
-	movq	-72(%rbp), %rax
-	pushq	%rax
-	movq	24(%rsp), %rdi
-	movq	16(%rsp), %rsi
-	movq	8(%rsp), %rdx
-	movq	0(%rsp), %rcx
-	movl	$0, %eax
-	call	diag_error
-	addq	$32, %rsp
-.L923:
-	jmp	.L887
-.L886:
-	movq	-8(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L926
-	movslq	-32(%rbp), %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC67(%rip), %rax
-	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
 	movq	0(%rsp), %rdx
@@ -19921,14 +19982,14 @@ process_embed:
 	call	diag_error
 	addq	$8, %rsp
 	addq	$24, %rsp
-.L926:
-.L887:
+.L928:
+.L889:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -4360(%rbp)
-.L927:
+.L929:
 	movslq	-4360(%rbp), %rax
 	pushq	%rax
 	movq	$4, %rax
@@ -19941,7 +20002,7 @@ process_embed:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L928
+	je	.L930
 	movslq	-4360(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -19958,7 +20019,7 @@ process_embed:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L929:
+.L931:
 	leaq	-4360(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -19968,8 +20029,8 @@ process_embed:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L927
-.L928:
+	jmp	.L929
+.L930:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -19990,8 +20051,8 @@ process_embed:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_343
-.Lepi_343:
+	jmp	.Lepi_360
+.Lepi_360:
 	leave
 	ret
 	.size	process_embed, .-process_embed
@@ -20018,10 +20079,10 @@ once_add:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L930
+	je	.L932
 	movq	-16(%rbp), %rax
-	jmp	.L931
-.L930:
+	jmp	.L933
+.L932:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20030,14 +20091,14 @@ once_add:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L931:
+.L933:
 	movq	%rax, -24(%rbp)
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -32(%rbp)
-.L932:
+.L934:
 	movslq	-32(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_once_files(%rip), %rax
@@ -20050,7 +20111,7 @@ once_add:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L933
+	je	.L935
 	movslq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -20082,7 +20143,7 @@ once_add:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L936
+	je	.L938
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20095,9 +20156,9 @@ once_add:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_344
+	jmp	.Lepi_361
+.L938:
 .L936:
-.L934:
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -20107,8 +20168,8 @@ once_add:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L932
-.L933:
+	jmp	.L934
+.L935:
 	movslq	g_n_once_files(%rip), %rax
 	pushq	%rax
 	movq	$512, %rax
@@ -20121,7 +20182,7 @@ once_add:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L937
+	je	.L939
 	leaq	g_n_once_files(%rip), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -20143,8 +20204,8 @@ once_add:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L938
-.L937:
+	jmp	.L940
+.L939:
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20153,13 +20214,13 @@ once_add:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L938:
+.L940:
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_344
-.Lepi_344:
+	jmp	.Lepi_361
+.Lepi_361:
 	leave
 	ret
 	.size	once_add, .-once_add
@@ -20186,10 +20247,10 @@ once_seen:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L939
+	je	.L941
 	movq	-16(%rbp), %rax
-	jmp	.L940
-.L939:
+	jmp	.L942
+.L941:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20198,7 +20259,7 @@ once_seen:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L940:
+.L942:
 	movq	%rax, -24(%rbp)
 	movq	$0, %rax
 	testq	%rax, %rax
@@ -20210,7 +20271,7 @@ once_seen:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -40(%rbp)
-.L941:
+.L943:
 	movslq	-40(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_once_files(%rip), %rax
@@ -20223,7 +20284,7 @@ once_seen:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L942
+	je	.L944
 	movslq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -20255,7 +20316,7 @@ once_seen:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L945
+	je	.L947
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -20266,9 +20327,9 @@ once_seen:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L942
+	jmp	.L944
+.L947:
 .L945:
-.L943:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -20278,8 +20339,8 @@ once_seen:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L941
-.L942:
+	jmp	.L943
+.L944:
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20292,8 +20353,8 @@ once_seen:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_345
-.Lepi_345:
+	jmp	.Lepi_362
+.Lepi_362:
 	leave
 	ret
 	.size	once_seen, .-once_seen
@@ -20310,7 +20371,7 @@ frames_emit:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -16(%rbp)
-.L946:
+.L948:
 	movslq	-16(%rbp), %rax
 	pushq	%rax
 	movslq	-8(%rbp), %rax
@@ -20323,7 +20384,7 @@ frames_emit:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L947
+	je	.L949
 	movslq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$3, %rcx, %rcx
@@ -20341,14 +20402,14 @@ frames_emit:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L950
+	je	.L952
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_346
+	jmp	.Lepi_363
+.L952:
 .L950:
-.L948:
 	leaq	-16(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -20358,14 +20419,14 @@ frames_emit:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L946
-.L947:
+	jmp	.L948
+.L949:
 	movq	$1, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_346
-.Lepi_346:
+	jmp	.Lepi_363
+.Lepi_363:
 	leave
 	ret
 	.size	frames_emit, .-frames_emit
@@ -20391,7 +20452,7 @@ push_frame:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L952
+	je	.L954
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -20402,7 +20463,7 @@ push_frame:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC68(%rip), %rax
+	leaq	.LC67(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -20412,8 +20473,8 @@ push_frame:
 	call	diag_error
 	addq	$8, %rsp
 	addq	$24, %rsp
-	jmp	.Lepi_347
-.L952:
+	jmp	.Lepi_364
+.L954:
 	movslq	g_n_frames(%rip), %rax
 	movq	%rax, %rcx
 	imulq	$3, %rcx, %rcx
@@ -20473,7 +20534,7 @@ push_frame:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.Lepi_347:
+.Lepi_364:
 	leave
 	ret
 	.size	push_frame, .-push_frame
@@ -20494,7 +20555,7 @@ pop_frame:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L954
+	je	.L956
 	leaq	g_n_frames(%rip), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -20504,8 +20565,8 @@ pop_frame:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L954:
-.Lepi_348:
+.L956:
+.Lepi_365:
 	leave
 	ret
 	.size	pop_frame, .-pop_frame
@@ -20526,10 +20587,10 @@ top_frame:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L956
+	je	.L958
 	movq	$0, %rax
-	jmp	.Lepi_349
-.L956:
+	jmp	.Lepi_366
+.L958:
 	movslq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -20545,8 +20606,8 @@ top_frame:
 	leaq	g_frames(%rip), %rax
 	popq	%rcx
 	addq	%rcx, %rax
-	jmp	.Lepi_349
-.Lepi_349:
+	jmp	.Lepi_366
+.Lepi_366:
 	leave
 	ret
 	.size	top_frame, .-top_frame
@@ -20562,7 +20623,7 @@ load_file_text:
 	movq	%rax, -16(%rbp)
 	movq	-8(%rbp), %rax
 	pushq	%rax
-	leaq	.LC52(%rip), %rax
+	leaq	.LC51(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -20579,7 +20640,7 @@ load_file_text:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L958
+	je	.L960
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -20591,8 +20652,8 @@ load_file_text:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_350
-.L958:
+	jmp	.Lepi_367
+.L960:
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -20654,7 +20715,7 @@ load_file_text:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L961
+	jne	.L963
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$64, %rax
@@ -20682,12 +20743,12 @@ load_file_text:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L961:
+.L963:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L960
+	je	.L962
 	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20710,8 +20771,8 @@ load_file_text:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_350
-.L960:
+	jmp	.Lepi_367
+.L962:
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -20752,7 +20813,7 @@ load_file_text:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L963
+	je	.L965
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -20783,8 +20844,8 @@ load_file_text:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	$0, %rax
-	jmp	.Lepi_350
-.L963:
+	jmp	.Lepi_367
+.L965:
 	movq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -20822,8 +20883,8 @@ load_file_text:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	-40(%rbp), %rax
-	jmp	.Lepi_350
-.Lepi_350:
+	jmp	.Lepi_367
+.Lepi_367:
 	leave
 	ret
 	.size	load_file_text, .-load_file_text
@@ -20862,7 +20923,7 @@ strip_comments:
 	movq	%rax, -32(%rbp)
 	movq	$0, %rax
 	movq	%rax, -40(%rbp)
-.L964:
+.L966:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -20875,7 +20936,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L965
+	je	.L967
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -20895,7 +20956,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L968
+	je	.L970
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -20919,13 +20980,13 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L968:
+.L970:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L967
-.L969:
+	je	.L969
+.L971:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -20938,7 +20999,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L971
+	je	.L973
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -20957,12 +21018,12 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L971:
+.L973:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L970
+	je	.L972
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -20993,10 +21054,10 @@ strip_comments:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L969
-.L970:
-	jmp	.L964
-.L967:
+	jmp	.L971
+.L972:
+	jmp	.L966
+.L969:
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21016,7 +21077,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L974
+	je	.L976
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -21040,12 +21101,12 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L974:
+.L976:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L973
+	je	.L975
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21102,7 +21163,7 @@ strip_comments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L975:
+.L977:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -21115,7 +21176,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L977
+	je	.L979
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21135,7 +21196,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L978
+	je	.L980
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -21159,7 +21220,7 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L978:
+.L980:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -21167,12 +21228,12 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L977:
+.L979:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L976
+	je	.L978
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21192,7 +21253,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L979
+	je	.L981
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21215,8 +21276,8 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L980
-.L979:
+	jmp	.L982
+.L981:
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21239,7 +21300,7 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L980:
+.L982:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21248,8 +21309,8 @@ strip_comments:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L975
-.L976:
+	jmp	.L977
+.L978:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -21262,7 +21323,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L982
+	je	.L984
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21319,9 +21380,9 @@ strip_comments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L982:
-	jmp	.L964
-.L973:
+.L984:
+	jmp	.L966
+.L975:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -21353,7 +21414,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L984
+	je	.L986
 	movq	-48(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -21414,8 +21475,8 @@ strip_comments:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L964
-.L984:
+	jmp	.L966
+.L986:
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21435,7 +21496,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L987
+	jne	.L989
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21454,12 +21515,12 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L987:
+.L989:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L986
+	je	.L988
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21501,7 +21562,7 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L988:
+.L990:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -21514,7 +21575,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L989
+	je	.L991
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21534,7 +21595,7 @@ strip_comments:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L992
+	je	.L994
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -21551,12 +21612,12 @@ strip_comments:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L992:
+.L994:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L991
+	je	.L993
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21629,8 +21690,8 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L988
-.L991:
+	jmp	.L990
+.L993:
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21641,64 +21702,6 @@ strip_comments:
 	movq	%rdx, %rax
 	pushq	%rax
 	movsbq	-64(%rbp), %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L994
-	leaq	-32(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-24(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	pushq	%rax
-	leaq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movq	%rdx, (%rax)
-	movq	%r8, %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	movsbq	%dl, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-	jmp	.L989
-.L994:
-	movq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	pushq	%rcx
-	movq	-8(%rbp), %rax
-	popq	%rcx
-	addq	%rcx, %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$10, %rax
 	movq	%rax, %rcx
 	popq	%rax
 	cmpq	%rcx, %rax
@@ -21723,6 +21726,64 @@ strip_comments:
 	popq	%rcx
 	addq	%rcx, %rax
 	pushq	%rax
+	leaq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movsbq	%dl, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+	jmp	.L991
+.L996:
+	movq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-8(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L998
+	leaq	-32(%rbp), %rax
+	movq	%rax, %rcx
+	movq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movq	%rdx, (%rax)
+	movq	%r8, %rax
+	movq	%rax, %rcx
+	pushq	%rcx
+	movq	-24(%rbp), %rax
+	popq	%rcx
+	addq	%rcx, %rax
+	pushq	%rax
 	movq	$10, %rax
 	movq	%rax, %rdx
 	movsbq	%dl, %rdx
@@ -21739,8 +21800,8 @@ strip_comments:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L989
-.L996:
+	jmp	.L991
+.L998:
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21777,10 +21838,10 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L988
-.L989:
-	jmp	.L964
-.L986:
+	jmp	.L990
+.L991:
+	jmp	.L966
+.L988:
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -21817,8 +21878,8 @@ strip_comments:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L964
-.L965:
+	jmp	.L966
+.L967:
 	movq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21835,8 +21896,8 @@ strip_comments:
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_351
-.Lepi_351:
+	jmp	.Lepi_368
+.Lepi_368:
 	leave
 	ret
 	.size	strip_comments, .-strip_comments
@@ -21901,7 +21962,7 @@ join_continuations:
 	movq	%rax, -56(%rbp)
 	movq	$0, %rax
 	movq	%rax, -64(%rbp)
-.L997:
+.L999:
 	movq	-64(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -21914,7 +21975,7 @@ join_continuations:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L998
+	je	.L1000
 	movq	-64(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -21934,7 +21995,7 @@ join_continuations:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1001
+	je	.L1003
 	movq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -21958,12 +22019,12 @@ join_continuations:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1001:
+.L1003:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1000
+	je	.L1002
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -21985,8 +22046,8 @@ join_continuations:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L997
-.L1000:
+	jmp	.L999
+.L1002:
 	movq	-64(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -22006,7 +22067,7 @@ join_continuations:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1005
+	je	.L1007
 	movq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22030,12 +22091,12 @@ join_continuations:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1005:
+.L1007:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1004
+	je	.L1006
 	movq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$2, %rax
@@ -22059,12 +22120,12 @@ join_continuations:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1004:
+.L1006:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1003
+	je	.L1005
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	(%rax), %rdx
@@ -22086,8 +22147,8 @@ join_continuations:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L997
-.L1003:
+	jmp	.L999
+.L1005:
 	leaq	-64(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -22157,7 +22218,7 @@ join_continuations:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1007
+	je	.L1009
 	leaq	-48(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -22167,9 +22228,9 @@ join_continuations:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1007:
-	jmp	.L997
-.L998:
+.L1009:
+	jmp	.L999
+.L1000:
 	movq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -22230,8 +22291,8 @@ join_continuations:
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
 	movq	-32(%rbp), %rax
-	jmp	.Lepi_352
-.Lepi_352:
+	jmp	.Lepi_369
+.Lepi_369:
 	leave
 	ret
 	.size	join_continuations, .-join_continuations
@@ -22254,7 +22315,7 @@ split_lines:
 	movq	%rax, -32(%rbp)
 	movq	-8(%rbp), %rax
 	movq	%rax, -40(%rbp)
-.L1008:
+.L1010:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -22262,7 +22323,7 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1009
+	je	.L1011
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -22277,7 +22338,7 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1012
+	je	.L1014
 	leaq	-32(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -22287,8 +22348,8 @@ split_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
+.L1014:
 .L1012:
-.L1010:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -22297,8 +22358,8 @@ split_lines:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1008
-.L1009:
+	jmp	.L1010
+.L1011:
 	movslq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$8, %rax
@@ -22337,7 +22398,7 @@ split_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -64(%rbp)
-.L1013:
+.L1015:
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -22345,7 +22406,7 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1014
+	je	.L1016
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -22364,7 +22425,7 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1015
+	je	.L1017
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -22377,8 +22438,8 @@ split_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1016
-.L1015:
+	jmp	.L1018
+.L1017:
 	leaq	-80(%rbp), %rax
 	pushq	%rax
 	movq	-56(%rbp), %rax
@@ -22391,7 +22452,7 @@ split_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1016:
+.L1018:
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22447,7 +22508,7 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1019
+	je	.L1021
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22471,12 +22532,12 @@ split_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1019:
+.L1021:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1018
+	je	.L1020
 	movq	-80(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22497,7 +22558,7 @@ split_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1018:
+.L1020:
 	movslq	-64(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -22548,9 +22609,9 @@ split_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1021
-	jmp	.L1014
-.L1021:
+	je	.L1023
+	jmp	.L1016
+.L1023:
 	leaq	-56(%rbp), %rax
 	pushq	%rax
 	movq	-72(%rbp), %rax
@@ -22563,8 +22624,8 @@ split_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1013
-.L1014:
+	jmp	.L1015
+.L1016:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movslq	-64(%rbp), %rax
@@ -22576,8 +22637,8 @@ split_lines:
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
 	movq	-48(%rbp), %rax
-	jmp	.Lepi_353
-.Lepi_353:
+	jmp	.Lepi_370
+.Lepi_370:
 	leave
 	ret
 	.size	split_lines, .-split_lines
@@ -22596,7 +22657,7 @@ free_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -24(%rbp)
-.L1022:
+.L1024:
 	movslq	-24(%rbp), %rax
 	pushq	%rax
 	movslq	-16(%rbp), %rax
@@ -22609,7 +22670,7 @@ free_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1023
+	je	.L1025
 	movslq	-24(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -22626,7 +22687,7 @@ free_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1024:
+.L1026:
 	leaq	-24(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -22636,8 +22697,8 @@ free_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1022
-.L1023:
+	jmp	.L1024
+.L1025:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -22646,7 +22707,7 @@ free_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.Lepi_354:
+.Lepi_371:
 	leave
 	ret
 	.size	free_lines, .-free_lines
@@ -22691,13 +22752,13 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1026
+	je	.L1028
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_355
-.L1026:
+	jmp	.Lepi_372
+.L1028:
 	leaq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -22720,7 +22781,7 @@ parse_directive:
 	movq	%rdx, %rax
 	movq	-56(%rbp), %rax
 	movq	%rax, -64(%rbp)
-.L1027:
+.L1029:
 	movq	-56(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -22746,7 +22807,7 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1028
+	je	.L1030
 	leaq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -22755,8 +22816,8 @@ parse_directive:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1027
-.L1028:
+	jmp	.L1029
+.L1030:
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	-64(%rbp), %rax
@@ -22776,7 +22837,7 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1030
+	je	.L1032
 	leaq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -22789,7 +22850,7 @@ parse_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1030:
+.L1032:
 	movq	-16(%rbp), %rax
 	pushq	%rax
 	movq	-64(%rbp), %rax
@@ -22849,7 +22910,7 @@ parse_directive:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	%rax, -88(%rbp)
-.L1031:
+.L1033:
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -22862,7 +22923,7 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1033
+	je	.L1035
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22887,7 +22948,7 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1036
+	jne	.L1038
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22911,12 +22972,12 @@ parse_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1036:
+.L1038:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1035
+	jne	.L1037
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22940,12 +23001,12 @@ parse_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1035:
+.L1037:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1034
+	jne	.L1036
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -22969,16 +23030,16 @@ parse_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1034:
+.L1036:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1033:
+.L1035:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1032
+	je	.L1034
 	leaq	-88(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -22987,8 +23048,8 @@ parse_directive:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1031
-.L1032:
+	jmp	.L1033
+.L1034:
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -23001,7 +23062,7 @@ parse_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1038
+	je	.L1040
 	leaq	-88(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -23014,7 +23075,7 @@ parse_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1038:
+.L1040:
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	-80(%rbp), %rax
@@ -23048,8 +23109,8 @@ parse_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_355
-.Lepi_355:
+	jmp	.Lepi_372
+.Lepi_372:
 	leave
 	ret
 	.size	parse_directive, .-parse_directive
@@ -23084,7 +23145,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1040
+	je	.L1042
 	movslq	-16(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -23095,7 +23156,7 @@ do_define:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC69(%rip), %rax
+	leaq	.LC68(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -23109,8 +23170,8 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_356
-.L1040:
+	jmp	.Lepi_373
+.L1042:
 	leaq	-16400(%rbp), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
@@ -23140,7 +23201,7 @@ do_define:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1041:
+.L1043:
 	movq	-16408(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -23153,7 +23214,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1043
+	je	.L1045
 	movq	-16408(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23178,7 +23239,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1046
+	jne	.L1048
 	movq	-16408(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23202,12 +23263,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1046:
+.L1048:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1045
+	jne	.L1047
 	movq	-16408(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23231,12 +23292,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1045:
+.L1047:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1044
+	jne	.L1046
 	movq	-16408(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23260,16 +23321,16 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1044:
+.L1046:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1043:
+.L1045:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1042
+	je	.L1044
 	leaq	-16408(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -23293,11 +23354,11 @@ do_define:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1041
-.L1042:
+	jmp	.L1043
+.L1044:
 	leaq	-16400(%rbp), %rax
 	movq	%rax, -16416(%rbp)
-.L1047:
+.L1049:
 	movq	-16416(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -23312,7 +23373,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1049
+	jne	.L1051
 	movq	-16416(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -23326,12 +23387,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1049:
+.L1051:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1048
+	je	.L1050
 	leaq	-16416(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -23340,11 +23401,11 @@ do_define:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1047
-.L1048:
+	jmp	.L1049
+.L1050:
 	movq	-16416(%rbp), %rax
 	movq	%rax, -16424(%rbp)
-.L1050:
+.L1052:
 	movq	-16416(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -23368,7 +23429,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1052
+	jne	.L1054
 	movq	-16416(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -23382,12 +23443,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1052:
+.L1054:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1051
+	je	.L1053
 	leaq	-16416(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -23396,8 +23457,8 @@ do_define:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1050
-.L1051:
+	jmp	.L1052
+.L1053:
 	movq	-16416(%rbp), %rax
 	pushq	%rax
 	movq	-16424(%rbp), %rax
@@ -23410,7 +23471,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1054
+	je	.L1056
 	movslq	-16(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -23421,7 +23482,7 @@ do_define:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC70(%rip), %rax
+	leaq	.LC69(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -23435,8 +23496,8 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_356
-.L1054:
+	jmp	.Lepi_373
+.L1056:
 	movq	-16416(%rbp), %rax
 	pushq	%rax
 	movq	-16424(%rbp), %rax
@@ -23456,7 +23517,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1056
+	je	.L1058
 	leaq	-16432(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -23469,7 +23530,7 @@ do_define:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1056:
+.L1058:
 	leaq	-16688(%rbp), %rax
 	pushq	%rax
 	movq	-16424(%rbp), %rax
@@ -23522,7 +23583,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1058
+	je	.L1060
 	leaq	-16696(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23551,7 +23612,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1060
+	je	.L1062
 	movslq	-16(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -23562,7 +23623,7 @@ do_define:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC71(%rip), %rax
+	leaq	.LC70(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -23576,8 +23637,8 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_356
-.L1060:
+	jmp	.Lepi_373
+.L1062:
 	movq	-16720(%rbp), %rax
 	pushq	%rax
 	movq	-16712(%rbp), %rax
@@ -23712,7 +23773,7 @@ do_define:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -17032(%rbp)
-.L1061:
+.L1063:
 	movslq	-17032(%rbp), %rax
 	pushq	%rax
 	movslq	-17000(%rbp), %rax
@@ -23725,7 +23786,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1062
+	je	.L1064
 	movslq	-17032(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -23738,17 +23799,17 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1065
+	je	.L1067
 	leaq	-17024(%rbp), %rax
 	pushq	%rax
-	leaq	.LC48(%rip), %rax
+	leaq	.LC47(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L1065:
+.L1067:
 	leaq	-17024(%rbp), %rax
 	pushq	%rax
 	movslq	-17032(%rbp), %rax
@@ -23766,7 +23827,7 @@ do_define:
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-.L1063:
+.L1065:
 	leaq	-17032(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -23776,8 +23837,8 @@ do_define:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1061
-.L1062:
+	jmp	.L1063
+.L1064:
 	leaq	-16704(%rbp), %rax
 	pushq	%rax
 	leaq	-17024(%rbp), %rax
@@ -23787,7 +23848,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1066
+	je	.L1068
 	leaq	-17024(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -23796,15 +23857,15 @@ do_define:
 	movl	$0, %eax
 	call	strdup
 	addq	$8, %rsp
-	jmp	.L1067
-.L1066:
-	leaq	.LC46(%rip), %rax
+	jmp	.L1069
+.L1068:
+	leaq	.LC45(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
 	call	strdup
 	addq	$8, %rsp
-.L1067:
+.L1069:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
@@ -23824,7 +23885,7 @@ do_define:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -17040(%rbp)
-.L1068:
+.L1070:
 	movslq	-17040(%rbp), %rax
 	pushq	%rax
 	movslq	-17000(%rbp), %rax
@@ -23837,7 +23898,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1069
+	je	.L1071
 	movslq	-17040(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -23854,7 +23915,7 @@ do_define:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1070:
+.L1072:
 	leaq	-17040(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -23864,8 +23925,8 @@ do_define:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1068
-.L1069:
+	jmp	.L1070
+.L1071:
 	movq	-16736(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -23891,7 +23952,7 @@ do_define:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1058:
+.L1060:
 	movq	-16712(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -23910,7 +23971,7 @@ do_define:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	%rax, -17056(%rbp)
-.L1071:
+.L1073:
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -23923,7 +23984,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1073
+	je	.L1075
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23948,7 +24009,7 @@ do_define:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1076
+	jne	.L1078
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -23972,12 +24033,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1076:
+.L1078:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1075
+	jne	.L1077
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -24001,12 +24062,12 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1075:
+.L1077:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1074
+	jne	.L1076
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -24030,16 +24091,16 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1074:
+.L1076:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1073:
+.L1075:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1072
+	je	.L1074
 	leaq	-17056(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -24048,8 +24109,8 @@ do_define:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1071
-.L1072:
+	jmp	.L1073
+.L1074:
 	movq	-17056(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -24123,8 +24184,8 @@ do_define:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_356
-.Lepi_356:
+	jmp	.Lepi_373
+.Lepi_373:
 	leave
 	ret
 	.size	do_define, .-do_define
@@ -24158,7 +24219,7 @@ quote_filename:
 	addq	$16, %rsp
 	movq	-8(%rbp), %rax
 	movq	%rax, -40(%rbp)
-.L1077:
+.L1079:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24166,7 +24227,7 @@ quote_filename:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1078
+	je	.L1080
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24181,7 +24242,7 @@ quote_filename:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1082
+	jne	.L1084
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24195,12 +24256,12 @@ quote_filename:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1082:
+.L1084:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1081
+	je	.L1083
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$92, %rax
@@ -24213,7 +24274,7 @@ quote_filename:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L1081:
+.L1083:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24228,18 +24289,18 @@ quote_filename:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1083
+	je	.L1085
 	leaq	-32(%rbp), %rax
 	pushq	%rax
-	leaq	.LC72(%rip), %rax
+	leaq	.LC71(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-	jmp	.L1084
-.L1083:
+	jmp	.L1086
+.L1085:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24254,18 +24315,18 @@ quote_filename:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1085
+	je	.L1087
 	leaq	-32(%rbp), %rax
 	pushq	%rax
-	leaq	.LC73(%rip), %rax
+	leaq	.LC72(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
 	movl	$0, %eax
 	call	buf_puts
 	addq	$16, %rsp
-	jmp	.L1086
-.L1085:
+	jmp	.L1088
+.L1087:
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -24280,9 +24341,9 @@ quote_filename:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
+.L1088:
 .L1086:
-.L1084:
-.L1079:
+.L1081:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -24291,8 +24352,8 @@ quote_filename:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1077
-.L1078:
+	jmp	.L1079
+.L1080:
 	leaq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$34, %rax
@@ -24308,8 +24369,8 @@ quote_filename:
 	leaq	-32(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_357
-.Lepi_357:
+	jmp	.Lepi_374
+.Lepi_374:
 	leave
 	ret
 	.size	quote_filename, .-quote_filename
@@ -24351,7 +24412,7 @@ parse_line_directive:
 	movq	%rax, -48(%rbp)
 	movq	$0, %rax
 	movq	%rax, -56(%rbp)
-.L1087:
+.L1089:
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24375,7 +24436,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1088
+	je	.L1090
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$2147483647, %rax
@@ -24388,7 +24449,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1090
+	je	.L1092
 	leaq	-56(%rbp), %rax
 	pushq	%rax
 	movq	-56(%rbp), %rax
@@ -24416,7 +24477,7 @@ parse_line_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1090:
+.L1092:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -24425,8 +24486,8 @@ parse_line_directive:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1087
-.L1088:
+	jmp	.L1089
+.L1090:
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-48(%rbp), %rax
@@ -24439,7 +24500,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1092
+	je	.L1094
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -24451,12 +24512,12 @@ parse_line_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1092:
+.L1094:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1091
+	je	.L1093
 	movq	-56(%rbp), %rax
 	pushq	%rax
 	movq	$2147483647, %rax
@@ -24468,7 +24529,7 @@ parse_line_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1091:
+.L1093:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -24480,7 +24541,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1095
+	je	.L1097
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24507,12 +24568,12 @@ parse_line_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1095:
+.L1097:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1094
+	je	.L1096
 	leaq	-64(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -24523,7 +24584,7 @@ parse_line_directive:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1094:
+.L1096:
 	leaq	-40(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -24552,7 +24613,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1097
+	je	.L1099
 	movq	-40(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -24560,7 +24621,7 @@ parse_line_directive:
 	popq	%rax
 	addq	%rcx, %rax
 	movq	%rax, -80(%rbp)
-.L1098:
+.L1100:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24568,7 +24629,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1100
+	je	.L1102
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24582,12 +24643,12 @@ parse_line_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1100:
+.L1102:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1099
+	je	.L1101
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24602,7 +24663,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1103
+	je	.L1105
 	movq	$1, %rax
 	movq	%rax, %rcx
 	pushq	%rcx
@@ -24614,12 +24675,12 @@ parse_line_directive:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1103:
+.L1105:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1102
+	je	.L1104
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -24628,7 +24689,7 @@ parse_line_directive:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-.L1102:
+.L1104:
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movq	(%rax), %rdx
@@ -24637,8 +24698,8 @@ parse_line_directive:
 	movq	%rcx, %rax
 	movq	%rdx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1098
-.L1099:
+	jmp	.L1100
+.L1101:
 	movq	-80(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24653,7 +24714,7 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1105
+	je	.L1107
 	leaq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-40(%rbp), %rax
@@ -24698,8 +24759,8 @@ parse_line_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1105:
-.L1097:
+.L1107:
+.L1099:
 	movzbl	-64(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -24709,19 +24770,19 @@ parse_line_directive:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1108
+	jne	.L1110
 	movq	-40(%rbp), %rax
 	movsbq	(%rax), %rdx
 	movq	%rdx, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1108:
+.L1110:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1106
+	je	.L1108
 	movslq	-24(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -24732,7 +24793,7 @@ parse_line_directive:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC74(%rip), %rax
+	leaq	.LC73(%rip), %rax
 	pushq	%rax
 	movq	-8(%rbp), %rax
 	pushq	%rax
@@ -24758,14 +24819,14 @@ parse_line_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1107
-.L1106:
+	jmp	.L1109
+.L1108:
 	movq	-72(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1110
+	je	.L1112
 	movq	-16(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -24783,8 +24844,8 @@ parse_line_directive:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1110:
-.L1107:
+.L1112:
+.L1109:
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -24794,8 +24855,8 @@ parse_line_directive:
 	addq	$8, %rsp
 	addq	$8, %rsp
 	movq	-56(%rbp), %rax
-	jmp	.Lepi_358
-.Lepi_358:
+	jmp	.Lepi_375
+.Lepi_375:
 	leave
 	ret
 	.size	parse_line_directive, .-parse_line_directive
@@ -24827,7 +24888,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1112
+	je	.L1114
 	movq	$1, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -24838,19 +24899,19 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC75(%rip), %rax
+	leaq	.LC74(%rip), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1113
+	je	.L1115
 	movq	-16(%rbp), %rax
-	jmp	.L1114
-.L1113:
-	leaq	.LC76(%rip), %rax
-.L1114:
+	jmp	.L1116
+.L1115:
+	leaq	.LC75(%rip), %rax
+.L1116:
 	pushq	%rax
 	movq	24(%rsp), %rdi
 	movq	16(%rsp), %rsi
@@ -24864,7 +24925,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1116
+	je	.L1118
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -24874,9 +24935,9 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1116:
-	jmp	.Lepi_360
-.L1112:
+.L1118:
+	jmp	.Lepi_377
+.L1114:
 	movslq	g_n_frames(%rip), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -24899,7 +24960,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1117
+	je	.L1119
 	leaq	-72(%rbp), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
@@ -24927,8 +24988,8 @@ process_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1118
-.L1117:
+	jmp	.L1120
+.L1119:
 	leaq	-72(%rbp), %rax
 	pushq	%rax
 	movq	g_main_source(%rip), %rax
@@ -24936,12 +24997,12 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1119
+	je	.L1121
 	movq	g_main_source(%rip), %rax
-	jmp	.L1120
-.L1119:
-	leaq	.LC46(%rip), %rax
-.L1120:
+	jmp	.L1122
+.L1121:
+	leaq	.LC45(%rip), %rax
+.L1122:
 	movq	%rax, %rdx
 	popq	%rax
 	movq	%rdx, (%rax)
@@ -24956,7 +25017,7 @@ process_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1118:
+.L1120:
 	movzbl	-56(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -24966,7 +25027,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	jne	.L1123
+	jne	.L1125
 	movq	-72(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -24975,12 +25036,12 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1123:
+.L1125:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1122
+	je	.L1124
 	movq	$1, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -24991,19 +25052,19 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC77(%rip), %rax
+	leaq	.LC76(%rip), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1124
+	je	.L1126
 	movq	-16(%rbp), %rax
-	jmp	.L1125
-.L1124:
-	leaq	.LC76(%rip), %rax
-.L1125:
+	jmp	.L1127
+.L1126:
+	leaq	.LC75(%rip), %rax
+.L1127:
 	pushq	%rax
 	movq	24(%rsp), %rdi
 	movq	16(%rsp), %rsi
@@ -25017,7 +25078,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1127
+	je	.L1129
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -25027,13 +25088,13 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1127:
+.L1129:
 	movzbl	-64(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1129
+	je	.L1131
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25042,9 +25103,9 @@ process_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1129:
-	jmp	.Lepi_360
-.L1122:
+.L1131:
+	jmp	.Lepi_377
+.L1124:
 	movq	$0, %rax
 	movq	%rax, -80(%rbp)
 	movq	-72(%rbp), %rax
@@ -25062,7 +25123,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1131
+	je	.L1133
 	movq	-72(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25071,7 +25132,7 @@ process_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1131:
+.L1133:
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25124,12 +25185,12 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1132
+	je	.L1134
 	movq	-16(%rbp), %rax
-	jmp	.L1133
-.L1132:
+	jmp	.L1135
+.L1134:
 	movq	g_main_filename(%rip), %rax
-.L1133:
+.L1135:
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -25145,7 +25206,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -144(%rbp)
-.L1134:
+.L1136:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movslq	-104(%rbp), %rax
@@ -25158,7 +25219,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1135
+	je	.L1137
 	leaq	g_source_file(%rip), %rax
 	pushq	%rax
 	movq	-128(%rbp), %rax
@@ -25227,7 +25288,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1138
+	je	.L1140
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25240,8 +25301,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1138:
+	jmp	.L1138
+.L1140:
 	movslq	g_n_frames(%rip), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -25276,7 +25337,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1140
+	je	.L1142
 	movq	$0, %rax
 	movq	%rax, -16592(%rbp)
 	movq	-152(%rbp), %rax
@@ -25313,7 +25374,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1142
+	je	.L1144
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -25332,7 +25393,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC78(%rip), %rax
+	leaq	.LC77(%rip), %rax
 	pushq	%rax
 	movq	-160(%rbp), %rax
 	pushq	%rax
@@ -25348,7 +25409,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1144
+	je	.L1146
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -25358,7 +25419,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1144:
+.L1146:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25371,9 +25432,48 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1142:
+	jmp	.L1138
+.L1144:
 	leaq	-200(%rbp), %rax
+	pushq	%rax
+	leaq	.LC78(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	strcmp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1148
+	leaq	-16584(%rbp), %rax
+	pushq	%rax
+	movq	0(%rsp), %rdi
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	skip_ws_comment
+	addq	$8, %rsp
+	addq	$8, %rsp
+	movq	%rax, -16600(%rbp)
+	movzbl	-168(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1152
+	movq	-16600(%rbp), %rax
 	pushq	%rax
 	leaq	.LC79(%rip), %rax
 	pushq	%rax
@@ -25395,24 +25495,51 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L1152:
 	testq	%rax, %rax
-	je	.L1146
-	leaq	-16584(%rbp), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	skip_ws_comment
-	addq	$8, %rsp
-	addq	$8, %rsp
-	movq	%rax, -16600(%rbp)
-	movzbl	-168(%rbp), %eax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1151
+	movq	-16(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L1151:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L1150
-	movq	-16600(%rbp), %rax
+	movq	-16(%rbp), %rax
+	pushq	%rax
+	movq	0(%rsp), %rdi
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	once_add
+	addq	$8, %rsp
+	addq	$8, %rsp
+	movq	%rax, %rdx
+	testq	%rdx, %rdx
+	setne	%dl
+	movzbq	%dl, %rdx
+	movq	%rdx, %rax
+.L1150:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1148:
+	leaq	-200(%rbp), %rax
 	pushq	%rax
 	leaq	.LC80(%rip), %rax
 	pushq	%rax
@@ -25434,80 +25561,14 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1150:
 	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1149
-	movq	-16(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1149:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1148
-	movq	-16(%rbp), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	once_add
-	addq	$8, %rsp
-	addq	$8, %rsp
-	movq	%rax, %rdx
-	testq	%rdx, %rdx
-	setne	%dl
-	movzbq	%dl, %rdx
-	movq	%rdx, %rax
-.L1148:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1146:
-	leaq	-200(%rbp), %rax
-	pushq	%rax
-	leaq	.LC81(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	strcmp
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1152
+	je	.L1154
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1156
+	je	.L1158
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movslq	-144(%rbp), %rax
@@ -25540,22 +25601,22 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1156:
+.L1158:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1155
+	je	.L1157
 	movq	-40(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1155:
+.L1157:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1154
+	je	.L1156
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -25565,7 +25626,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1154:
+.L1156:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25578,11 +25639,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1152:
+	jmp	.L1138
+.L1154:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC82(%rip), %rax
+	leaq	.LC81(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -25603,13 +25664,13 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1158
+	je	.L1160
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1160
+	je	.L1162
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25631,7 +25692,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1162
+	je	.L1164
 	leaq	-16864(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -25644,7 +25705,7 @@ process_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1162:
+.L1164:
 	leaq	-16856(%rbp), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
@@ -25682,7 +25743,7 @@ process_lines:
 	call	macro_undef
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1160:
+.L1162:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25695,11 +25756,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1158:
+	jmp	.L1138
+.L1160:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC61(%rip), %rax
+	leaq	.LC60(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -25720,7 +25781,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1164
+	je	.L1166
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -25730,7 +25791,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1166
+	je	.L1168
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25743,8 +25804,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1166:
+	jmp	.L1138
+.L1168:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -25767,7 +25828,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1167
+	je	.L1169
 	leaq	-16888(%rbp), %rax
 	pushq	%rax
 	movq	-16880(%rbp), %rax
@@ -25813,8 +25874,8 @@ process_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L1168
-.L1167:
+	jmp	.L1170
+.L1169:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -25833,7 +25894,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC83(%rip), %rax
+	leaq	.LC82(%rip), %rax
 	pushq	%rax
 	movq	16(%rsp), %rdi
 	movq	8(%rsp), %rsi
@@ -25843,7 +25904,7 @@ process_lines:
 	call	diag_error
 	addq	$8, %rsp
 	addq	$24, %rsp
-.L1168:
+.L1170:
 	movq	-16888(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -25853,13 +25914,13 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1170
+	je	.L1172
 	movq	-40(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1172
+	je	.L1174
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -25869,7 +25930,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1172:
+.L1174:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -25882,8 +25943,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1170:
+	jmp	.L1138
+.L1172:
 	movq	-16888(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25905,7 +25966,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1174
+	je	.L1176
 	movq	-16888(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25954,7 +26015,7 @@ process_lines:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1174:
+.L1176:
 	movq	-16888(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -25975,11 +26036,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1164:
+	jmp	.L1138
+.L1166:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC84(%rip), %rax
+	leaq	.LC83(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26000,7 +26061,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1176
+	je	.L1178
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -26010,7 +26071,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1178
+	je	.L1180
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26023,8 +26084,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1178:
+	jmp	.L1138
+.L1180:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -26043,7 +26104,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC85(%rip), %rax
+	leaq	.LC84(%rip), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
@@ -26059,7 +26120,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1180
+	je	.L1182
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -26069,7 +26130,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1180:
+.L1182:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26082,11 +26143,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1176:
+	jmp	.L1138
+.L1178:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC86(%rip), %rax
+	leaq	.LC85(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26107,7 +26168,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1182
+	je	.L1184
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -26117,7 +26178,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1184
+	je	.L1186
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26130,8 +26191,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1184:
+	jmp	.L1138
+.L1186:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -26150,7 +26211,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC87(%rip), %rax
+	leaq	.LC86(%rip), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
@@ -26173,11 +26234,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1182:
+	jmp	.L1138
+.L1184:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC88(%rip), %rax
+	leaq	.LC87(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26198,13 +26259,13 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1186
+	je	.L1188
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1188
+	je	.L1190
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	leaq	-128(%rbp), %rax
@@ -26240,13 +26301,13 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1189
+	je	.L1191
 	movq	-40(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1192
+	je	.L1194
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -26256,9 +26317,9 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1192:
-	jmp	.L1190
-.L1189:
+.L1194:
+	jmp	.L1192
+.L1191:
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -26279,7 +26340,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1194
+	je	.L1196
 	leaq	-136(%rbp), %rax
 	pushq	%rax
 	movq	-16904(%rbp), %rax
@@ -26329,9 +26390,9 @@ process_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1194:
+.L1196:
+.L1192:
 .L1190:
-.L1188:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26344,11 +26405,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1186:
+	jmp	.L1138
+.L1188:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC89(%rip), %rax
+	leaq	.LC88(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26369,7 +26430,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1196
+	je	.L1198
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -26391,7 +26452,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1198
+	je	.L1200
 	leaq	-17168(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -26404,7 +26465,7 @@ process_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1198:
+.L1200:
 	leaq	-17160(%rbp), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
@@ -26456,7 +26517,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1199
+	je	.L1201
 	movzbl	-17176(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -26472,8 +26533,8 @@ process_lines:
 	movl	$0, %eax
 	call	push_frame
 	addq	$16, %rsp
-	jmp	.L1200
-.L1199:
+	jmp	.L1202
+.L1201:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -26489,7 +26550,7 @@ process_lines:
 	movl	$0, %eax
 	call	push_frame
 	addq	$16, %rsp
-.L1200:
+.L1202:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26502,11 +26563,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1196:
+	jmp	.L1138
+.L1198:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC90(%rip), %rax
+	leaq	.LC89(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26527,7 +26588,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1202
+	je	.L1204
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -26549,7 +26610,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1204
+	je	.L1206
 	leaq	-17440(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -26562,7 +26623,7 @@ process_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1204:
+.L1206:
 	leaq	-17432(%rbp), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
@@ -26618,7 +26679,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1205
+	je	.L1207
 	movzbl	-17448(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -26634,8 +26695,8 @@ process_lines:
 	movl	$0, %eax
 	call	push_frame
 	addq	$16, %rsp
-	jmp	.L1206
-.L1205:
+	jmp	.L1208
+.L1207:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -26651,7 +26712,7 @@ process_lines:
 	movl	$0, %eax
 	call	push_frame
 	addq	$16, %rsp
-.L1206:
+.L1208:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -26664,8 +26725,32 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1202:
+	jmp	.L1138
+.L1204:
+	leaq	-200(%rbp), %rax
+	pushq	%rax
+	leaq	.LC90(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	strcmp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L1211
 	leaq	-200(%rbp), %rax
 	pushq	%rax
 	leaq	.LC91(%rip), %rax
@@ -26688,39 +26773,15 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L1209
-	leaq	-200(%rbp), %rax
-	pushq	%rax
-	leaq	.LC92(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	strcmp
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1209:
+.L1211:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1208
+	je	.L1210
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC92(%rip), %rax
+	leaq	.LC91(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -26753,21 +26814,21 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1210
+	je	.L1212
 	movl	$0, %eax
 	call	top_frame
 	addq	$0, %rsp
-	jmp	.L1211
-.L1210:
+	jmp	.L1213
+.L1212:
 	movq	$0, %rax
-.L1211:
+.L1213:
 	movq	%rax, -17464(%rbp)
 	movzbl	-17456(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1214
+	je	.L1216
 	movq	-17464(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
@@ -26776,12 +26837,89 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1214:
+.L1216:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1213
+	je	.L1215
+	movslq	-144(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC92(%rip), %rax
+	pushq	%rax
+	movq	16(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	movq	0(%rsp), %rdx
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	diag_error
+	addq	$8, %rsp
+	addq	$24, %rsp
+	movq	-40(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1218
+	movq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movslq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movslq	%edx, %rdx
+	movl	%edx, (%rax)
+	movq	%r8, %rax
+.L1218:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1215:
+	movzbl	-17456(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1221
+	movq	-17464(%rbp), %rax
+	addq	$2, %rax
+	movzbl	(%rax), %edx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L1221:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1220
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -26815,7 +26953,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1216
+	je	.L1223
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -26825,84 +26963,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1216:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1213:
-	movzbl	-17456(%rbp), %eax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1219
-	movq	-17464(%rbp), %rax
-	addq	$2, %rax
-	movzbl	(%rax), %edx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1219:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1218
-	movslq	-144(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC94(%rip), %rax
-	pushq	%rax
-	movq	16(%rsp), %rdi
-	movq	8(%rsp), %rsi
-	movq	0(%rsp), %rdx
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	diag_error
-	addq	$8, %rsp
-	addq	$24, %rsp
-	movq	-40(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1221
-	movq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movslq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movslq	%edx, %rdx
-	movl	%edx, (%rax)
-	movq	%r8, %rax
-.L1221:
+.L1223:
 	movq	-17464(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -26925,14 +26986,14 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1218:
+	jmp	.L1138
+.L1220:
 	movzbl	-17456(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1222
+	je	.L1224
 	movq	-17464(%rbp), %rax
 	addq	$1, %rax
 	movzbl	(%rax), %edx
@@ -26945,7 +27006,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1224
+	je	.L1226
 	movslq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -26973,11 +27034,11 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
+.L1226:
+	jmp	.L1225
 .L1224:
-	jmp	.L1223
-.L1222:
 	movzbl	-168(%rbp), %eax
-.L1223:
+.L1225:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
@@ -26995,7 +27056,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1226
+	je	.L1228
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movq	-24(%rbp), %rax
@@ -27093,14 +27154,14 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1227
+	je	.L1229
 	leaq	-17536(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L1228
-.L1227:
-	leaq	.LC46(%rip), %rax
-.L1228:
+	jmp	.L1230
+.L1229:
+	leaq	.LC45(%rip), %rax
+.L1230:
 	pushq	%rax
 	leaq	-17544(%rbp), %rax
 	pushq	%rax
@@ -27132,7 +27193,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1229
+	je	.L1231
 	movq	-17552(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -27144,7 +27205,7 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1229:
+.L1231:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
@@ -27161,7 +27222,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1231
+	je	.L1233
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -27180,7 +27241,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC95(%rip), %rax
+	leaq	.LC94(%rip), %rax
 	pushq	%rax
 	leaq	-200(%rbp), %rax
 	pushq	%rax
@@ -27201,7 +27262,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1233
+	je	.L1235
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -27211,15 +27272,15 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
+.L1235:
 .L1233:
-.L1231:
-.L1226:
+.L1228:
 	movzbl	-17456(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1234
+	je	.L1236
 	movq	-17464(%rbp), %rax
 	pushq	%rax
 	movzbl	-17480(%rbp), %eax
@@ -27235,7 +27296,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1237
+	je	.L1239
 	movq	-17464(%rbp), %rax
 	addq	$1, %rax
 	pushq	%rax
@@ -27247,9 +27308,9 @@ process_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1237:
-	jmp	.L1235
-.L1234:
+.L1239:
+	jmp	.L1237
+.L1236:
 	movzbl	-17480(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
@@ -27265,7 +27326,7 @@ process_lines:
 	movl	$0, %eax
 	call	push_frame
 	addq	$16, %rsp
-.L1235:
+.L1237:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -27278,8 +27339,32 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1208:
+	jmp	.L1138
+.L1210:
+	leaq	-200(%rbp), %rax
+	pushq	%rax
+	leaq	.LC95(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	strcmp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L1242
 	leaq	-200(%rbp), %rax
 	pushq	%rax
 	leaq	.LC96(%rip), %rax
@@ -27302,36 +27387,12 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L1240
-	leaq	-200(%rbp), %rax
-	pushq	%rax
-	leaq	.LC97(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	strcmp
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1240:
+.L1242:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1239
+	je	.L1241
 	movslq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movslq	-48(%rbp), %rax
@@ -27344,14 +27405,14 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1241
+	je	.L1243
 	movl	$0, %eax
 	call	top_frame
 	addq	$0, %rsp
-	jmp	.L1242
-.L1241:
+	jmp	.L1244
+.L1243:
 	movq	$0, %rax
-.L1242:
+.L1244:
 	movq	%rax, -17560(%rbp)
 	movq	-17560(%rbp), %rax
 	testq	%rax, %rax
@@ -27362,7 +27423,74 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1244
+	je	.L1246
+	movslq	-144(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC97(%rip), %rax
+	pushq	%rax
+	movq	16(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	movq	0(%rsp), %rdx
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	diag_error
+	addq	$8, %rsp
+	addq	$24, %rsp
+	movq	-40(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1248
+	movq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movslq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movslq	%edx, %rdx
+	movl	%edx, (%rax)
+	movq	%r8, %rax
+.L1248:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1246:
+	movq	-17560(%rbp), %rax
+	addq	$2, %rax
+	movzbl	(%rax), %edx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1250
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -27383,73 +27511,6 @@ process_lines:
 	pushq	%rax
 	leaq	.LC98(%rip), %rax
 	pushq	%rax
-	movq	16(%rsp), %rdi
-	movq	8(%rsp), %rsi
-	movq	0(%rsp), %rdx
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	diag_error
-	addq	$8, %rsp
-	addq	$24, %rsp
-	movq	-40(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1246
-	movq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movslq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movslq	%edx, %rdx
-	movl	%edx, (%rax)
-	movq	%r8, %rax
-.L1246:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1244:
-	movq	-17560(%rbp), %rax
-	addq	$2, %rax
-	movzbl	(%rax), %edx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1248
-	movslq	-144(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC99(%rip), %rax
-	pushq	%rax
 	leaq	-200(%rbp), %rax
 	pushq	%rax
 	movq	24(%rsp), %rdi
@@ -27464,7 +27525,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1250
+	je	.L1252
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -27474,7 +27535,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1250:
+.L1252:
 	movq	-17560(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -27497,8 +27558,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1248:
+	jmp	.L1138
+.L1250:
 	movq	-17560(%rbp), %rax
 	addq	$1, %rax
 	movzbl	(%rax), %edx
@@ -27511,7 +27572,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1251
+	je	.L1253
 	leaq	-16584(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -27533,7 +27594,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1254
+	je	.L1256
 	leaq	-17824(%rbp), %rax
 	pushq	%rax
 	movq	$256, %rax
@@ -27546,7 +27607,7 @@ process_lines:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1254:
+.L1256:
 	leaq	-17816(%rbp), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
@@ -27595,94 +27656,7 @@ process_lines:
 	movq	%rax, -17832(%rbp)
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC97(%rip), %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	strcmp
-	addq	$16, %rsp
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	cmpq	%rcx, %rax
-	sete	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1256
-	leaq	-17832(%rbp), %rax
-	pushq	%rax
-	movzbl	-17832(%rbp), %eax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	xorq	$1, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-.L1256:
-	movq	-17560(%rbp), %rax
-	addq	$1, %rax
-	pushq	%rax
-	movzbl	-17832(%rbp), %eax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-	movq	-17560(%rbp), %rax
-	pushq	%rax
-	movzbl	-17832(%rbp), %eax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-	jmp	.L1252
-.L1251:
-	movq	-17560(%rbp), %rax
-	pushq	%rax
-	movq	$0, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	movq	%rax, %rdx
-	popq	%rax
-	movb	%dl, (%rax)
-	movq	%rdx, %rax
-.L1252:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1239:
-	leaq	-200(%rbp), %rax
-	pushq	%rax
-	leaq	.LC100(%rip), %rax
+	leaq	.LC96(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -27704,12 +27678,99 @@ process_lines:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L1258
+	leaq	-17832(%rbp), %rax
+	pushq	%rax
+	movzbl	-17832(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	xorq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+.L1258:
+	movq	-17560(%rbp), %rax
+	addq	$1, %rax
+	pushq	%rax
+	movzbl	-17832(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+	movq	-17560(%rbp), %rax
+	pushq	%rax
+	movzbl	-17832(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+	jmp	.L1254
+.L1253:
+	movq	-17560(%rbp), %rax
+	pushq	%rax
+	movq	$0, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+.L1254:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1241:
+	leaq	-200(%rbp), %rax
+	pushq	%rax
+	leaq	.LC99(%rip), %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	strcmp
+	addq	$16, %rsp
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	cmpq	%rcx, %rax
+	sete	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1260
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1262
+	je	.L1264
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	leaq	-16584(%rbp), %rax
@@ -27746,22 +27807,22 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1262:
+.L1264:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1261
+	je	.L1263
 	movq	-40(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1261:
+.L1263:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1260
+	je	.L1262
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -27771,7 +27832,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1260:
+.L1262:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -27784,11 +27845,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1258:
+	jmp	.L1138
+.L1260:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC101(%rip), %rax
+	leaq	.LC100(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -27809,7 +27870,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1264
+	je	.L1266
 	movslq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movslq	-48(%rbp), %rax
@@ -27822,14 +27883,14 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1265
+	je	.L1267
 	movl	$0, %eax
 	call	top_frame
 	addq	$0, %rsp
-	jmp	.L1266
-.L1265:
+	jmp	.L1268
+.L1267:
 	movq	$0, %rax
-.L1266:
+.L1268:
 	movq	%rax, -17840(%rbp)
 	movq	-17840(%rbp), %rax
 	testq	%rax, %rax
@@ -27840,7 +27901,74 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1268
+	je	.L1270
+	movslq	-144(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC101(%rip), %rax
+	pushq	%rax
+	movq	16(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	movq	0(%rsp), %rdx
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	diag_error
+	addq	$8, %rsp
+	addq	$24, %rsp
+	movq	-40(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1272
+	movq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movslq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movslq	%edx, %rdx
+	movl	%edx, (%rax)
+	movq	%r8, %rax
+.L1272:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1270:
+	movq	-17840(%rbp), %rax
+	addq	$2, %rax
+	movzbl	(%rax), %edx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1274
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -27874,7 +28002,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1270
+	je	.L1276
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -27884,75 +28012,8 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1270:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1268:
-	movq	-17840(%rbp), %rax
-	addq	$2, %rax
-	movzbl	(%rax), %edx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1272
-	movslq	-144(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC103(%rip), %rax
-	pushq	%rax
-	movq	16(%rsp), %rdi
-	movq	8(%rsp), %rsi
-	movq	0(%rsp), %rdx
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	diag_error
-	addq	$8, %rsp
-	addq	$24, %rsp
-	movq	-40(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1274
-	movq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movslq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movslq	%edx, %rdx
-	movl	%edx, (%rax)
-	movq	%r8, %rax
+.L1276:
 .L1274:
-.L1272:
 	movq	-17840(%rbp), %rax
 	addq	$2, %rax
 	pushq	%rax
@@ -27976,7 +28037,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1275
+	je	.L1277
 	movq	-17840(%rbp), %rax
 	addq	$1, %rax
 	pushq	%rax
@@ -27998,8 +28059,8 @@ process_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1276
-.L1275:
+	jmp	.L1278
+.L1277:
 	movq	-17840(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -28010,7 +28071,7 @@ process_lines:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.L1276:
+.L1278:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -28023,11 +28084,11 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1264:
+	jmp	.L1138
+.L1266:
 	leaq	-200(%rbp), %rax
 	pushq	%rax
-	leaq	.LC104(%rip), %rax
+	leaq	.LC103(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -28048,7 +28109,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1278
+	je	.L1280
 	movslq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movslq	-48(%rbp), %rax
@@ -28061,7 +28122,112 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1280
+	je	.L1282
+	movslq	-144(%rbp), %rax
+	pushq	%rax
+	movq	$1, %rax
+	movq	%rax, %rcx
+	popq	%rax
+	addq	%rcx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	leaq	.LC104(%rip), %rax
+	pushq	%rax
+	movq	16(%rsp), %rdi
+	movq	8(%rsp), %rsi
+	movq	0(%rsp), %rdx
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	diag_error
+	addq	$8, %rsp
+	addq	$24, %rsp
+	movq	-40(%rbp), %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1284
+	movq	-40(%rbp), %rax
+	movq	%rax, %rcx
+	movslq	(%rax), %rdx
+	movq	%rdx, %r8
+	addq	$1, %rdx
+	movq	%rcx, %rax
+	movslq	%edx, %rdx
+	movl	%edx, (%rax)
+	movq	%r8, %rax
+.L1284:
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1282:
+	movl	$0, %eax
+	call	pop_frame
+	addq	$0, %rsp
+	movq	-8(%rbp), %rax
+	pushq	%rax
+	movq	$10, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	8(%rsp), %rdi
+	movq	0(%rsp), %rsi
+	movl	$0, %eax
+	call	buf_putc
+	addq	$16, %rsp
+	jmp	.L1138
+.L1280:
+	movzbl	-168(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1287
+	leaq	-200(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	jne	.L1288
+	leaq	-16584(%rbp), %rax
+	movsbq	(%rax), %rdx
+	movq	%rdx, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L1288:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+.L1287:
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L1286
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -28082,111 +28248,6 @@ process_lines:
 	pushq	%rax
 	leaq	.LC105(%rip), %rax
 	pushq	%rax
-	movq	16(%rsp), %rdi
-	movq	8(%rsp), %rsi
-	movq	0(%rsp), %rdx
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	diag_error
-	addq	$8, %rsp
-	addq	$24, %rsp
-	movq	-40(%rbp), %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1282
-	movq	-40(%rbp), %rax
-	movq	%rax, %rcx
-	movslq	(%rax), %rdx
-	movq	%rdx, %r8
-	addq	$1, %rdx
-	movq	%rcx, %rax
-	movslq	%edx, %rdx
-	movl	%edx, (%rax)
-	movq	%r8, %rax
-.L1282:
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1280:
-	movl	$0, %eax
-	call	pop_frame
-	addq	$0, %rsp
-	movq	-8(%rbp), %rax
-	pushq	%rax
-	movq	$10, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	8(%rsp), %rdi
-	movq	0(%rsp), %rsi
-	movl	$0, %eax
-	call	buf_putc
-	addq	$16, %rsp
-	jmp	.L1136
-.L1278:
-	movzbl	-168(%rbp), %eax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1285
-	leaq	-200(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	jne	.L1286
-	leaq	-16584(%rbp), %rax
-	movsbq	(%rax), %rdx
-	movq	%rdx, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1286:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-.L1285:
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	testq	%rax, %rax
-	je	.L1284
-	movslq	-144(%rbp), %rax
-	pushq	%rax
-	movq	$1, %rax
-	movq	%rax, %rcx
-	popq	%rax
-	addq	%rcx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	leaq	.LC106(%rip), %rax
-	pushq	%rax
 	leaq	-200(%rbp), %rax
 	pushq	%rax
 	movq	24(%rsp), %rdi
@@ -28196,7 +28257,7 @@ process_lines:
 	movl	$0, %eax
 	call	diag_warn
 	addq	$32, %rsp
-.L1284:
+.L1286:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -28209,14 +28270,14 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-	jmp	.L1136
-.L1140:
+	jmp	.L1138
+.L1142:
 	movzbl	-168(%rbp), %eax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1287
+	je	.L1289
 	movslq	-144(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -28230,7 +28291,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -17848(%rbp)
-.L1289:
+.L1291:
 	movslq	-17848(%rbp), %rax
 	pushq	%rax
 	movslq	-104(%rbp), %rax
@@ -28243,7 +28304,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1291
+	je	.L1293
 	movslq	-17848(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -28272,12 +28333,12 @@ process_lines:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-.L1291:
+.L1293:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1290
+	je	.L1292
 	leaq	-17848(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28287,8 +28348,8 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1289
-.L1290:
+	jmp	.L1291
+.L1292:
 	leaq	-17872(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -28302,7 +28363,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -17880(%rbp)
-.L1292:
+.L1294:
 	movslq	-17880(%rbp), %rax
 	pushq	%rax
 	movslq	-17848(%rbp), %rax
@@ -28315,7 +28376,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1293
+	je	.L1295
 	leaq	-17872(%rbp), %rax
 	pushq	%rax
 	movslq	-17880(%rbp), %rax
@@ -28345,7 +28406,7 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L1294:
+.L1296:
 	leaq	-17880(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28355,8 +28416,8 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1292
-.L1293:
+	jmp	.L1294
+.L1295:
 	movq	$0, -17904(%rbp)
 	movq	$0, -17896(%rbp)
 	movq	$0, -17888(%rbp)
@@ -28444,8 +28505,8 @@ process_lines:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-	jmp	.L1288
-.L1287:
+	jmp	.L1290
+.L1289:
 	movq	-8(%rbp), %rax
 	pushq	%rax
 	movq	$10, %rax
@@ -28458,8 +28519,8 @@ process_lines:
 	movl	$0, %eax
 	call	buf_putc
 	addq	$16, %rsp
-.L1288:
-.L1136:
+.L1290:
+.L1138:
 	leaq	-144(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28469,8 +28530,8 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1134
-.L1135:
+	jmp	.L1136
+.L1137:
 	movq	-128(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -28519,7 +28580,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1296
+	je	.L1298
 	movslq	-104(%rbp), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -28530,19 +28591,19 @@ process_lines:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	pushq	%rax
-	leaq	.LC107(%rip), %rax
+	leaq	.LC106(%rip), %rax
 	pushq	%rax
 	movq	-16(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1297
+	je	.L1299
 	movq	-16(%rbp), %rax
-	jmp	.L1298
-.L1297:
+	jmp	.L1300
+.L1299:
 	movq	g_main_filename(%rip), %rax
-.L1298:
+.L1300:
 	pushq	%rax
 	movq	24(%rsp), %rdi
 	movq	16(%rsp), %rsi
@@ -28556,7 +28617,7 @@ process_lines:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1300
+	je	.L1302
 	movq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28566,7 +28627,7 @@ process_lines:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-.L1300:
+.L1302:
 	leaq	g_n_frames(%rip), %rax
 	pushq	%rax
 	movslq	-48(%rbp), %rax
@@ -28577,8 +28638,8 @@ process_lines:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.L1296:
-.Lepi_360:
+.L1298:
+.Lepi_377:
 	leave
 	ret
 	.size	process_lines, .-process_lines
@@ -28602,7 +28663,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1302
+	je	.L1304
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -28613,7 +28674,7 @@ preprocess:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.L1302:
+.L1304:
 	leaq	g_n_macros(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -28649,7 +28710,7 @@ preprocess:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -40(%rbp)
-.L1303:
+.L1305:
 	movslq	-40(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_builtin_dirs(%rip), %rax
@@ -28662,7 +28723,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1304
+	je	.L1306
 	movslq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -28679,7 +28740,7 @@ preprocess:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1305:
+.L1307:
 	leaq	-40(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28689,14 +28750,14 @@ preprocess:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1303
-.L1304:
+	jmp	.L1305
+.L1306:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -48(%rbp)
-.L1306:
+.L1308:
 	movslq	-48(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_system_dirs(%rip), %rax
@@ -28709,7 +28770,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1307
+	je	.L1309
 	movslq	-48(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -28726,7 +28787,7 @@ preprocess:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1308:
+.L1310:
 	leaq	-48(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28736,14 +28797,14 @@ preprocess:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1306
-.L1307:
+	jmp	.L1308
+.L1309:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -56(%rbp)
-.L1309:
+.L1311:
 	movslq	-56(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_once_files(%rip), %rax
@@ -28756,7 +28817,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1310
+	je	.L1312
 	movslq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -28773,7 +28834,7 @@ preprocess:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1311:
+.L1313:
 	leaq	-56(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28783,8 +28844,8 @@ preprocess:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1309
-.L1310:
+	jmp	.L1311
+.L1312:
 	leaq	g_n_once_files(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -28860,7 +28921,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1313
+	je	.L1315
 	movslq	g_n_builtin_dirs(%rip), %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
@@ -28926,7 +28987,7 @@ preprocess:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -72(%rbp)
-.L1314:
+.L1316:
 	movslq	-72(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_user_dirs(%rip), %rax
@@ -28939,7 +29000,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1315
+	je	.L1317
 	movslq	-72(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -28966,7 +29027,7 @@ preprocess:
 	popq	%rax
 	movq	%rdx, (%rax)
 	movq	%rdx, %rax
-.L1316:
+.L1318:
 	leaq	-72(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -28976,8 +29037,8 @@ preprocess:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1314
-.L1315:
+	jmp	.L1316
+.L1317:
 	leaq	g_n_builtin_dirs(%rip), %rax
 	pushq	%rax
 	movslq	-64(%rbp), %rax
@@ -28996,8 +29057,8 @@ preprocess:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.L1313:
-	leaq	.LC108(%rip), %rax
+.L1315:
+	leaq	.LC107(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
 	testq	%rax, %rax
@@ -29006,7 +29067,38 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
+	leaq	.LC108(%rip), %rax
+	pushq	%rax
+	movq	0(%rsp), %rdi
+	movl	$0, %eax
+	call	strdup
+	addq	$8, %rsp
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	32(%rsp), %rdi
+	movq	24(%rsp), %rsi
+	movq	16(%rsp), %rdx
+	movq	8(%rsp), %rcx
+	movq	0(%rsp), %r8
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	macro_define
+	addq	$8, %rsp
+	addq	$40, %rsp
 	leaq	.LC109(%rip), %rax
+	pushq	%rax
+	movq	$0, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	pushq	%rax
+	movq	$0, %rax
+	pushq	%rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29037,7 +29129,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29068,7 +29160,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29099,7 +29191,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	movq	-24(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29130,7 +29222,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	movq	-24(%rbp), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29161,7 +29253,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29192,7 +29284,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29223,7 +29315,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29254,7 +29346,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29285,7 +29377,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29316,7 +29408,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29347,7 +29439,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29378,7 +29470,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29409,7 +29501,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29440,7 +29532,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29471,7 +29563,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29502,61 +29594,61 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	movl	$0, %eax
-	call	strdup
-	addq	$8, %rsp
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	32(%rsp), %rdi
-	movq	24(%rsp), %rsi
-	movq	16(%rsp), %rdx
-	movq	8(%rsp), %rcx
-	movq	0(%rsp), %r8
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	macro_define
-	addq	$8, %rsp
-	addq	$40, %rsp
 	leaq	.LC126(%rip), %rax
 	pushq	%rax
-	movq	$0, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
+	movq	0(%rsp), %rdi
+	movl	$0, %eax
+	call	strdup
+	addq	$8, %rsp
 	pushq	%rax
 	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
 	pushq	%rax
+	movq	32(%rsp), %rdi
+	movq	24(%rsp), %rsi
+	movq	16(%rsp), %rdx
+	movq	8(%rsp), %rcx
+	movq	0(%rsp), %r8
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	macro_define
+	addq	$8, %rsp
+	addq	$40, %rsp
 	leaq	.LC127(%rip), %rax
 	pushq	%rax
-	movq	0(%rsp), %rdi
-	movl	$0, %eax
-	call	strdup
-	addq	$8, %rsp
+	movq	$0, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
 	pushq	%rax
 	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
 	pushq	%rax
-	movq	32(%rsp), %rdi
-	movq	24(%rsp), %rsi
-	movq	16(%rsp), %rdx
-	movq	8(%rsp), %rcx
-	movq	0(%rsp), %r8
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	macro_define
-	addq	$8, %rsp
-	addq	$40, %rsp
 	leaq	.LC128(%rip), %rax
 	pushq	%rax
+	movq	0(%rsp), %rdi
+	movl	$0, %eax
+	call	strdup
+	addq	$8, %rsp
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	32(%rsp), %rdi
+	movq	24(%rsp), %rsi
+	movq	16(%rsp), %rdx
+	movq	8(%rsp), %rcx
+	movq	0(%rsp), %r8
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	macro_define
+	addq	$8, %rsp
+	addq	$40, %rsp
+	leaq	.LC129(%rip), %rax
+	pushq	%rax
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
@@ -29564,7 +29656,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC129(%rip), %rax
+	leaq	.LC130(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29586,7 +29678,7 @@ preprocess:
 	call	macro_define
 	addq	$8, %rsp
 	addq	$40, %rsp
-	leaq	.LC130(%rip), %rax
+	leaq	.LC131(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
 	testq	%rax, %rax
@@ -29595,7 +29687,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC131(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29626,38 +29718,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	movl	$0, %eax
-	call	strdup
-	addq	$8, %rsp
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	32(%rsp), %rdi
-	movq	24(%rsp), %rsi
-	movq	16(%rsp), %rdx
-	movq	8(%rsp), %rcx
-	movq	0(%rsp), %r8
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	macro_define
-	addq	$8, %rsp
-	addq	$40, %rsp
 	leaq	.LC133(%rip), %rax
-	pushq	%rax
-	movq	$0, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	pushq	%rax
-	movq	$0, %rax
-	pushq	%rax
-	leaq	.LC134(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29683,7 +29744,7 @@ preprocess:
 	pushq	%rax
 	movq	-24(%rbp), %rax
 	pushq	%rax
-	leaq	.LC135(%rip), %rax
+	leaq	.LC134(%rip), %rax
 	pushq	%rax
 	movq	8(%rsp), %rdi
 	movq	0(%rsp), %rsi
@@ -29714,7 +29775,38 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1318
+	je	.L1320
+	leaq	.LC135(%rip), %rax
+	pushq	%rax
+	movq	$0, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	pushq	%rax
+	movq	$0, %rax
+	pushq	%rax
+	leaq	.LC130(%rip), %rax
+	pushq	%rax
+	movq	0(%rsp), %rdi
+	movl	$0, %eax
+	call	strdup
+	addq	$8, %rsp
+	pushq	%rax
+	movq	$0, %rax
+	movq	%rax, %rdx
+	movslq	%edx, %rdx
+	movq	%rdx, %rax
+	pushq	%rax
+	movq	32(%rsp), %rdi
+	movq	24(%rsp), %rsi
+	movq	16(%rsp), %rdx
+	movq	8(%rsp), %rcx
+	movq	0(%rsp), %r8
+	subq	$8, %rsp
+	movl	$0, %eax
+	call	macro_define
+	addq	$8, %rsp
+	addq	$40, %rsp
 	leaq	.LC136(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
@@ -29724,7 +29816,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC131(%rip), %rax
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29755,7 +29847,7 @@ preprocess:
 	pushq	%rax
 	movq	$0, %rax
 	pushq	%rax
-	leaq	.LC109(%rip), %rax
+	leaq	.LC128(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
@@ -29777,44 +29869,13 @@ preprocess:
 	call	macro_define
 	addq	$8, %rsp
 	addq	$40, %rsp
-	leaq	.LC138(%rip), %rax
-	pushq	%rax
-	movq	$0, %rax
-	testq	%rax, %rax
-	setne	%al
-	movzbq	%al, %rax
-	pushq	%rax
-	movq	$0, %rax
-	pushq	%rax
-	leaq	.LC129(%rip), %rax
-	pushq	%rax
-	movq	0(%rsp), %rdi
-	movl	$0, %eax
-	call	strdup
-	addq	$8, %rsp
-	pushq	%rax
-	movq	$0, %rax
-	movq	%rax, %rdx
-	movslq	%edx, %rdx
-	movq	%rdx, %rax
-	pushq	%rax
-	movq	32(%rsp), %rdi
-	movq	24(%rsp), %rsi
-	movq	16(%rsp), %rdx
-	movq	8(%rsp), %rcx
-	movq	0(%rsp), %r8
-	subq	$8, %rsp
-	movl	$0, %eax
-	call	macro_define
-	addq	$8, %rsp
-	addq	$40, %rsp
-.L1318:
+.L1320:
 	movq	$0, %rax
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 	movq	%rax, -80(%rbp)
-.L1319:
+.L1321:
 	movslq	-80(%rbp), %rax
 	pushq	%rax
 	movslq	g_n_user_defines(%rip), %rax
@@ -29827,7 +29888,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1320
+	je	.L1322
 	movslq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	imulq	$8, %rcx, %rcx
@@ -29856,7 +29917,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1322
+	je	.L1324
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	-96(%rbp), %rax
@@ -29871,8 +29932,8 @@ preprocess:
 	movl	$0, %eax
 	call	strndup
 	addq	$16, %rsp
-	jmp	.L1323
-.L1322:
+	jmp	.L1325
+.L1324:
 	movq	-88(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -29881,7 +29942,7 @@ preprocess:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1323:
+.L1325:
 	movq	%rax, -104(%rbp)
 	movq	-104(%rbp), %rax
 	pushq	%rax
@@ -29897,7 +29958,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1324
+	je	.L1326
 	movq	-96(%rbp), %rax
 	pushq	%rax
 	movq	$1, %rax
@@ -29909,15 +29970,15 @@ preprocess:
 	movl	$0, %eax
 	call	strdup
 	addq	$8, %rsp
-	jmp	.L1325
-.L1324:
-	leaq	.LC109(%rip), %rax
+	jmp	.L1327
+.L1326:
+	leaq	.LC108(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	movl	$0, %eax
 	call	strdup
 	addq	$8, %rsp
-.L1325:
+.L1327:
 	pushq	%rax
 	movq	$0, %rax
 	movq	%rax, %rdx
@@ -29942,7 +30003,7 @@ preprocess:
 	call	free
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1321:
+.L1323:
 	leaq	-80(%rbp), %rax
 	movq	%rax, %rcx
 	movslq	(%rax), %rdx
@@ -29952,8 +30013,8 @@ preprocess:
 	movslq	%edx, %rdx
 	movl	%edx, (%rax)
 	movq	%r8, %rax
-	jmp	.L1319
-.L1320:
+	jmp	.L1321
+.L1322:
 	movq	$0, -136(%rbp)
 	movq	$0, -128(%rbp)
 	movq	$0, -120(%rbp)
@@ -30012,7 +30073,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1326
+	je	.L1328
 	leaq	-176(%rbp), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
@@ -30021,22 +30082,22 @@ preprocess:
 	call	localtime
 	addq	$8, %rsp
 	addq	$8, %rsp
-	jmp	.L1327
-.L1326:
+	jmp	.L1329
+.L1328:
 	movq	$0, %rax
-.L1327:
+.L1329:
 	movq	%rax, -184(%rbp)
 	movq	-184(%rbp), %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1329
+	je	.L1331
 	leaq	-136(%rbp), %rax
 	pushq	%rax
 	movq	$32, %rax
 	pushq	%rax
-	leaq	.LC139(%rip), %rax
+	leaq	.LC138(%rip), %rax
 	pushq	%rax
 	movq	-184(%rbp), %rax
 	pushq	%rax
@@ -30051,7 +30112,7 @@ preprocess:
 	pushq	%rax
 	movq	$32, %rax
 	pushq	%rax
-	leaq	.LC140(%rip), %rax
+	leaq	.LC139(%rip), %rax
 	pushq	%rax
 	movq	-184(%rbp), %rax
 	pushq	%rax
@@ -30062,8 +30123,8 @@ preprocess:
 	movl	$0, %eax
 	call	strftime
 	addq	$32, %rsp
-.L1329:
-	leaq	.LC141(%rip), %rax
+.L1331:
+	leaq	.LC140(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
 	testq	%rax, %rax
@@ -30094,7 +30155,7 @@ preprocess:
 	call	macro_define
 	addq	$8, %rsp
 	addq	$40, %rsp
-	leaq	.LC142(%rip), %rax
+	leaq	.LC141(%rip), %rax
 	pushq	%rax
 	movq	$0, %rax
 	testq	%rax, %rax
@@ -30204,7 +30265,7 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1331
+	je	.L1333
 	movq	-32(%rbp), %rax
 	pushq	%rax
 	movslq	-192(%rbp), %rax
@@ -30215,7 +30276,7 @@ preprocess:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.L1331:
+.L1333:
 	leaq	-216(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
@@ -30223,13 +30284,13 @@ preprocess:
 	setne	%al
 	movzbq	%al, %rax
 	testq	%rax, %rax
-	je	.L1332
+	je	.L1334
 	leaq	-216(%rbp), %rax
 	movq	(%rax), %rdx
 	movq	%rdx, %rax
-	jmp	.L1333
-.L1332:
-	leaq	.LC46(%rip), %rax
+	jmp	.L1335
+.L1334:
+	leaq	.LC45(%rip), %rax
 	pushq	%rax
 	movq	0(%rsp), %rdi
 	subq	$8, %rsp
@@ -30237,9 +30298,9 @@ preprocess:
 	call	strdup
 	addq	$8, %rsp
 	addq	$8, %rsp
-.L1333:
-	jmp	.Lepi_361
-.Lepi_361:
+.L1335:
+	jmp	.Lepi_378
+.Lepi_378:
 	leave
 	ret
 	.size	preprocess, .-preprocess
@@ -30249,7 +30310,7 @@ preprocess:
 pp_cleanup:
 	pushq	%rbp
 	movq	%rsp, %rbp
-.Lepi_362:
+.Lepi_379:
 	leave
 	ret
 	.size	pp_cleanup, .-pp_cleanup
@@ -30430,450 +30491,444 @@ pp_cleanup:
 	.byte	0
 	.section .rodata
 .LC43:
-	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,116,111
-	.byte	111,32,109,97,110,121,32,109,97,99,114,111,115,32,100,101
-	.byte	102,105,110,101,100
-	.byte	0
-	.section .rodata
-.LC44:
 	.byte	46,46,46
 	.byte	0
 	.section .rodata
-.LC45:
+.LC44:
 	.byte	95,95,86,65,95,65,82,71,83,95,95
 	.byte	0
 	.section .rodata
-.LC46:
+.LC45:
 	.byte	0
 	.section .rodata
-.LC47:
+.LC46:
 	.byte	95,95,86,65,95,79,80,84,95,95
 	.byte	0
 	.section .rodata
-.LC48:
+.LC47:
 	.byte	44,32
 	.byte	0
 	.section .rodata
-.LC49:
+.LC48:
 	.byte	37,108,108,100
 	.byte	0
 	.section .rodata
-.LC50:
+.LC49:
 	.byte	100,101,102,105,110,101,100
 	.byte	0
 	.section .rodata
-.LC51:
+.LC50:
 	.byte	116,114,117,101
 	.byte	0
 	.section .rodata
-.LC52:
+.LC51:
 	.byte	114,98
 	.byte	0
 	.section .rodata
-.LC53:
+.LC52:
 	.byte	37,115,47,37,115
 	.byte	0
 	.section .rodata
-.LC54:
+.LC53:
 	.byte	95,95,104,97,115,95,101,109,98,101,100
 	.byte	0
 	.section .rodata
-.LC55:
+.LC54:
 	.byte	95,95,104,97,115,95,105,110,99,108,117,100,101
 	.byte	0
 	.section .rodata
-.LC56:
+.LC55:
 	.byte	95,95,104,97,115,95,99,95,97,116,116,114,105,98,117,116
 	.byte	101
 	.byte	0
 	.section .rodata
-.LC57:
+.LC56:
 	.byte	95,95,104,97,115,95,97,116,116,114,105,98,117,116,101
 	.byte	0
 	.section .rodata
-.LC58:
+.LC57:
 	.byte	47,112,114,111,99,47,115,101,108,102,47,101,120,101
 	.byte	0
 	.section .rodata
-.LC59:
+.LC58:
 	.byte	37,115,47,105,110,99,108,117,100,101
 	.byte	0
 	.section .rodata
-.LC60:
+.LC59:
 	.byte	37,115,47,46,46,47,105,110,99,108,117,100,101
 	.byte	0
 	.section .rodata
-.LC61:
+.LC60:
 	.byte	105,110,99,108,117,100,101
 	.byte	0
 	.section .rodata
-.LC62:
+.LC61:
 	.byte	46
 	.byte	0
 	.section .rodata
-.LC63:
+.LC62:
 	.byte	99,97,110,110,111,116,32,102,105,110,100,32,105,110,99,108
 	.byte	117,100,101,100,32,102,105,108,101,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC64:
+.LC63:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,101,120
 	.byte	112,101,99,116,101,100,32,114,101,115,111,117,114,99,101,32
 	.byte	110,97,109,101,32,105,110,32,35,101,109,98,101,100
 	.byte	0
 	.section .rodata
-.LC65:
+.LC64:
 	.byte	37,117
 	.byte	0
 	.section .rodata
-.LC66:
+.LC65:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,99,97
 	.byte	110,110,111,116,32,114,101,97,100,32,101,109,98,101,100,100
 	.byte	101,100,32,114,101,115,111,117,114,99,101,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC67:
+.LC66:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,105,110
 	.byte	118,97,108,105,100,32,111,114,32,117,110,115,117,112,112,111
 	.byte	114,116,101,100,32,35,101,109,98,101,100,32,112,97,114,97
 	.byte	109,101,116,101,114
 	.byte	0
 	.section .rodata
-.LC68:
+.LC67:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,116,111
 	.byte	111,32,109,97,110,121,32,110,101,115,116,101,100,32,99,111
 	.byte	110,100,105,116,105,111,110,97,108,115
 	.byte	0
 	.section .rodata
-.LC69:
+.LC68:
 	.byte	108,105,110,101,32,116,111,111,32,108,111,110,103,32,105,110
 	.byte	32,35,100,101,102,105,110,101
 	.byte	0
 	.section .rodata
-.LC70:
+.LC69:
 	.byte	101,120,112,101,99,116,101,100,32,105,100,101,110,116,105,102
 	.byte	105,101,114,32,97,102,116,101,114,32,35,100,101,102,105,110
 	.byte	101
 	.byte	0
 	.section .rodata
-.LC71:
+.LC70:
 	.byte	117,110,98,97,108,97,110,99,101,100,32,39,40,39,32,105
 	.byte	110,32,35,100,101,102,105,110,101
 	.byte	0
 	.section .rodata
-.LC72:
+.LC71:
 	.byte	92,110
 	.byte	0
 	.section .rodata
-.LC73:
+.LC72:
 	.byte	92,114
 	.byte	0
 	.section .rodata
-.LC74:
+.LC73:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,105,110
 	.byte	118,97,108,105,100,32,35,108,105,110,101,32,100,105,114,101
 	.byte	99,116,105,118,101,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC75:
+.LC74:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,105,110
 	.byte	99,108,117,100,101,32,100,101,112,116,104,32,101,120,99,101
 	.byte	101,100,101,100,32,97,116,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC76:
+.LC75:
 	.byte	60,109,97,105,110,62
 	.byte	0
 	.section .rodata
-.LC77:
+.LC76:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,99,97
 	.byte	110,110,111,116,32,114,101,97,100,32,102,105,108,101,32,39
 	.byte	37,115,39
 	.byte	0
 	.section .rodata
-.LC78:
+.LC77:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,109,97
 	.byte	108,102,111,114,109,101,100,32,100,105,114,101,99,116,105,118
 	.byte	101,32,39,37,46,49,48,48,115,39
 	.byte	0
 	.section .rodata
-.LC79:
+.LC78:
 	.byte	112,114,97,103,109,97
 	.byte	0
 	.section .rodata
-.LC80:
+.LC79:
 	.byte	111,110,99,101
 	.byte	0
 	.section .rodata
-.LC81:
+.LC80:
 	.byte	100,101,102,105,110,101
 	.byte	0
 	.section .rodata
-.LC82:
+.LC81:
 	.byte	117,110,100,101,102
 	.byte	0
 	.section .rodata
-.LC83:
+.LC82:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,101,120
 	.byte	112,101,99,116,101,100,32,104,101,97,100,101,114,32,110,97
 	.byte	109,101,32,105,110,32,35,105,110,99,108,117,100,101
 	.byte	0
 	.section .rodata
-.LC84:
+.LC83:
 	.byte	101,114,114,111,114
 	.byte	0
 	.section .rodata
-.LC85:
+.LC84:
 	.byte	35,101,114,114,111,114,58,32,37,115
 	.byte	0
 	.section .rodata
-.LC86:
+.LC85:
 	.byte	119,97,114,110,105,110,103
 	.byte	0
 	.section .rodata
-.LC87:
+.LC86:
 	.byte	35,119,97,114,110,105,110,103,58,32,37,115
 	.byte	0
 	.section .rodata
-.LC88:
+.LC87:
 	.byte	108,105,110,101
 	.byte	0
 	.section .rodata
-.LC89:
+.LC88:
 	.byte	105,102,100,101,102
 	.byte	0
 	.section .rodata
-.LC90:
+.LC89:
 	.byte	105,102,110,100,101,102
 	.byte	0
 	.section .rodata
-.LC91:
+.LC90:
 	.byte	105,102
 	.byte	0
 	.section .rodata
-.LC92:
+.LC91:
 	.byte	101,108,105,102
 	.byte	0
 	.section .rodata
-.LC93:
+.LC92:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,101
 	.byte	108,105,102,32,119,105,116,104,111,117,116,32,109,97,116,99
 	.byte	104,105,110,103,32,35,105,102
 	.byte	0
 	.section .rodata
-.LC94:
+.LC93:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,101
 	.byte	108,105,102,32,97,102,116,101,114,32,35,101,108,115,101
 	.byte	0
 	.section .rodata
-.LC95:
+.LC94:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,105,110
 	.byte	118,97,108,105,100,32,35,37,115,32,101,120,112,114,101,115
 	.byte	115,105,111,110,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC96:
+.LC95:
 	.byte	101,108,105,102,100,101,102
 	.byte	0
 	.section .rodata
-.LC97:
+.LC96:
 	.byte	101,108,105,102,110,100,101,102
 	.byte	0
 	.section .rodata
-.LC98:
+.LC97:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,101
 	.byte	108,105,102,100,101,102,32,119,105,116,104,111,117,116,32,109
 	.byte	97,116,99,104,105,110,103,32,35,105,102
 	.byte	0
 	.section .rodata
-.LC99:
+.LC98:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,37
 	.byte	115,32,97,102,116,101,114,32,35,101,108,115,101
 	.byte	0
 	.section .rodata
-.LC100:
+.LC99:
 	.byte	101,109,98,101,100
 	.byte	0
 	.section .rodata
-.LC101:
+.LC100:
 	.byte	101,108,115,101
 	.byte	0
 	.section .rodata
-.LC102:
+.LC101:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,101
 	.byte	108,115,101,32,119,105,116,104,111,117,116,32,109,97,116,99
 	.byte	104,105,110,103,32,35,105,102
 	.byte	0
 	.section .rodata
-.LC103:
+.LC102:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,100,117
 	.byte	112,108,105,99,97,116,101,32,35,101,108,115,101
 	.byte	0
 	.section .rodata
-.LC104:
+.LC103:
 	.byte	101,110,100,105,102
 	.byte	0
 	.section .rodata
-.LC105:
+.LC104:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,35,101
 	.byte	110,100,105,102,32,119,105,116,104,111,117,116,32,109,97,116
 	.byte	99,104,105,110,103,32,35,105,102
 	.byte	0
 	.section .rodata
-.LC106:
+.LC105:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,105,103
 	.byte	110,111,114,105,110,103,32,117,110,115,117,112,112,111,114,116
 	.byte	101,100,32,100,105,114,101,99,116,105,118,101,32,39,35,37
 	.byte	115,39
 	.byte	0
 	.section .rodata
-.LC107:
+.LC106:
 	.byte	112,114,101,112,114,111,99,101,115,115,111,114,58,32,117,110
 	.byte	116,101,114,109,105,110,97,116,101,100,32,99,111,110,100,105
 	.byte	116,105,111,110,97,108,32,105,110,32,39,37,115,39
 	.byte	0
 	.section .rodata
-.LC108:
+.LC107:
 	.byte	95,95,83,84,68,67,95,95
 	.byte	0
 	.section .rodata
-.LC109:
+.LC108:
 	.byte	49
 	.byte	0
 	.section .rodata
-.LC110:
+.LC109:
 	.byte	95,95,83,84,68,67,95,72,79,83,84,69,68,95,95
 	.byte	0
 	.section .rodata
-.LC111:
+.LC110:
 	.byte	95,95,83,84,68,67,95,85,84,70,95,49,54,95,95
 	.byte	0
 	.section .rodata
-.LC112:
+.LC111:
 	.byte	95,95,83,84,68,67,95,85,84,70,95,51,50,95,95
 	.byte	0
 	.section .rodata
-.LC113:
+.LC112:
 	.byte	95,95,83,84,68,67,95,86,69,82,83,73,79,78,95,95
 	.byte	0
 	.section .rodata
-.LC114:
+.LC113:
 	.byte	95,95,120,56,54,95,54,52,95,95
 	.byte	0
 	.section .rodata
-.LC115:
+.LC114:
 	.byte	95,95,120,56,54,95,54,52
 	.byte	0
 	.section .rodata
-.LC116:
+.LC115:
 	.byte	95,95,97,109,100,54,52,95,95
 	.byte	0
 	.section .rodata
-.LC117:
+.LC116:
 	.byte	95,95,97,109,100,54,52
 	.byte	0
 	.section .rodata
-.LC118:
+.LC117:
 	.byte	95,95,76,80,54,52,95,95
 	.byte	0
 	.section .rodata
-.LC119:
+.LC118:
 	.byte	95,76,80,54,52
 	.byte	0
 	.section .rodata
-.LC120:
+.LC119:
 	.byte	95,95,108,105,110,117,120,95,95
 	.byte	0
 	.section .rodata
-.LC121:
+.LC120:
 	.byte	95,95,108,105,110,117,120
 	.byte	0
 	.section .rodata
-.LC122:
+.LC121:
 	.byte	95,95,117,110,105,120,95,95
 	.byte	0
 	.section .rodata
-.LC123:
+.LC122:
 	.byte	95,95,117,110,105,120
 	.byte	0
 	.section .rodata
-.LC124:
+.LC123:
 	.byte	95,95,103,110,117,95,108,105,110,117,120,95,95
 	.byte	0
 	.section .rodata
-.LC125:
+.LC124:
 	.byte	95,95,69,76,70,95,95
 	.byte	0
 	.section .rodata
-.LC126:
+.LC125:
 	.byte	95,95,71,78,85,67,95,95
 	.byte	0
 	.section .rodata
-.LC127:
+.LC126:
 	.byte	49,51
 	.byte	0
 	.section .rodata
-.LC128:
+.LC127:
 	.byte	95,95,71,78,85,67,95,77,73,78,79,82,95,95
 	.byte	0
 	.section .rodata
-.LC129:
+.LC128:
 	.byte	50
 	.byte	0
 	.section .rodata
-.LC130:
+.LC129:
 	.byte	95,95,71,78,85,67,95,80,65,84,67,72,76,69,86,69
 	.byte	76,95,95
 	.byte	0
 	.section .rodata
-.LC131:
+.LC130:
 	.byte	48
 	.byte	0
 	.section .rodata
-.LC132:
+.LC131:
 	.byte	95,95,71,78,85,67,95,83,84,68,67,95,73,78,76,73
 	.byte	78,69,95,95
 	.byte	0
 	.section .rodata
-.LC133:
+.LC132:
 	.byte	95,95,86,69,82,83,73,79,78,95,95
 	.byte	0
 	.section .rodata
-.LC134:
+.LC133:
 	.byte	34,99,99,50,51,32,48,46,49,46,48,34
 	.byte	0
 	.section .rodata
-.LC135:
+.LC134:
 	.byte	50,48,50,51,49,49,76
 	.byte	0
 	.section .rodata
-.LC136:
+.LC135:
 	.byte	95,95,83,84,68,67,95,69,77,66,69,68,95,78,79,84
 	.byte	95,70,79,85,78,68,95,95
 	.byte	0
 	.section .rodata
-.LC137:
+.LC136:
 	.byte	95,95,83,84,68,67,95,69,77,66,69,68,95,70,79,85
 	.byte	78,68,95,95
 	.byte	0
 	.section .rodata
-.LC138:
+.LC137:
 	.byte	95,95,83,84,68,67,95,69,77,66,69,68,95,69,77,80
 	.byte	84,89,95,95
 	.byte	0
 	.section .rodata
-.LC139:
+.LC138:
 	.byte	34,37,98,32,37,101,32,37,89,34
 	.byte	0
 	.section .rodata
-.LC140:
+.LC139:
 	.byte	34,37,72,58,37,77,58,37,83,34
 	.byte	0
 	.section .rodata
-.LC141:
+.LC140:
 	.byte	95,95,68,65,84,69,95,95
 	.byte	0
 	.section .rodata
-.LC142:
+.LC141:
 	.byte	95,95,84,73,77,69,95,95
 	.byte	0

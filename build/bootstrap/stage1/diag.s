@@ -42,8 +42,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_189
-.Lepi_189:
+	jmp	.Lepi_199
+.Lepi_199:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -89,8 +89,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_190
-.Lepi_190:
+	jmp	.Lepi_200
+.Lepi_200:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -180,8 +180,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_191
-.Lepi_191:
+	jmp	.Lepi_201
+.Lepi_201:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -323,7 +323,7 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_205
+	jmp	.Lepi_215
 .L13:
 	movq	-16(%rbp), %rax
 	pushq	%rax
@@ -394,8 +394,8 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_205
-.Lepi_205:
+	jmp	.Lepi_215
+.Lepi_215:
 	leave
 	ret
 	.size	line_of, .-line_of
@@ -633,7 +633,7 @@ emit:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 .L19:
-.Lepi_206:
+.Lepi_216:
 	leave
 	ret
 	.size	emit, .-emit
@@ -672,7 +672,7 @@ diag_init:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.Lepi_207:
+.Lepi_217:
 	leave
 	ret
 	.size	diag_init, .-diag_init
@@ -751,7 +751,7 @@ diag_error:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L24
-	jmp	.Lepi_208
+	jmp	.Lepi_218
 .L24:
 	leaq	.LC8(%rip), %rax
 	pushq	%rax
@@ -774,7 +774,7 @@ diag_error:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_208:
+.Lepi_218:
 	leave
 	ret
 	.size	diag_error, .-diag_error
@@ -852,7 +852,7 @@ diag_warn:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_209:
+.Lepi_219:
 	leave
 	ret
 	.size	diag_warn, .-diag_warn
@@ -933,7 +933,7 @@ diag_fatal:
 	call	exit
 	addq	$8, %rsp
 	addq	$8, %rsp
-.Lepi_210:
+.Lepi_220:
 	leave
 	ret
 	.size	diag_fatal, .-diag_fatal
@@ -947,8 +947,8 @@ diag_errors:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_211
-.Lepi_211:
+	jmp	.Lepi_221
+.Lepi_221:
 	leave
 	ret
 	.size	diag_errors, .-diag_errors

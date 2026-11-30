@@ -12,7 +12,7 @@ typedef enum {
     T_SHORT, T_USHORT,
     T_LONG, T_ULONG,
     T_LLONG, T_ULLONG,
-    T_FLOAT, T_DOUBLE, T_LONGDOUBLE, T_COMPLEX,
+    T_FLOAT, T_HALF, T_DOUBLE, T_LONGDOUBLE, T_COMPLEX,
     T_POINTER, T_ARRAY, T_STRUCT, T_UNION, T_ENUM, T_FUNCTION, T_AUTO, T_BITINT
 } TypeKind;
 
@@ -130,7 +130,8 @@ struct Stmt {
         struct { Expr* expr; } return_;
         struct { char* label; Stmt* next; Stmt* target; int id; } label;
         struct { Expr* cond; struct Stmt** body; int n_body; } switch_;
-        struct { int64_t value; bool is_default; struct Stmt** body; int n_body; } case_;
+        struct { int64_t value; bool is_default; struct Stmt** body; int n_body;
+                 bool nested; int label; } case_;   // nested: switch 本体の深さにあるラベル
     } u;
 };
 

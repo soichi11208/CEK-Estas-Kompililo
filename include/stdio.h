@@ -2,7 +2,17 @@
 /* minimal standard <stdio.h> for cc23 */
 #include <stddef.h>
 #include <stdarg.h>
-typedef struct FILE FILE;
+/* glibc の <stdio.h> と同じタグ名にして、両方が見える翻訳単位でも
+   FILE が同一型になるようにする(違うタグだと関数宣言が競合する)。 */
+typedef struct _IO_FILE FILE;
+#define EOF (-1)
+#define SEEK_SET 0
+#define SEEK_CUR 1
+#define SEEK_END 2
+#define BUFSIZ 1024
+#define FILENAME_MAX 4096
+#define L_tmpnam 20
+#define TMP_MAX 238328
 extern FILE* stdin;
 extern FILE* stdout;
 extern FILE* stderr;
@@ -48,3 +58,14 @@ FILE* fopen(const char* path, const char* mode);
 int fclose(FILE* stream);
 FILE* tmpfile(void);
 int fputs(const char* s, FILE* stream);
+/* POSIX / 入出力の追加宣言 */
+int fgetc(FILE* stream);
+int getc(FILE* stream);
+int ungetc(int c, FILE* stream);
+void rewind(FILE* stream);
+int setvbuf(FILE* stream, char* buf, int mode, size_t size);
+void setbuf(FILE* stream, char* buf);
+FILE* freopen(const char* path, const char* mode, FILE* stream);
+/* LP64 では off_t = long */
+int fseeko(FILE* stream, long offset, int whence);
+long ftello(FILE* stream);

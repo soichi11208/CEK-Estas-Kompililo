@@ -15,6 +15,18 @@ Program g_program;
 static void program_init(void) { memset(&g_program, 0, sizeof(g_program)); }
 
 static bool g_constexpr_mode;
+static const char* g_current_func_name;   // 関数本体の解析中: __func__ 用
+// --- switch 入れ子ラベル解析用状態(miniz のコルーチン風マクロなど) ---
+static int g_parse_switch_depth;      // switch の本体を解析中なら >0
+static bool g_in_switch_top;          // switch 本体の直下(case を直接解釈する位置)なら true
+static Stmt** g_pending_cases;        // 入れ子で現れた case ラベル
+static int g_n_pending_cases;
+static int g_case_label_no;           // .Lcase%d に使う独立番号
+
+static void switch_pending_add(Stmt* cs) {
+    g_pending_cases = xrealloc(g_pending_cases, sizeof(Stmt*) * (size_t)(g_n_pending_cases + 1));
+    g_pending_cases[g_n_pending_cases++] = cs;
+}
 
 static int field_size(Type* ty);
 bool eval_const_int(Expr* e, long long* out);
@@ -35,6 +47,7 @@ static void type_fix(Type* t) {
     case T_LLONG: t->size = 8; t->is_signed = true; break;
     case T_ULLONG: t->size = 8; t->is_signed = false; break;
     case T_FLOAT: t->size = 4; t->is_signed = true; break;
+    case T_HALF: t->size = 2; t->is_signed = true; break;
     case T_DOUBLE: t->size = 8; t->is_signed = true; break;
     case T_LONGDOUBLE: t->size = 16; t->is_signed = true; break;
     case T_POINTER: t->size = 8; t->is_signed = false; break;
@@ -66,6 +79,16 @@ static Type* type_ptr(Type* elem) {
     Type* p = type_make(T_POINTER);
     p->elem = elem;
     return p;
+}
+
+// 関数型へのポインタは「プロトタイプ付きポインタ」で表す(既存の関数ポインタ表現に合わせる)。
+static Type* type_pointer_to(Type* base) {
+    if (base && base->kind == T_FUNCTION) {
+        Type* p = type_ptr(base->elem);
+        p->prototype = base->prototype;
+        return p;
+    }
+    return type_ptr(base);
 }
 
 typedef struct {
@@ -520,14 +543,21 @@ static Expr* parse_integer_literal(const Token* tok) {
     return literal;
 }
 
-static double eval_float_token(const Token* tok, bool* single_precision) {
+static double eval_float_token(const Token* tok, bool* single_precision, bool* half_precision) {
     const char* text = tok_text(tok);
     int end = tok_len(tok);
     bool imaginary = false;
     bool single = false;
+    bool half = false;
     if (end > 0 && (text[end - 1] == 'i' || text[end - 1] == 'I')) {
         imaginary = true;
         end--;
+    }
+    // C23 の 16bit 浮動小数接尾辞 f16/F16(虚数接尾辞が後に来る場合もある)
+    if (end >= 3 && (text[end - 3] == 'f' || text[end - 3] == 'F') &&
+        text[end - 2] == '1' && text[end - 1] == '6') {
+        half = true;
+        end -= 3;
     }
     if (end > 0 && (text[end - 1] == 'f' || text[end - 1] == 'F')) {
         single = true;
@@ -546,7 +576,8 @@ static double eval_float_token(const Token* tok, bool* single_precision) {
     spelling[length] = '\0';
     char* tail = NULL;
     *single_precision = single;
-    double value = single ? strtof(spelling, &tail) : strtod(spelling, &tail);
+    *half_precision = half;
+    double value = (single || half) ? strtof(spelling, &tail) : strtod(spelling, &tail);
     bool hex = length >= 2 && spelling[0] == '0' && (spelling[1] == 'x' || spelling[1] == 'X');
     if (tail == spelling || *tail || (hex && !strchr(spelling, 'p') && !strchr(spelling, 'P')))
         diag_error(tok->line, tok->col, "invalid floating literal");
@@ -568,6 +599,7 @@ static int field_align(Type* ty) {
     case T_BITINT: return ty->size > 0 ? ty->size : 4;
     case T_LONG: case T_ULONG: case T_LLONG: case T_ULLONG: case T_DOUBLE: case T_POINTER: return 8;
     case T_FLOAT: return 4;
+    case T_HALF: return 2;
     case T_LONGDOUBLE: return 16;
     case T_COMPLEX: return ty->elem ? field_align(ty->elem) : 8;
     case T_STRUCT: case T_UNION: {
@@ -596,6 +628,7 @@ static int field_size(Type* ty) {
     case T_BITINT: return ty->size > 0 ? ty->size : 4;
     case T_LONG: case T_ULONG: case T_LLONG: case T_ULLONG: return 8;
     case T_FLOAT: return 4;
+    case T_HALF: return 2;
     case T_DOUBLE: return 8;
     case T_LONGDOUBLE: return 16;
     case T_COMPLEX: return ty->elem ? 2 * field_size(ty->elem) : 16;
@@ -743,7 +776,7 @@ static Type* parse_struct_body(TypeKind kind, char* name) {
             fname[0] = '\0';
             bool fnptr_done = false;
             while (accept_punct("*")) {
-                fty = type_ptr(fty);
+                fty = type_pointer_to(fty);
                 parse_pointer_qualifiers(fty);
             }
             // 関数ポインタメンバ: 戻り値型 (*name)(引数...)
@@ -843,6 +876,31 @@ static void skip_balanced_parens(void) {
 static void skip_attributes(void) {
     for (;;) {
         if (check_kw("__attribute__") || check_kw("__attribute")) {
+            next_token();
+            skip_balanced_parens();
+            continue;
+        }
+        // C23 標準属性 [[...]]: alignas 以外の効果は無いので読み飛ばす。
+        if (check_punct("[")) {
+            Lexer save_lx = g_lx; Token save_cur = g_cur;
+            next_token();
+            if (check_punct("[")) {
+                next_token();
+                int depth = 2;
+                while (g_cur.kind != TK_EOF && depth > 0) {
+                    if (check_punct("[")) depth++;
+                    else if (check_punct("]")) depth--;
+                    if (depth == 0) { next_token(); break; }
+                    next_token();
+                }
+                continue;
+            }
+            g_lx = save_lx; g_cur = save_cur;
+            break;      // 配列次元などは属性ではない
+        }
+        // GNU のアセンブララベル指定: extern int foo(...) __asm__("foo64");
+        // インラインアセンブリは非対応なので宣言子末尾の指定だけを無視する。
+        if (check_kw("__asm__") || check_kw("__asm")) {
             next_token();
             skip_balanced_parens();
             continue;
@@ -1099,7 +1157,7 @@ static bool parse_typedef(Stmt* block) {
     for (;;) {
         Type* ty = base;
         while (accept_punct("*")) {
-            ty = type_ptr(ty);
+            ty = type_pointer_to(ty);
             parse_pointer_qualifiers(ty);
         }
         // 関数ポインタ typedef: typedef RET (*name)(params)
@@ -1121,6 +1179,28 @@ static bool parse_typedef(Stmt* block) {
                     }
                 }
             }
+            // 関数型そのものの typedef: typedef RET (name)(params)
+            if (g_cur.kind == TK_IDENT) {
+                Lexer s2lx = g_lx; Token s2cur = g_cur;
+                next_token();
+                bool closed = check_punct(")");
+                g_lx = s2lx; g_cur = s2cur;
+                if (closed) {
+                    char* nm = strndup(tok_text(&g_cur), g_cur.len);
+                    next_token();
+                    next_token();       // ')'
+                    Type* fty = type_make(T_FUNCTION);
+                    fty->elem = ty;
+                    if (check_punct("(")) {
+                        int fl = g_cur.line, fc = g_cur.col;
+                        next_token();
+                        fty->prototype = parse_params_after_lparen(ty, strdup(nm), fl, fc);
+                    }
+                    finish_typedef(block, nm, fty, line, col);
+                    if (accept_punct(",")) continue;
+                    break;
+                }
+            }
             g_lx = save_lx; g_cur = save_cur;
         }
         if (g_cur.kind != TK_IDENT) {
@@ -1129,8 +1209,18 @@ static bool parse_typedef(Stmt* block) {
         }
         char* name = strndup(tok_text(&g_cur), g_cur.len);
         next_token();
+        skip_attributes();
         Type* type = parse_abstract_array_suffix(ty, NULL);
-        if (check_punct("(")) type = parse_function_pointer_type(type);
+        if (check_punct("(")) {
+            // typedef RET name(params) は関数型そのもの。`name*` が関数ポインタになる。
+            int fl = g_cur.line, fc = g_cur.col;
+            next_token();
+            Type* fty = type_make(T_FUNCTION);
+            fty->elem = type;
+            fty->prototype = parse_params_after_lparen(type, strdup(name), fl, fc);
+            type = fty;
+        }
+        skip_attributes();
         finish_typedef(block, name, type, line, col);
         if (accept_punct(",")) continue;
         break;
@@ -1144,8 +1234,8 @@ static Type* parse_type_inner(bool allow_void);
 static unsigned parse_cv_qualifiers(void) {
     unsigned qualifiers = 0;
     for (;;) {
-        if (accept_kw("const")) qualifiers |= QUAL_CONST;
-        else if (accept_kw("volatile")) qualifiers |= QUAL_VOLATILE;
+        if (accept_kw("const") || accept_kw("__const") || accept_kw("__const__")) qualifiers |= QUAL_CONST;
+        else if (accept_kw("volatile") || accept_kw("__volatile") || accept_kw("__volatile__")) qualifiers |= QUAL_VOLATILE;
         else if (accept_kw("restrict") || accept_kw("__restrict") || accept_kw("__restrict__")) qualifiers |= QUAL_RESTRICT;
         else return qualifiers;
     }
@@ -1254,6 +1344,9 @@ static Type* parse_type_inner(bool allow_void) {
 
     if (accept_kw("int")) return type_make(T_INT);
     if (accept_kw("char")) return type_make(T_CHAR);
+    if (accept_kw("_Float16")) return type_make(T_HALF);
+    if (accept_kw("_Float32")) return type_make(T_FLOAT);
+    if (accept_kw("_Float64")) return type_make(T_DOUBLE);
     if (accept_kw("float")) {
         if (accept_kw("_Complex")) { Type* c = type_make(T_COMPLEX); c->elem = type_make(T_FLOAT); c->size = 8; c->is_signed = true; return c; }
         return type_make(T_FLOAT);
@@ -1406,9 +1499,7 @@ static Declarator parse_declarator(Type* base) {
     }
     Type* cur = base;
     while (accept_punct("*")) {
-        Type* p = type_make(T_POINTER);
-        p->elem = cur;
-        cur = p;
+        cur = type_pointer_to(cur);
         parse_pointer_qualifiers(cur);
     }
     if (check_punct("(")) {
@@ -1425,6 +1516,32 @@ static Declarator parse_declarator(Type* base) {
                 next_token();
                 dims_next = check_punct("[");
                 g_lx = s2lx; g_cur = s2cur;
+            }
+            bool params_next = false;
+            if (!rparen_next && !dims_next && g_cur.kind == TK_IDENT) {
+                Lexer s3lx = g_lx; Token s3cur = g_cur;
+                next_token();
+                params_next = check_punct("(");
+                g_lx = s3lx; g_cur = s3cur;
+            }
+            if (g_cur.kind == TK_IDENT && params_next) {
+                // (*name(params))(args) : 関数ポインタを返す関数(Xlib の XSynchronize など)
+                d.name = strndup(tok_text(&g_cur), g_cur.len);
+                next_token();
+                int fn_line = g_cur.line, fn_col = g_cur.col;
+                next_token();       // 外側関数の '(' を消費
+                FuncDef* outer = parse_params_after_lparen(type_make(T_INT), strdup(d.name), fn_line, fn_col);
+                expect_punct(")");
+                Type* ret = cur;
+                while (accept_punct("(")) {
+                    Type* p = type_ptr(ret);
+                    p->prototype = parse_params_after_lparen(ret, NULL, g_cur.line, g_cur.col);
+                    p->elem = ret;
+                    ret = p;
+                }
+                outer->ret_ty = ret;
+                d.ty = ret; d.fn = outer;
+                return d;
             }
             if (g_cur.kind == TK_IDENT && (rparen_next || dims_next)) {
                 d.name = strndup(tok_text(&g_cur), g_cur.len);
@@ -1455,6 +1572,20 @@ static Declarator parse_declarator(Type* base) {
                 return d;
             }
         }
+        // ( ident ) : 括弧でくくられただけの宣言子。マクロ展開の `T * ( a ), *b` など。
+        if (g_cur.kind == TK_IDENT) {
+            Lexer s4lx = g_lx; Token s4cur = g_cur;
+            next_token();
+            bool only_paren = check_punct(")");
+            g_lx = s4lx; g_cur = s4cur;
+            if (only_paren) {
+                d.name = strndup(tok_text(&g_cur), g_cur.len);
+                next_token();
+                next_token();           // ')'
+                d.ty = cur;
+                goto declarator_suffix;
+            }
+        }
         g_lx = save_lx; g_cur = save_cur;
     }
     if (g_cur.kind != TK_IDENT) {
@@ -1472,6 +1603,7 @@ static Declarator parse_declarator(Type* base) {
         return d;
     }
     d.ty = cur;
+declarator_suffix:
     // 次元: 内側から外側へ組み立てる
     int dims[16]; int ndims = 0; int unsized_from = -1;
     Expr* vla_exprs[16] = {0};
@@ -1580,7 +1712,7 @@ static Expr* parse_ternary(void) {
     if (check_punct("?")) {
         int line = g_cur.line, col = g_cur.col;
         next_token();
-        Expr* then_ = parse_assignment();
+        Expr* then_ = parse_expr();   // 第2オペランドは expression(カンマ演算子を含む)
         expect_punct(":");
         Expr* else_ = parse_ternary();
         return mk_ternary(cond, then_, else_, line, col);
@@ -1995,14 +2127,22 @@ static bool offsetof_member(Type* cur, const char* mem, long long* off, Type** o
 
 static Expr* parse_primary(void) {
     int line = g_cur.line, col = g_cur.col;
+    // 関数名の文字列: __func__ (C99) と GNU の __FUNCTION__ 別名
+    if (g_cur.kind == TK_IDENT && (tok_is(&g_cur, "__func__") || tok_is(&g_cur, "__FUNCTION__"))) {
+        int lf = g_cur.line, cf = g_cur.col;
+        const char* fname = g_current_func_name ? g_current_func_name : "";
+        Expr* literal = mk_str(strdup(fname), (int)strlen(fname), lf, cf);
+        next_token();
+        return literal;
+    }
     if (g_cur.kind == TK_INT) {
         Expr* literal = parse_integer_literal(&g_cur);
         next_token();
         return literal;
     }
     if (g_cur.kind == TK_FLOAT) {
-        bool single;
-        double v = eval_float_token(&g_cur, &single);
+        bool single, half;
+        double v = eval_float_token(&g_cur, &single, &half);
         int line_f = g_cur.line, col_f = g_cur.col;
         // 虚数リテラル: 末尾 i/I/j/J → re=0, im=v
         const char* tx = tok_text(&g_cur);
@@ -2025,7 +2165,8 @@ static Expr* parse_primary(void) {
         }
         next_token();
         Expr* literal = mk_float(v, line_f, col_f);
-        if (single) literal->ty = type_make(T_FLOAT);
+        if (half) literal->ty = type_make(T_HALF);
+        else if (single) literal->ty = type_make(T_FLOAT);
         return literal;
     }
     if (g_cur.kind == TK_CHAR) {
@@ -2384,6 +2525,7 @@ static Stmt* parse_decl_or_block_of_decls(Type* base, int line, int col, bool is
     bool is_decl = false;
     for (;;) {
         Declarator d = parse_declarator(base);
+        skip_attributes();   // 宣言子の後ろに付く GNU 属性/アセンブララベル
         if (!d.name) break;
         is_decl = true;
         Stmt* ds = xcalloc(1, sizeof(Stmt));
@@ -2631,6 +2773,35 @@ static Stmt* parse_substatement(void) {
 
 static Stmt* parse_stmt(void) {
     int line = g_cur.line, col = g_cur.col;
+    skip_attributes();   // [[fallthrough]]; など文の先頭に付く属性
+
+    // switch 本体の深い位置にある case/default ラベル。
+    // 外側 switch のジャンプ先として登録し、次の文にラベルを付けた扱いにする。
+    if ((check_kw("case") || check_kw("default")) && g_parse_switch_depth > 0 && !g_in_switch_top) {
+        int case_line = g_cur.line, case_col = g_cur.col;
+        bool is_default = check_kw("default");
+        next_token();
+        long long cval = 0;
+        if (!is_default) {
+            Expr* value = parse_assignment();
+            if (!eval_const_int(value, &cval))
+                diag_error(case_line, case_col, "case label is not an integer constant expression");
+        }
+        expect_punct(":");
+        Stmt* cs = xcalloc(1, sizeof(Stmt));
+        cs->kind = SK_CASE; cs->line = case_line; cs->col = case_col;
+        cs->u.case_.is_default = is_default;
+        cs->u.case_.value = cval;
+        cs->u.case_.nested = true;
+        cs->u.case_.label = g_case_label_no++;
+        switch_pending_add(cs);
+        Stmt* body = parse_stmt();
+        if (body) {
+            cs->u.case_.body = xrealloc(cs->u.case_.body, sizeof(Stmt*) * (cs->u.case_.n_body + 1));
+            cs->u.case_.body[cs->u.case_.n_body++] = body;
+        }
+        return cs;
+    }
 
     // 空文 `;`(ラベル直後など)
     if (check_punct(";")) {
@@ -2768,6 +2939,9 @@ static Stmt* parse_stmt(void) {
         Expr* cond = parse_expr();
         expect_punct(")");
         expect_punct("{");
+        int pending_base = g_n_pending_cases;
+        bool outer_in_switch_top = g_in_switch_top;
+        g_parse_switch_depth++;
         Stmt* cases = mk_block();
         while (!check_punct("}")) {
             if (g_cur.kind == TK_EOF) { diag_error(g_cur.line, g_cur.col, "unexpected end of file in switch"); break; }
@@ -2786,6 +2960,7 @@ static Stmt* parse_stmt(void) {
                     diag_error(cs->line, cs->col, "case label is not an integer constant expression");
                 cs->u.case_.is_default = is_default;
                 cs->u.case_.value = cval;
+                g_in_switch_top = false;
                 while (!check_kw("case") && !check_kw("default") && !check_punct("}") && g_cur.kind != TK_EOF) {
                     Stmt* s2 = parse_stmt();
                     if (s2) {
@@ -2793,13 +2968,27 @@ static Stmt* parse_stmt(void) {
                         cs->u.case_.body[cs->u.case_.n_body++] = s2;
                     }
                 }
+                g_in_switch_top = outer_in_switch_top;
                 block_add(cases, cs);
                 continue;
             }
+            g_in_switch_top = false;
             Stmt* s = parse_stmt();
+            g_in_switch_top = outer_in_switch_top;
             if (s) block_add(cases, s);
         }
         expect_punct("}");
+        // 深い位置で現れた case ラベルは比較チェーンにだけ加える(ラベルは本体側で打つ)。
+        // 本体を参照しているノード自体は文の中に残るので、チェーン用の複製を作る。
+        for (int i = pending_base; i < g_n_pending_cases; i++) {
+            Stmt* ph = xcalloc(1, sizeof(Stmt));
+            *ph = *g_pending_cases[i];
+            ph->u.case_.body = NULL;
+            ph->u.case_.n_body = 0;
+            block_add(cases, ph);
+        }
+        g_n_pending_cases = pending_base;
+        g_parse_switch_depth--;
         Stmt* s2 = xcalloc(1, sizeof(Stmt));
         s2->kind = SK_SWITCH; s2->line = line; s2->col = col;
         s2->u.switch_.cond = cond;
@@ -2854,7 +3043,7 @@ static Stmt* parse_stmt(void) {
     } else {
         g_lx = save_lx; g_cur = save_cur;
     }
-    Expr* expr = parse_assignment();
+    Expr* expr = parse_expr();   // 式文はカンマ演算子を含む
     expect_punct(";");
     Stmt* s = xcalloc(1, sizeof(Stmt));
     s->kind = SK_EXPR_STMT; s->line = line; s->col = col;
@@ -2869,6 +3058,7 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
     fd->ret_ty = ret_ty; fd->name = name; fd->line = line; fd->col = col;
     if (!check_punct(")")) {
         for (;;) {
+            skip_attributes();   // 仮数部につく C23/GNU 属性
             if (check_punct("...")) {
                 next_token();
                 fd->variadic = true;
@@ -2887,7 +3077,7 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
                 break;
             }
             while (accept_punct("*")) {
-                Type* pp = type_make(T_POINTER); pp->elem = pt; pt = pp;
+                pt = type_pointer_to(pt);
                 parse_pointer_qualifiers(pt);
             }
             char* pname = NULL;
@@ -2968,9 +3158,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
     Lexer save_lx = g_lx; Token save_cur = g_cur;
     Type* cur = t;
     while (accept_punct("*")) {
-        Type* p = type_make(T_POINTER);
-        p->elem = cur;
-        cur = p;
+        cur = type_pointer_to(cur);
         parse_pointer_qualifiers(cur);
     }
     if (t->kind != T_AUTO && g_cur.kind == TK_IDENT) {
@@ -2996,7 +3184,10 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
                 for (int i = 0; i < fd->n_params; i++) {
                     if (fd->param_names[i][0]) ptvar_add(fd->param_names[i], fd->param_types[i]);
                 }
+                const char* prev_func_name = g_current_func_name;
+                g_current_func_name = fd->name;
                 fd->body = parse_block_body();
+                g_current_func_name = prev_func_name;
                 g_n_ptvars = variables_at_entry;
                 fd->is_definition = true;
             } else {
@@ -3015,9 +3206,33 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
     for (;;) {
         int decl_line = g_cur.line, decl_col = g_cur.col;
         Declarator d = parse_declarator(t);
+        skip_attributes();   // 宣言子の後ろに付く GNU 属性/アセンブララベル
         if (!d.name) {
             diag_error(g_cur.line, g_cur.col, "expected variable name in global declaration");
             return false;
+        }
+        if (d.fn) {
+            // `TYPE (*name(args))(void)` のように宣言子が関数を作った場合(Xlib の XSynchronize など)
+            d.fn->is_static = is_static;
+            skip_attributes();
+            if (check_punct("{")) {
+                next_token();
+                int vars_entry = g_n_ptvars;
+                for (int i = 0; i < d.fn->n_params; i++)
+                    if (d.fn->param_names[i][0]) ptvar_add(d.fn->param_names[i], d.fn->param_types[i]);
+                const char* prev_name = g_current_func_name;
+                g_current_func_name = d.fn->name;
+                d.fn->body = parse_block_body();
+                g_current_func_name = prev_name;
+                g_n_ptvars = vars_entry;
+                d.fn->is_definition = true;
+            } else {
+                d.fn->is_definition = false;
+            }
+            g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+            g_program.functions[g_program.n_functions++] = d.fn;
+            if (t->kind != T_AUTO && accept_punct(",")) continue;
+            break;
         }
         GlobalDecl gd = {0};
         gd.ty = d.ty;
@@ -3056,7 +3271,8 @@ static bool parse_top_level(void) {
         if (accept_kw("constexpr")) { is_constexpr = true; continue; }
         if (accept_kw("static")) { is_static = true; continue; }
         if (accept_kw("extern")) { is_extern = true; continue; }
-        if (check_kw("_Thread_local") || check_kw("inline") || check_kw("_Noreturn")) { next_token(); continue; }
+        if (check_kw("_Thread_local") || check_kw("inline") || check_kw("_Noreturn") ||
+            check_kw("__inline") || check_kw("__inline__") || check_kw("__forceinline")) { next_token(); continue; }
         break;
     }
     g_constexpr_mode = is_constexpr;
