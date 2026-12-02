@@ -11,6 +11,9 @@ typedef struct {
 
 typedef __cc23_va_elem va_list[1];
 
+/* glibc は va_list 以外にも __gnuc_va_list を使う(syslog.h 等) */
+typedef __cc23_va_elem __gnuc_va_list[1];
+
 #if __STDC_VERSION__ >= 202311L
 #define va_start(ap, ...)  __builtin_va_start(ap)
 #else

@@ -30,8 +30,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_203
-.Lepi_203:
+	jmp	.Lepi_208
+.Lepi_208:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -77,8 +77,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_204
-.Lepi_204:
+	jmp	.Lepi_209
+.Lepi_209:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -168,8 +168,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_205
-.Lepi_205:
+	jmp	.Lepi_210
+.Lepi_210:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -226,8 +226,8 @@ xmalloc:
 	addq	$8, %rsp
 .L6:
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_218
-.Lepi_218:
+	jmp	.Lepi_223
+.Lepi_223:
 	leave
 	ret
 	.size	xmalloc, .-xmalloc
@@ -287,8 +287,8 @@ xcalloc:
 	addq	$8, %rsp
 .L8:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_219
-.Lepi_219:
+	jmp	.Lepi_224
+.Lepi_224:
 	leave
 	ret
 	.size	xcalloc, .-xcalloc
@@ -348,8 +348,8 @@ xrealloc:
 	addq	$8, %rsp
 .L10:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_220
-.Lepi_220:
+	jmp	.Lepi_225
+.Lepi_225:
 	leave
 	ret
 	.size	xrealloc, .-xrealloc
@@ -414,7 +414,7 @@ convert_bitint_constant:
 	testq	%rax, %rax
 	je	.L12
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_221
+	jmp	.Lepi_226
 .L12:
 	movq	$1, %rax
 	pushq	%rax
@@ -479,8 +479,8 @@ convert_bitint_constant:
 	movq	%rdx, %rax
 .L16:
 	movq	-32(%rbp), %rax
-	jmp	.Lepi_221
-.Lepi_221:
+	jmp	.Lepi_226
+.Lepi_226:
 	leave
 	ret
 	.size	convert_bitint_constant, .-convert_bitint_constant
@@ -506,7 +506,7 @@ convert_integer_constant:
 	testq	%rax, %rax
 	je	.L18
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_222
+	jmp	.Lepi_227
 .L18:
 	movq	-8(%rbp), %rax
 	movslq	(%rax), %rdx
@@ -532,7 +532,7 @@ convert_integer_constant:
 	movl	$0, %eax
 	call	convert_bitint_constant
 	addq	$16, %rsp
-	jmp	.Lepi_222
+	jmp	.Lepi_227
 .L20:
 	movq	-8(%rbp), %rax
 	movslq	(%rax), %rdx
@@ -589,7 +589,7 @@ convert_integer_constant:
 	cmpq	%rcx, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_222
+	jmp	.Lepi_227
 .L23:
 .L24:
 .L25:
@@ -605,7 +605,7 @@ convert_integer_constant:
 	jmp	.L21
 .L35:
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_222
+	jmp	.Lepi_227
 .L21:
 	movq	-8(%rbp), %rax
 	addq	$4, %rax
@@ -644,7 +644,7 @@ convert_integer_constant:
 	testq	%rax, %rax
 	je	.L37
 	movq	-16(%rbp), %rax
-	jmp	.Lepi_222
+	jmp	.Lepi_227
 .L37:
 	movq	$1, %rax
 	pushq	%rax
@@ -717,8 +717,8 @@ convert_integer_constant:
 	movq	%rdx, %rax
 .L40:
 	movq	-32(%rbp), %rax
-	jmp	.Lepi_222
-.Lepi_222:
+	jmp	.Lepi_227
+.Lepi_227:
 	leave
 	ret
 	.size	convert_integer_constant, .-convert_integer_constant
@@ -906,7 +906,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L47:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -924,7 +924,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L48:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -942,7 +942,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L49:
 .L50:
 	movq	-32(%rbp), %rax
@@ -1017,7 +1017,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L66:
 	movzbl	-48(%rbp), %eax
 	testq	%rax, %rax
@@ -1106,7 +1106,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L51:
 	movq	-64(%rbp), %rax
 	pushq	%rax
@@ -1125,7 +1125,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L77:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1143,7 +1143,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L52:
 	movq	-64(%rbp), %rax
 	pushq	%rax
@@ -1162,7 +1162,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L79:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1195,7 +1195,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L53:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1213,7 +1213,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L54:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1231,7 +1231,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L55:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1249,7 +1249,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L56:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1289,7 +1289,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L57:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1329,7 +1329,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L58:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1369,7 +1369,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L59:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1409,7 +1409,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L60:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1429,7 +1429,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L61:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1449,7 +1449,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L62:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1472,7 +1472,7 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L63:
 	movq	-40(%rbp), %rax
 	pushq	%rax
@@ -1495,15 +1495,15 @@ fold_integer_binary:
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L64:
 	movq	$0, %rax
 	testq	%rax, %rax
 	setne	%al
 	movzbq	%al, %rax
-	jmp	.Lepi_223
+	jmp	.Lepi_228
 .L45:
-.Lepi_223:
+.Lepi_228:
 	leave
 	ret
 	.size	fold_integer_binary, .-fold_integer_binary
@@ -1575,7 +1575,7 @@ type_add_qualifiers:
 	testq	%rax, %rax
 	je	.L93
 	movq	-8(%rbp), %rax
-	jmp	.Lepi_224
+	jmp	.Lepi_229
 .L93:
 	movq	$312, %rax
 	pushq	%rax
@@ -1729,8 +1729,8 @@ type_add_qualifiers:
 	movq	%rdx, %rax
 .L97:
 	movq	-24(%rbp), %rax
-	jmp	.Lepi_224
-.Lepi_224:
+	jmp	.Lepi_229
+.Lepi_229:
 	leave
 	ret
 	.size	type_add_qualifiers, .-type_add_qualifiers

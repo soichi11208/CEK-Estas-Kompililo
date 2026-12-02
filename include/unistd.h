@@ -22,6 +22,7 @@ ssize_t readlink(const char* path, char* buf, size_t n);
 int setenv(const char* name, const char* val, int overwrite);
 int unsetenv(const char* name);
 int execv(const char* file, char* const argv[]);
+int execvp(const char* file, char* const argv[]);
 int chdir(const char* path);
 char* getcwd(char* buf, size_t size);
 long sysconf(int name);

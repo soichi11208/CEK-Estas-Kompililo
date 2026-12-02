@@ -15,7 +15,8 @@ void lex_init(Lexer* lx, const char* source) {
 static void skip_space_comment(Lexer* lx) {
     for (;;) {
         int c = (unsigned char)*lx->cur;
-        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+        // SP, \t, \n, \v, \f, \r are whitespace (glibc headers use \f)
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f') {
             if (c == '\n') { lx->line++; lx->col = 1; } else lx->col++;
             lx->cur++;
         } else if (c == '/' && lx->cur[1] == '/') {

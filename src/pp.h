@@ -29,3 +29,5 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
 void pp_add_include_dir(const char* dir);
 // -D NAME[=VALUE]: 事前にマクロを定義する(既定値は 1)。
 void pp_add_define(const char* s);
+// -U NAME: 既定マクロ(または -D)を無効化する。
+void pp_undefine(const char* name);

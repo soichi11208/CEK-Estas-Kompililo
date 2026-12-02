@@ -837,6 +837,7 @@ static Type* parse_struct_body(TypeKind kind, char* name) {
                 Expr* w = parse_ternary();
                 if (w && w->kind == NK_INT) bw = (int)w->u.int_v;
             }
+            skip_attributes();   // `char buf[32] __attribute((__nonstring__));` の後置属性
             td.fields = xrealloc(td.fields, sizeof(*td.fields) * (td.n_fields + 1));
             memset(&td.fields[td.n_fields], 0, sizeof(*td.fields));
             td.fields[td.n_fields].name = strdup(fname);
@@ -1345,20 +1346,30 @@ static Type* parse_type_inner(bool allow_void) {
         return type_make(is_unsigned ? T_UINT : T_INT);
     }
 
+    // short / short int / short unsigned int / short signed long ... (GNU は語順を許す)
     if (accept_kw("short")) {
+        bool uns = accept_kw("unsigned");
+        if (!uns) { if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) uns = false; }
+        if (accept_kw("long")) {
+            while (accept_kw("long")) ;
+            accept_kw("int");
+            return type_make(uns ? T_ULONG : T_LONG);
+        }
         accept_kw("int");
-        return type_make(T_SHORT);
+        return type_make(uns ? T_USHORT : T_SHORT);
     }
 
+    // long / long int / long unsigned int / long long unsigned ... (GNU は語順を許す)
     if (accept_kw("long")) {
+        int n = 1;
+        while (accept_kw("long")) n++;
+        if (n > 2) { diag_error(g_cur.line, g_cur.col, "too many 'long's"); return NULL; }
+        bool uns = accept_kw("unsigned");
+        if (!uns) { if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) uns = false; }
         if (accept_kw("double")) return type_make(T_LONGDOUBLE);
-        if (accept_kw("long")) {
-            accept_kw("int");
-            return type_make(T_LLONG);
-        }
-        if (accept_kw("int")) return type_make(T_LONG);
-        if (accept_kw("double")) return type_make(T_LONGDOUBLE);
-        return type_make(T_LONG);
+        accept_kw("int");
+        if (n == 1) return type_make(uns ? T_ULONG : T_LONG);
+        return type_make(uns ? T_ULLONG : T_LLONG);
     }
 
     if (accept_kw("int")) return type_make(T_INT);

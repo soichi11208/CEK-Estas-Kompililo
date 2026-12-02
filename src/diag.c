@@ -51,7 +51,12 @@ void diag_error(int line, int col, const char* fmt, ...) {
     emit("error", line, col, buf);
 }
 
+static bool g_warnings_enabled = true;
+
+void diag_set_warnings(bool enable) { g_warnings_enabled = enable; }
+
 void diag_warn(int line, int col, const char* fmt, ...) {
+    if (!g_warnings_enabled) return;
     va_list ap; va_start(ap, fmt);
     char buf[1024];
     vsnprintf(buf, sizeof(buf), fmt, ap);

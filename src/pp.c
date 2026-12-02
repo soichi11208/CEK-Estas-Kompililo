@@ -1162,6 +1162,15 @@ void pp_add_define(const char* s) {
     g_user_defines[g_n_user_defines++] = strdup(s);
 }
 
+static char** g_user_undefines;
+static int g_n_user_undefines;
+
+void pp_undefine(const char* s) {
+    if (!s) return;
+    g_user_undefines = xrealloc(g_user_undefines, sizeof(char*) * (g_n_user_undefines + 1));
+    g_user_undefines[g_n_user_undefines++] = strdup(s);
+}
+
 static void init_include_dirs(void) {
     char* edir = exe_dir();
     if (edir) {
@@ -1989,6 +1998,61 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     macro_define("__STDC__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_HOSTED__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_UTF_16__", false, NULL, strdup("1"), 0);
+    {   /* GCC がプリセットする基本型マクロ(glibc の bits/*.h がこれらで型を選ぶ) */
+        static const struct { const char* name; const char* val; } gcc_types[] = {
+            {"__CHAR_TYPE__", "char"}, {"__SHORT_TYPE__", "short int"},
+            {"__INT_TYPE__", "int"}, {"__LONG_TYPE__", "long int"},
+            {"__LONG_LONG_TYPE__", "long long int"},
+            {"__UNSIGNED_CHAR_TYPE__", "unsigned char"},
+            {"__UNSIGNED_SHORT_TYPE__", "short unsigned int"},
+            {"__UNSIGNED_INT_TYPE__", "unsigned int"},
+            {"__UNSIGNED_LONG_TYPE__", "long unsigned int"},
+            {"__UNSIGNED_LONG_LONG_TYPE__", "long long unsigned int"},
+            {"__FLOAT_TYPE__", "float"}, {"__DOUBLE_TYPE__", "double"},
+            {"__LONG_DOUBLE_TYPE__", "long double"},
+            {"__SIZE_TYPE__", "long unsigned int"},
+            {"__PTRDIFF_TYPE__", "long int"},
+            {"__WCHAR_TYPE__", "int"}, {"__WINT_TYPE__", "unsigned int"},
+            {"__SIG_ATOMIC_TYPE__", "int"},
+            {"__INT8_TYPE__", "signed char"}, {"__INT16_TYPE__", "short int"},
+            {"__INT32_TYPE__", "int"}, {"__INT64_TYPE__", "long int"},
+            {"__UINT8_TYPE__", "unsigned char"},
+            {"__UINT16_TYPE__", "short unsigned int"},
+            {"__UINT32_TYPE__", "unsigned int"}, {"__UINT64_TYPE__", "long unsigned int"},
+            {"__INT_LEAST8_TYPE__", "signed char"}, {"__INT_LEAST16_TYPE__", "short int"},
+            {"__INT_LEAST32_TYPE__", "int"}, {"__INT_LEAST64_TYPE__", "long int"},
+            {"__UINT_LEAST8_TYPE__", "unsigned char"},
+            {"__UINT_LEAST16_TYPE__", "short unsigned int"},
+            {"__UINT_LEAST32_TYPE__", "unsigned int"},
+            {"__UINT_LEAST64_TYPE__", "long unsigned int"},
+            {"__INT_FAST8_TYPE__", "signed char"}, {"__INT_FAST16_TYPE__", "long int"},
+            {"__INT_FAST32_TYPE__", "long int"}, {"__INT_FAST64_TYPE__", "long int"},
+            {"__UINT_FAST8_TYPE__", "unsigned char"},
+            {"__UINT_FAST16_TYPE__", "long unsigned int"},
+            {"__UINT_FAST32_TYPE__", "long unsigned int"},
+            {"__UINT_FAST64_TYPE__", "long unsigned int"},
+            {"__INTMAX_TYPE__", "long int"}, {"__UINTMAX_TYPE__", "long unsigned int"},
+            {"__INTPTR_TYPE__", "long int"}, {"__UINTPTR_TYPE__", "long unsigned int"},
+            {"__CHAR16_TYPE__", "short unsigned int"}, {"__CHAR32_TYPE__", "unsigned int"},
+            {"__BOOL_TYPE__", "unsigned char"},
+            {"__SIZEOF_POINTER__", "8"}, {"__SIZEOF_SHORT__", "2"},
+            {"__SIZEOF_INT__", "4"}, {"__SIZEOF_LONG__", "8"},
+            {"__SIZEOF_LONG_LONG__", "8"}, {"__SIZEOF_FLOAT__", "4"},
+            {"__SIZEOF_DOUBLE__", "8"}, {"__SIZEOF_LONG_DOUBLE__", "16"},
+            {"__SIZEOF_CHAR16_T__", "2"}, {"__SIZEOF_CHAR32_T__", "4"},
+            {"__SIZEOF_WCHAR_T__", "4"}, {"__SIZEOF_WINT_T__", "4"},
+            {"__SIZEOF_PTRDIFF_T__", "8"}, {"__SIZEOF_SIZE_T__", "8"},
+            {"__BYTE_ORDER__", "__ORDER_LITTLE_ENDIAN__"},
+            {"__FLOAT_WORD_ORDER__", "__ORDER_LITTLE_ENDIAN__"},
+            {"__ORDER_LITTLE_ENDIAN__", "1234"}, {"__ORDER_BIG_ENDIAN__", "4321"},
+            {"__ORDER_PDP_ENDIAN__", "3412"},
+            {"__STDC_IEC_559__", "1"}, {"__STDC_IEC_60559_BFP__", "201404L"},
+            {"__STDC_IEC_559_COMPLEX__", "1"}, {"__STDC_IEC_60559_COMPLEX__", "201404L"},
+            {"__STDC_ISO_10646__", "201706L"},
+        };
+        for (unsigned k = 0; k < sizeof(gcc_types) / sizeof(gcc_types[0]); k++)
+            macro_define(gcc_types[k].name, false, NULL, strdup(gcc_types[k].val), 0);
+    }
     macro_define("__STDC_UTF_32__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_VERSION__", false, NULL, strdup(std_version), 0);
     // ターゲット環境(x86-64 Linux)の組み込みマクロ。
@@ -2022,6 +2086,7 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
         macro_define(name, false, NULL, eq ? strdup(eq + 1) : strdup("1"), 0);
         free(name);
     }
+    for (int i = 0; i < g_n_user_undefines; i++) macro_undef(g_user_undefines[i]);
     char date[32] = "\"Jan  1 1970\"";
     char clock_time[32] = "\"00:00:00\"";
     time_t now = time(NULL);

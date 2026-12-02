@@ -11,6 +11,10 @@ g_src:
 	.balign	4
 g_errors:
 	.zero	4
+	.data
+	.balign	1
+g_warnings_enabled:
+	.byte	1
 	.section .rodata
 	.balign	8
 .LCneg:
@@ -42,8 +46,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_203
-.Lepi_203:
+	jmp	.Lepi_208
+.Lepi_208:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -89,8 +93,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_204
-.Lepi_204:
+	jmp	.Lepi_209
+.Lepi_209:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -180,8 +184,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_205
-.Lepi_205:
+	jmp	.Lepi_210
+.Lepi_210:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -323,7 +327,7 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_219
+	jmp	.Lepi_225
 .L13:
 	movq	-16(%rbp), %rax
 	pushq	%rax
@@ -394,8 +398,8 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_219
-.Lepi_219:
+	jmp	.Lepi_225
+.Lepi_225:
 	leave
 	ret
 	.size	line_of, .-line_of
@@ -633,7 +637,7 @@ emit:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 .L19:
-.Lepi_220:
+.Lepi_226:
 	leave
 	ret
 	.size	emit, .-emit
@@ -672,7 +676,7 @@ diag_init:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.Lepi_221:
+.Lepi_227:
 	leave
 	ret
 	.size	diag_init, .-diag_init
@@ -751,7 +755,7 @@ diag_error:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L24
-	jmp	.Lepi_222
+	jmp	.Lepi_228
 .L24:
 	leaq	.LC8(%rip), %rax
 	pushq	%rax
@@ -774,10 +778,33 @@ diag_error:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_222:
+.Lepi_228:
 	leave
 	ret
 	.size	diag_error, .-diag_error
+	.text
+	.globl	diag_set_warnings
+	.type	diag_set_warnings, @function
+diag_set_warnings:
+	pushq	%rbp
+	movq	%rsp, %rbp
+	subq	$16, %rsp
+	movq	%rdi, %rax
+	movq	%rax, -8(%rbp)
+	leaq	g_warnings_enabled(%rip), %rax
+	pushq	%rax
+	movzbl	-8(%rbp), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	movq	%rax, %rdx
+	popq	%rax
+	movb	%dl, (%rax)
+	movq	%rdx, %rax
+.Lepi_229:
+	leave
+	ret
+	.size	diag_set_warnings, .-diag_set_warnings
 	.text
 	.globl	diag_warn
 	.type	diag_warn, @function
@@ -805,6 +832,18 @@ diag_warn:
 	movq	%rax, -16(%rbp)
 	movq	%rdx, %rax
 	movq	%rax, -24(%rbp)
+	movzbl	g_warnings_enabled(%rip), %eax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	xorq	$1, %rax
+	testq	%rax, %rax
+	setne	%al
+	movzbq	%al, %rax
+	testq	%rax, %rax
+	je	.L26
+	jmp	.Lepi_230
+.L26:
 	leaq	-48(%rbp), %rax
 	movl	$24, (%rax)
 	movl	$48, 4(%rax)
@@ -852,7 +891,7 @@ diag_warn:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_223:
+.Lepi_230:
 	leave
 	ret
 	.size	diag_warn, .-diag_warn
@@ -933,7 +972,7 @@ diag_fatal:
 	call	exit
 	addq	$8, %rsp
 	addq	$8, %rsp
-.Lepi_224:
+.Lepi_231:
 	leave
 	ret
 	.size	diag_fatal, .-diag_fatal
@@ -947,8 +986,8 @@ diag_errors:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_225
-.Lepi_225:
+	jmp	.Lepi_232
+.Lepi_232:
 	leave
 	ret
 	.size	diag_errors, .-diag_errors

@@ -9,6 +9,9 @@
 #include <unistd.h>
 #include <sys/wait.h>
 
+#define MAX_SOURCES 128
+#define MAX_PASSTHRU 256
+
 static char* read_file(const char* path, long* out_len) {
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
@@ -24,17 +27,50 @@ static char* read_file(const char* path, long* out_len) {
     return buf;
 }
 
-static int run_cc(const char* asm_path, const char* out_path, bool only_obj) {
+// cc を子プロセスで実行する。argv は NULL 終端。
+static int run_cmd(char* const* argv) {
     pid_t pid = fork();
     if (pid < 0) return 1;
     if (pid == 0) {
-        if (only_obj) execlp("cc", "cc", "-c", "-o", out_path, asm_path, (char*)NULL);
-        else execlp("cc", "cc", "-o", out_path, asm_path, "-lm", (char*)NULL);
+        execvp(argv[0], argv);
         _exit(127);
     }
     int status = 0;
     waitpid(pid, &status, 0);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+}
+
+// cc を呼んでアセンブリを .o にする(リンク時は追加の .o / -l 等を渡す)
+static int run_cc(const char* asm_path, const char* out_path, bool only_obj,
+                  char* const* extra, int n_extra) {
+    char** argv = xmalloc(sizeof(char*) * (n_extra + 8));
+    int k = 0;
+    argv[k++] = "cc";
+    if (only_obj) argv[k++] = "-c";
+    argv[k++] = "-o";
+    argv[k++] = (char*)out_path;
+    argv[k++] = (char*)asm_path;
+    for (int i = 0; i < n_extra; i++) argv[k++] = extra[i];
+    if (!only_obj) argv[k++] = "-lm";
+    argv[k] = NULL;
+    int rc = run_cmd(argv);
+    free(argv);
+    return rc;
+}
+
+// オブジェクト/ライブラリ群を cc に渡してリンクする
+static int run_link(const char* out_path, char* const* files, int n_files) {
+    char** argv = xmalloc(sizeof(char*) * (n_files + 6));
+    int k = 0;
+    argv[k++] = "cc";
+    argv[k++] = "-o";
+    argv[k++] = (char*)out_path;
+    for (int i = 0; i < n_files; i++) argv[k++] = files[i];
+    argv[k++] = "-lm";
+    argv[k] = NULL;
+    int rc = run_cmd(argv);
+    free(argv);
+    return rc;
 }
 
 static void default_out_name(const char* input, const char* ext, char* buf, size_t cap) {
@@ -47,55 +83,9 @@ static void default_out_name(const char* input, const char* ext, char* buf, size
     strcpy(buf + stem_len, ext);
 }
 
-int main(int argc, char** argv) {
-    const char* input = NULL;
-    const char* output = NULL;
-    bool only_asm = false;
-    bool only_obj = false;
-    const char* std_level = "c23";
-
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
-        else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
-        else if (strcmp(argv[i], "-c") == 0) { only_obj = true; }
-        else if (strncmp(argv[i], "--std=", 6) == 0) { std_level = argv[i] + 6; }
-        else if (strncmp(argv[i], "-std=", 5) == 0) { std_level = argv[i] + 5; }
-        else if (strcmp(argv[i], "-std") == 0 || strcmp(argv[i], "--std") == 0) {
-            if (i + 1 >= argc) {
-                fprintf(stderr, "cc23: error: missing standard after '%s'\n", argv[i]);
-                return 1;
-            }
-            std_level = argv[++i];
-        }
-        else if (strcmp(argv[i], "--version") == 0) { printf("cc23 0.1.0 (self-made C compiler, target: x86-64 Linux)\n"); return 0; }
-        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("usage: cc23 [-o OUT | -S] [--std=c11|c17|c23] INPUT.c\n");
-            return 0;
-        }
-        else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
-        else if (strncmp(argv[i], "-I", 2) == 0 && argv[i][2] != '\0') { pp_add_include_dir(argv[i] + 2); }
-        else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) { pp_add_define(argv[++i]); }
-        else if (strncmp(argv[i], "-D", 2) == 0 && argv[i][2] != '\0') { pp_add_define(argv[i] + 2); }
-        else if (argv[i][0] == '-') { fprintf(stderr, "cc23: warning: ignoring unknown option '%s'\n", argv[i]); }
-        else input = argv[i];
-    }
-    if (!input) { fprintf(stderr, "cc23: error: no input file\n"); return 1; }
-    char default_out[1024];
-    if (!output) {
-        if (only_asm) default_out_name(input, ".s", default_out, sizeof(default_out));
-        else if (only_obj) default_out_name(input, ".o", default_out, sizeof(default_out));
-        else snprintf(default_out, sizeof(default_out), "a.out");
-        output = default_out;
-    }
-    const char* std_version;
-    if (strcmp(std_level, "c23") == 0) std_version = "202311L";
-    else if (strcmp(std_level, "c17") == 0) std_version = "201710L";
-    else if (strcmp(std_level, "c11") == 0) std_version = "201112L";
-    else {
-        fprintf(stderr, "cc23: error: unsupported standard '%s' (use c11, c17 or c23)\n", std_level);
-        return 1;
-    }
-
+// 1 ファイルを前処理〜コード生成し、必要ならアセンブリ/オブジェクトまで書く。
+static int compile_one(const char* input, const char* output, bool only_asm, bool only_obj,
+                       const char* std_version, char* const* link_extra, int n_link_extra) {
     long len = 0;
     char* src = read_file(input, &len);
     if (!src) { fprintf(stderr, "cc23: error: cannot read input file '%s'\n", input); return 1; }
@@ -139,11 +129,170 @@ int main(int argc, char** argv) {
 
     if (only_asm) return 0;
 
-    int rc = run_cc(asm_path, output, only_obj);
+    int rc = run_cc(asm_path, output, only_obj, link_extra, n_link_extra);
     unlink(asm_path);
     if (rc != 0) {
         fprintf(stderr, "cc23: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
         return rc;
     }
     return 0;
+}
+
+// 入力の種別(.c/.i/.s ...)を判定する。リンクに回す拡張子は false。
+static bool is_source_file(const char* p) {
+    const char* dot = strrchr(p, '.');
+    if (!dot) return true;   // 拡張子なしはソース扱い
+    return strcmp(dot, ".c") == 0 || strcmp(dot, ".i") == 0;
+}
+
+int main(int argc, char** argv) {
+    const char* sources[MAX_SOURCES];
+    int n_sources = 0;
+    // .o/.a と -l/-L/-Wl 等はリンクコマンドへそのまま渡す
+    char* passthru[MAX_PASSTHRU];
+    int n_pass = 0;
+    const char* output = NULL;
+    bool only_asm = false;
+    bool only_obj = false;
+    bool only_pp = false;
+        const char* std_level = "c23";
+
+    // -w は前走査: 未知オプションの警告も黙らせるため
+    bool nowarn = false;
+    for (int i = 1; i < argc; i++) if (strcmp(argv[i], "-w") == 0) nowarn = true;
+    if (nowarn) diag_set_warnings(false);
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
+        else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
+        else if (strcmp(argv[i], "-c") == 0) { only_obj = true; }
+        else if (strcmp(argv[i], "-E") == 0) { only_pp = true; }
+        else if (strcmp(argv[i], "-w") == 0) { diag_set_warnings(false); }
+        else if (strcmp(argv[i], "-MD") == 0 || strcmp(argv[i], "-MMD") == 0 ||
+                 strcmp(argv[i], "-MP") == 0 || strcmp(argv[i], "-M") == 0 ||
+                 strcmp(argv[i], "-MM") == 0 || strcmp(argv[i], "-fpic") == 0 ||
+                 strcmp(argv[i], "-fPIC") == 0 || strcmp(argv[i], "-pipe") == 0) { /* 依存情報等は未サポート */ }
+        else if (strcmp(argv[i], "-Werror") == 0) { /* 警告は出すが失敗はしない従来動作 */ }
+        else if ((strncmp(argv[i], "-std=", 5) == 0 || strncmp(argv[i], "--std=", 6) == 0) &&
+                 strchr(argv[i], '=') != NULL) {
+            std_level = strchr(argv[i], '=') + 1;
+        }
+        else if (strcmp(argv[i], "-std") == 0 || strcmp(argv[i], "--std") == 0) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "cc23: error: missing standard after '%s'\n", argv[i]);
+                return 1;
+            }
+            std_level = argv[++i];
+        }
+        else if (strcmp(argv[i], "--version") == 0) { printf("cc23 0.1.0 (self-made C compiler, target: x86-64 Linux)\n"); return 0; }
+        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] INPUT.c ... [LIBS]\n");
+            return 0;
+        }
+        else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
+        else if (strncmp(argv[i], "-I", 2) == 0 && argv[i][2] != '\0') { pp_add_include_dir(argv[i] + 2); }
+        else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) { pp_add_define(argv[++i]); }
+        else if (strncmp(argv[i], "-D", 2) == 0 && argv[i][2] != '\0') { pp_add_define(argv[i] + 2); }
+        else if (strcmp(argv[i], "-U") == 0 && i + 1 < argc) { pp_undefine(argv[++i]); }
+        else if (strncmp(argv[i], "-U", 2) == 0 && argv[i][2] != '\0') { pp_undefine(argv[i] + 2); }
+        // リンクに渡す系オプションはcc23では意味を持たない(黙って通過させる)
+        else if (strncmp(argv[i], "-l", 2) == 0 || strncmp(argv[i], "-L", 2) == 0 ||
+                 strncmp(argv[i], "-Wl,", 4) == 0 || strcmp(argv[i], "-pthread") == 0 ||
+                 strncmp(argv[i], "-framework", 10) == 0 || strcmp(argv[i], "-static") == 0 ||
+                 strcmp(argv[i], "-shared") == 0 || strcmp(argv[i], "-rdynamic") == 0) {
+            if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
+        }
+        // 最適化/デバッグ情報系は受け付けて無視する
+        else if (strncmp(argv[i], "-O", 2) == 0 || strcmp(argv[i], "-g") == 0 ||
+                 strncmp(argv[i], "-g", 2) == 0 || strncmp(argv[i], "-f", 2) == 0 ||
+                 strncmp(argv[i], "-m", 2) == 0 || strncmp(argv[i], "-B", 2) == 0 ||
+                 strncmp(argv[i], "--param", 7) == 0) { /* noop */ }
+        else if (argv[i][0] == '-') {
+            if (!nowarn && strncmp(argv[i], "-W", 2) != 0)
+                fprintf(stderr, "cc23: warning: ignoring unknown option '%s'\n", argv[i]);
+        }
+        else if (is_source_file(argv[i])) {
+            if (n_sources < MAX_SOURCES) sources[n_sources++] = argv[i];
+        }
+        else {   // .o / .a など: リンクへ渡す
+            if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
+        }
+    }
+    if (n_sources == 0 && n_pass == 0) { fprintf(stderr, "cc23: error: no input file\n"); return 1; }
+
+    const char* std_version;
+    if (strcmp(std_level, "c23") == 0) std_version = "202311L";
+    else if (strcmp(std_level, "c17") == 0) std_version = "201710L";
+    else if (strcmp(std_level, "c11") == 0) std_version = "201112L";
+    else {
+        fprintf(stderr, "cc23: error: unsupported standard '%s' (use c11, c17 or c23)\n", std_level);
+        return 1;
+    }
+
+    // 前処理だけ: -E
+    if (only_pp) {
+        if (n_sources == 0) { fprintf(stderr, "cc23: error: -E needs a source file\n"); return 1; }
+        for (int i = 0; i < n_sources; i++) {
+            long len = 0;
+            char* src = read_file(sources[i], &len);
+            if (!src) { fprintf(stderr, "cc23: error: cannot read input file '%s'\n", sources[i]); return 1; }
+            diag_init(sources[i], src);
+            int perr = 0;
+            char* expanded = preprocess(sources[i], src, std_version, &perr);
+            free(src);
+            if (expanded) fputs(expanded, stdout);
+            if (perr > 0) return 1;
+        }
+        return 0;
+    }
+
+    // ソースが無い(.o のリンクのみ)
+    if (n_sources == 0) {
+        if (!output) output = "a.out";
+        int rc = run_link(output, passthru, n_pass);
+        if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
+        return rc;
+    }
+
+    if (n_sources == 1 && (only_asm || only_obj)) {
+        char default_out[1024];
+        if (!output) {
+            default_out_name(sources[0], only_asm ? ".s" : ".o", default_out, sizeof(default_out));
+            output = default_out;
+        }
+        return compile_one(sources[0], output, only_asm, only_obj, std_version, NULL, 0);
+    }
+
+    if (only_obj) {
+        // -c で複数ソース: 各々をデフォルト名で書く
+        for (int i = 0; i < n_sources; i++) {
+            char default_out[1024];
+            default_out_name(sources[i], ".o", default_out, sizeof(default_out));
+            if (compile_one(sources[i], default_out, false, true, std_version, NULL, 0) != 0) return 1;
+        }
+        return 0;
+    }
+
+    // リンク: 各ソースを子プロセスで /tmp の .o にコンパイルし、まとめて cc に渡す。
+    // 子プロセスを使うのは、コンパイラのグローバル状態を TU ごとに初期化するため。
+    char objs[MAX_SOURCES][1024];
+    char* linkv[MAX_PASSTHRU + MAX_SOURCES + 2];
+    int n_linkv = 0;
+    for (int i = 0; i < n_sources; i++) {
+        snprintf(objs[i], sizeof(objs[i]), "/tmp/cc23-%d-%d.o", (int)getpid(), i);
+        pid_t pid = fork();
+        if (pid < 0) return 1;
+        if (pid == 0) _exit(compile_one(sources[i], objs[i], false, true, std_version, NULL, 0));
+        int status = 0;
+        waitpid(pid, &status, 0);
+        if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return 1;
+        linkv[n_linkv++] = objs[i];
+    }
+    for (int i = 0; i < n_pass; i++) linkv[n_linkv++] = passthru[i];
+    linkv[n_linkv] = NULL;
+    if (!output) output = "a.out";
+    int rc = run_link(output, linkv, n_linkv);
+    for (int i = 0; i < n_sources; i++) unlink(objs[i]);
+    if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
+    return rc;
 }

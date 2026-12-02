@@ -5,6 +5,14 @@
 #define EXIT_FAILURE 1
 void exit(int code);
 void abort(void);
+int atexit(void (*func)(void));
+void _Exit(int code);
+void quick_exit(int code);
+int at_quick_exit(void (*func)(void));
+typedef struct { int quot; int rem; } div_t;
+typedef struct { long quot; long rem; } ldiv_t;
+div_t div(int numer, int denom);
+ldiv_t ldiv(long numer, long denom);
 void* malloc(size_t n);
 void* calloc(size_t n, size_t sz);
 void* realloc(void* p, size_t n);
@@ -37,7 +45,6 @@ int atoi(const char* s);
 long atol(const char* s);
 long long atoll(const char* s);
 int abs(int n);
-double fabs(double x);
 #define RAND_MAX 2147483647
 int rand(void);
 int rand_r(unsigned int* seed);
