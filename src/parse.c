@@ -555,7 +555,8 @@ static Expr* parse_integer_literal(const Token* tok) {
     return literal;
 }
 
-static double eval_float_token(const Token* tok, bool* single_precision, bool* half_precision, bool* long_precision) {
+static double eval_float_token(const Token* tok, bool* single_precision, bool* half_precision,
+                               bool* long_precision, long double* long_value) {
     const char* text = tok_text(tok);
     int end = tok_len(tok);
     bool imaginary = false;
@@ -592,7 +593,16 @@ static double eval_float_token(const Token* tok, bool* single_precision, bool* h
     *single_precision = single;
     *half_precision = half;
     *long_precision = ldouble;
-    double value = (single || half) ? strtof(spelling, &tail) : strtod(spelling, &tail);
+    long double ld_value = 0.0L;
+    double value;
+    if (ldouble) {
+        ld_value = strtold(spelling, &tail);
+        value = (double)ld_value;
+    } else {
+        value = (single || half) ? strtof(spelling, &tail) : strtod(spelling, &tail);
+        ld_value = (long double)value;
+    }
+    *long_value = ld_value;
     bool hex = length >= 2 && spelling[0] == '0' && (spelling[1] == 'x' || spelling[1] == 'X');
     if (tail == spelling || *tail || (hex && !strchr(spelling, 'p') && !strchr(spelling, 'P')))
         diag_error(tok->line, tok->col, "invalid floating literal");
@@ -2207,7 +2217,8 @@ static Expr* parse_primary(void) {
     }
     if (g_cur.kind == TK_FLOAT) {
         bool single, half, ldouble;
-        double v = eval_float_token(&g_cur, &single, &half, &ldouble);
+        long double lv = 0.0L;
+        double v = eval_float_token(&g_cur, &single, &half, &ldouble, &lv);
         int line_f = g_cur.line, col_f = g_cur.col;
         // 虚数リテラル: 末尾 i/I/j/J → re=0, im=v
         const char* tx = tok_text(&g_cur);
@@ -2230,6 +2241,7 @@ static Expr* parse_primary(void) {
         }
         next_token();
         Expr* literal = mk_float(v, line_f, col_f);
+        literal->float_ld = lv;
         if (half) literal->ty = type_make(T_HALF);
         else if (single) literal->ty = type_make(T_FLOAT);
         else if (ldouble) literal->ty = type_make(T_LONGDOUBLE);

@@ -152,9 +152,14 @@ static void emit_rodata_wstring(int id, const unsigned* units, int n, int width)
 static bool const_eval(Expr* e, int64_t* out);
 
 static bool const_eval_real(Expr* expr, bool single, double* out);
+static bool const_eval_ld(Expr* expr, long double* out);
 
 static bool const_eval_truth(Expr* expr, bool* out) {
-    if (is_flt_ty(expr->ty)) {
+    if (expr->ty && expr->ty->kind == T_LONGDOUBLE) {
+        long double value;
+        if (!const_eval_ld(expr, &value)) return false;
+        *out = value != 0.0L;
+    } else if (is_flt_ty(expr->ty)) {
         double value;
         if (!const_eval_real(expr, false, &value)) return false;
         *out = value != 0.0;
@@ -167,13 +172,29 @@ static bool const_eval_truth(Expr* expr, bool* out) {
 }
 
 static bool const_real_to_integer(Expr* expr, Type* target, int64_t* out) {
-    double value;
-    if (!const_eval_real(expr, false, &value)) return false;
-
     int width = target->kind == T_BITINT ? target->bit_width : ty_size(target) * 8;
     if (width < 1 || width > 64) return false;
     bool signed_target = target->is_signed;
     int exponent = signed_target ? width - 1 : width;
+
+    if (expr->ty && expr->ty->kind == T_LONGDOUBLE) {
+        long double value;
+        if (!const_eval_ld(expr, &value)) return false;
+        long double limit = 1.0L;
+        for (int i = 0; i < exponent; i++) limit *= 2.0L;
+        if (!(value < limit)) return false;
+        if (signed_target) {
+            if (value < -limit && value <= -limit - 1.0L) return false;
+            *out = (int64_t)value;
+        } else {
+            if (value <= -1.0L) return false;
+            *out = (int64_t)(uint64_t)value;
+        }
+        return true;
+    }
+
+    double value;
+    if (!const_eval_real(expr, false, &value)) return false;
     double limit = 1.0;
     for (int i = 0; i < exponent; i++) limit *= 2.0;
     if (!(value < limit)) return false;
@@ -255,6 +276,19 @@ static bool const_eval_raw(Expr* e, int64_t* out) {
         }
         if (is_flt_ty(left->ty) || is_flt_ty(right->ty)) {
             Type* common = usual_arith(left->ty, right->ty);
+            if (common->kind == T_LONGDOUBLE) {
+                long double a, b;
+                if (!const_eval_ld(left, &a) || !const_eval_ld(right, &b)) return false;
+                switch (op) {
+                case OP_EQ: *out = a == b; return true;
+                case OP_NE: *out = a != b; return true;
+                case OP_LT: *out = a < b; return true;
+                case OP_LE: *out = a <= b; return true;
+                case OP_GT: *out = a > b; return true;
+                case OP_GE: *out = a >= b; return true;
+                default: return false;
+                }
+            }
             bool single = common->kind == T_FLOAT;
             double a, b;
             if (!const_eval_real(left, single, &a) || !const_eval_real(right, single, &b))
@@ -348,6 +382,68 @@ static bool const_eval_real(Expr* expr, bool single, double* out) {
     if (single || expr_single) result = (float)result;
     *out = result;
     return true;
+}
+
+// long double の定数評価 (80bit 精度を保つ)。
+static bool const_eval_ld(Expr* expr, long double* out) {
+    if (!expr) return false;
+    if (is_integer_type(expr->ty)) {
+        int64_t value;
+        if (!const_eval(expr, &value)) return false;   // 型は const_eval が反映済み
+        *out = (long double)value;
+        return true;
+    }
+    // 式の型が double/float なら、そこで丸めてから long double へ。
+    if (expr->ty && expr->ty->kind != T_LONGDOUBLE) {
+        double d;
+        if (!const_eval_real(expr, expr->ty && expr->ty->kind == T_FLOAT, &d)) return false;
+        *out = (long double)d;
+        return true;
+    }
+    switch (expr->kind) {
+    case NK_FLOAT:
+        *out = expr->float_ld;
+        return true;
+    case NK_UNARY:
+        if (expr->u.un.op != OP_POS && expr->u.un.op != OP_NEG) return false;
+        if (!const_eval_ld(expr->u.un.e, out)) return false;
+        if (expr->u.un.op == OP_NEG) *out = -*out;
+        return true;
+    case NK_CAST: {
+        Expr* src = expr->u.sizeof_e.e;
+        if (is_integer_type(src->ty)) {
+            int64_t value;
+            if (!const_eval(src, &value)) return false;
+            *out = (long double)value;
+            return true;
+        }
+        if (src->ty && src->ty->kind != T_LONGDOUBLE) {
+            double d;
+            if (!const_eval_real(src, src->ty && src->ty->kind == T_FLOAT, &d)) return false;
+            *out = (long double)d;
+            return true;
+        }
+        return const_eval_ld(src, out);
+    }
+    case NK_TERNARY: {
+        bool condition;
+        if (!const_eval_truth(expr->u.ternary.cond, &condition)) return false;
+        return const_eval_ld(condition ? expr->u.ternary.then_ : expr->u.ternary.else_, out);
+    }
+    case NK_BIN: {
+        long double a, b;
+        if (!const_eval_ld(expr->u.bin.l, &a) || !const_eval_ld(expr->u.bin.r, &b)) return false;
+        switch (expr->u.bin.op) {
+        case OP_ADD: *out = a + b; return true;
+        case OP_SUB: *out = a - b; return true;
+        case OP_MUL: *out = a * b; return true;
+        case OP_DIV: *out = a / b; return true;
+        default: return false;
+        }
+    }
+    default:
+        return false;
+    }
 }
 
 // グローバル初期化子は「(オフセット, サイズ, 値/シンボル)」の書き込み列に貯めて
@@ -468,6 +564,18 @@ static void emit_ginit_scalar(Type* t, int off, Expr* v) {
         return;
     }
     if (is_flt_ty(t)) {
+        if (t->kind == T_LONGDOUBLE) {
+            long double ld;
+            if (!const_eval_ld(v, &ld)) {
+                diag_error(v->line, v->col, "cannot evaluate floating-point initializer at compile time");
+                return;
+            }
+            unsigned char buf[16];
+            memset(buf, 0, sizeof(buf));
+            memcpy(buf, &ld, 10);   // x86-64 の long double は先頭 10 バイト
+            for (int k = 0; k < 16; k++) gwrite_add(off + k, 1, buf[k], NULL);
+            return;
+        }
         double value;
         if (!const_eval_real(v, t->kind == T_FLOAT, &value)) {
             diag_error(v->line, v->col, "cannot evaluate floating-point initializer at compile time");
@@ -480,12 +588,6 @@ static void emit_ginit_scalar(Type* t, int off, Expr* v) {
             uint32_t bits;
             memcpy(&bits, &single, sizeof(bits));
             gwrite_add(off, 4, bits, NULL);
-        } else if (t->kind == T_LONGDOUBLE) {
-            long double ld = (long double)value;
-            unsigned char buf[16];
-            memset(buf, 0, sizeof(buf));
-            memcpy(buf, &ld, 10);   // x86-64 の long double は先頭 10 バイト
-            for (int k = 0; k < 16; k++) gwrite_add(off + k, 1, buf[k], NULL);
         } else {
             uint64_t bits;
             memcpy(&bits, &value, sizeof(bits));
@@ -858,7 +960,10 @@ static void gen_addr(Expr* e);
 static void gen_expr(Expr* e);      // 整数→%rax / 浮動→%xmm0 (型を見て分岐)
 static void gen_expr_int(Expr* e);  // 整数として %rax
 static void gen_expr_flt(Expr* e);  // 浮動として %xmm0
+static void gen_expr_ld(Expr* e);   // long double として %st(0) (80bit)
+static void ld_to_rax_int(Type* t); // %st(0) -> %rax (0 方向丸め)
 static void gen_expr_cplx(Expr* e); // 複素数として %xmm0(実部) / %xmm1(虚部)
+static bool g_keep_st0;             // gen_call: long double 戻り値を %st(0) のまま残す
 static void gen_stmt(Stmt* s);
 static void gen_zero_slot(int off, int size);
 static void gen_local_init(Type* t, int off, Expr* init);
@@ -1322,10 +1427,8 @@ static void gen_call(Expr* e) {
             pushed += 8;
             cplx_next += 16;
         } else if (is_x87_ty(type)) {
-            gen_real_operand(a, false);
+            gen_expr_ld(a);
             emit("\tsubq\t$16, %%rsp");
-            emit("\tmovsd\t%%xmm0, (%%rsp)");
-            emit("\tfldl\t(%%rsp)");
             emit("\tfstpt\t(%%rsp)");
             g_sp_depth += 16;
             pushed += 16;
@@ -1421,11 +1524,13 @@ static void gen_call(Expr* e) {
     }
     if (ncplx > 0) { emit("\taddq\t$%d, %%rsp", ncplx * 16); g_sp_depth -= ncplx * 16; }
     if (indirect) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
-    if (e->ty && e->ty->kind == T_LONGDOUBLE) {   // %st(0) → double 表現へ
-        emit("\tsubq\t$8, %%rsp");
-        emit("\tfstpl\t(%%rsp)");
-        emit("\tmovsd\t(%%rsp), %%xmm0");
-        emit("\taddq\t$8, %%rsp");
+    if (e->ty && e->ty->kind == T_LONGDOUBLE) {   // %st(0) (必要なら double 表現へ)
+        if (!g_keep_st0) {
+            emit("\tsubq\t$8, %%rsp");
+            emit("\tfstpl\t(%%rsp)");
+            emit("\tmovsd\t(%%rsp), %%xmm0");
+            emit("\taddq\t$8, %%rsp");
+        }
     } else if (e->ty && e->ty->kind == T_FLOAT)
         emit("\tcvtss2sd\t%%xmm0, %%xmm0");
     return;
@@ -1531,6 +1636,17 @@ static void gen_real_operand(Expr* operand, bool single_precision) {
         gen_integer_rax_as_real(operand->ty, single_precision);
         return;
     }
+    if (operand->ty && operand->ty->kind == T_LONGDOUBLE) {
+        // 80bit で評価してから double へ丸める (この先の演算が double の場合)
+        gen_expr_ld(operand);
+        emit("\tfstpl\t-8(%%rsp)");
+        emit("\tmovsd\t-8(%%rsp), %%xmm0");
+        if (single_precision) {
+            emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+            emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+        }
+        return;
+    }
 
     gen_expr_flt(operand);
     if (single_precision || operand->ty->kind == T_FLOAT) {
@@ -1542,6 +1658,40 @@ static void gen_real_operand(Expr* operand, bool single_precision) {
 static void gen_floating_comparison(Expr* e) {
     Expr* left = e->u.bin.l;
     Expr* right = e->u.bin.r;
+    bool left_ld = left->ty && left->ty->kind == T_LONGDOUBLE;
+    bool right_ld = right->ty && right->ty->kind == T_LONGDOUBLE;
+    if (left_ld || right_ld) {
+        // 80bit のまま比較する (double へ丸めると近い値の比較が誤る)
+        gen_expr_ld(left);
+        emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+        emit("\tfstpt\t(%%rsp)");
+        gen_expr_ld(right);                       // %st(0) = right
+        emit("\tfldt\t(%%rsp)");                 // %st(0) = left, %st(1) = right
+        emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+        emit("\tfxch\t%%st(1)");                 // %st(0) = right, %st(1) = left
+        emit("\tfucomip\t%%st(1), %%st");        // right ? left / right を pop
+        emit("\tfstp\t%%st(0)");
+        Op op = e->u.bin.op;
+        switch (op) {
+        case OP_LT: emit("\tseta\t%%al"); break;    // right > left
+        case OP_LE: emit("\tsetae\t%%al"); break;   // right >= left
+        case OP_GT: emit("\tsetb\t%%al"); break;    // right < left
+        case OP_GE: emit("\tsetbe\t%%al"); break;   // right <= left
+        case OP_EQ:
+            emit("\tsete\t%%al");
+            emit("\tsetnp\t%%dl");
+            emit("\tandb\t%%dl, %%al");
+            break;
+        case OP_NE:
+            emit("\tsetne\t%%al");
+            emit("\tsetp\t%%dl");
+            emit("\torb\t%%dl, %%al");
+            break;
+        default: emit("\txorl\t%%eax, %%eax"); break;
+        }
+        emit("\tmovzbq\t%%al, %%rax");
+        return;
+    }
     bool single_precision = (left->ty->kind == T_FLOAT || is_integer_type(left->ty)) &&
                             (right->ty->kind == T_FLOAT || is_integer_type(right->ty));
     gen_real_operand(left, single_precision);
@@ -1585,6 +1735,15 @@ static void gen_truth(Expr* e) {
         emit("\tmovq\t%%rax, %%rcx");
         gen_floating_truth("xmm1");
         emit("\torq\t%%rcx, %%rax");
+    } else if (e->ty && e->ty->kind == T_LONGDOUBLE) {
+        gen_expr_ld(e);
+        emit("\tfldz");
+        emit("\tfucomip\t%%st(1), %%st");   // 0 ? value / 0 を pop
+        emit("\tfstp\t%%st(0)");
+        emit("\tsetne\t%%al");
+        emit("\tsetp\t%%dl");
+        emit("\torb\t%%dl, %%al");
+        emit("\tmovzbq\t%%al, %%rax");
     } else if (is_flt_ty(e->ty)) {
         gen_expr_flt(e);
         emit("\txorpd\t%%xmm2, %%xmm2");
@@ -1633,6 +1792,11 @@ static void gen_integer_conversion(Expr* operand, Type* target) {
         return;
     }
 
+    if (operand->ty && operand->ty->kind == T_LONGDOUBLE) {
+        gen_expr_ld(operand);
+        ld_to_rax_int(target);
+        return;
+    }
     gen_expr_flt(operand);
     gen_real_as_integer(target);
 }
@@ -2496,6 +2660,235 @@ static void gen_expr_flt(Expr* e) {
     }
 }
 
+// ---- long double (%st(0), x87 80bit) の評価 ----
+
+// 80bit 定数を rodata に置いて %st(0) へ
+static void emit_ld_constant(long double v) {
+    unsigned char buf[16];
+    memset(buf, 0, sizeof(buf));
+    memcpy(buf, &v, 10);
+    int id = new_label();
+    emit("\t.section .rodata");
+    emit(".LT%d:", id);
+    for (int i = 0; i < 16; i++) emit("\t.byte\t%u", (unsigned)buf[i]);
+    emit("\t.text");
+    emit("\tfldt\t.LT%d(%%rip)", id);
+}
+
+// %xmm0 の double を %st(0) へ
+static void ld_from_xmm_double(void) {
+    emit("\tmovsd\t%%xmm0, -8(%%rsp)");
+    emit("\tfldl\t-8(%%rsp)");
+}
+
+// %rax の整数を %st(0) へ (符号なし 64bit にも対応)
+static void ld_from_rax_int(Type* t) {
+    emit("\tmovq\t%%rax, -8(%%rsp)");
+    emit("\tfildq\t-8(%%rsp)");
+    if (t && t->kind != T_BITINT && !ty_is_signed(t) && ty_size(t) == 8) {
+        int skip = new_label();
+        emit("\ttestq\t%%rax, %%rax");
+        emit("\tjns\t.L%d", skip);
+        int id = new_label();
+        emit("\t.section .rodata");
+        emit(".LT%d:", id);
+        emit("\t.quad\t0x43f0000000000000");   // 2^64
+        emit("\t.text");
+        emit("\tfaddl\t.LT%d(%%rip)", id);
+        emit(".L%d:", skip);
+    }
+}
+
+// %st(0) を %rax の整数へ (丸めは 0 方向、符号なし 64bit にも対応)
+static void ld_to_rax_int(Type* t) {
+    if (t && t->kind != T_BITINT && !ty_is_signed(t) && ty_size(t) == 8) {
+        int big = new_label(), done = new_label();
+        int id = new_label();
+        emit("\t.section .rodata");
+        emit(".LT%d:", id);
+        emit("\t.quad\t0x43e0000000000000");   // 2^63
+        emit("\t.text");
+        emit("\tfldl\t.LT%d(%%rip)", id);       // %st(0)=2^63, %st(1)=x
+        emit("\tfucomip\t%%st(1), %%st");       // 2^63 ? x / 2^63 を pop
+        emit("\tjbe\t.L%d", big);               // x >= 2^63 (NaN 含む)
+        emit("\tfisttpq\t-8(%%rsp)");
+        emit("\tmovq\t-8(%%rsp), %%rax");
+        emit("\tjmp\t.L%d", done);
+        emit(".L%d:", big);
+        emit("\tfldl\t.LT%d(%%rip)", id);
+        emit("\tfsubrp\t%%st, %%st(1)");        // x - 2^63
+        emit("\tfisttpq\t-8(%%rsp)");
+        emit("\tmovq\t-8(%%rsp), %%rax");
+        emit("\tbtsq\t$63, %%rax");
+        emit(".L%d:", done);
+        convert_integer_rax(t);
+        return;
+    }
+    emit("\tfisttpq\t-8(%%rsp)");
+    emit("\tmovq\t-8(%%rsp), %%rax");
+    convert_integer_rax(t);
+}
+
+// long double の値を %st(0) に残す。呼び出し側は必ず 1 個だけ pop すること。
+static void gen_expr_ld(Expr* e) {
+    if (!e) { emit("\tfldz"); return; }
+    if (is_integer_type(e->ty)) {
+        gen_expr_int(e);
+        ld_from_rax_int(e->ty);
+        return;
+    }
+    // double/float の式は double へ丸めてから 80bit へ
+    if (e->ty && is_flt_ty(e->ty) && e->ty->kind != T_LONGDOUBLE) {
+        gen_expr_flt(e);
+        ld_from_xmm_double();
+        return;
+    }
+    switch (e->kind) {
+    case NK_FLOAT:
+        emit_ld_constant(e->float_ld);
+        return;
+    case NK_CALL: {
+        bool save = g_keep_st0;
+        g_keep_st0 = true;
+        gen_call(e);
+        g_keep_st0 = save;
+        return;
+    }
+    case NK_VA_ARG: {
+        gen_expr_int(e->u.va.ap);   // rax = &va_list
+        emit("\tmovq\t8(%%rax), %%rdx");     // overflow_arg_area
+        emit("\taddq\t$15, %%rdx");
+        emit("\tandq\t$-16, %%rdx");
+        emit("\tleaq\t16(%%rdx), %%rcx");
+        emit("\tmovq\t%%rcx, 8(%%rax)");
+        emit("\tfldt\t(%%rdx)");
+        return;
+    }
+    case NK_CAST: {
+        Expr* src = e->u.sizeof_e.e;
+        if (is_integer_type(src->ty)) {
+            gen_expr_int(src);
+            ld_from_rax_int(src->ty);
+        } else if (is_cplx_ty(src->ty)) {
+            gen_expr_cplx(src);   // 実部が %xmm0
+            ld_from_xmm_double();
+        } else {
+            gen_real_operand(src, src->ty && src->ty->kind == T_FLOAT);
+            ld_from_xmm_double();
+        }
+        return;
+    }
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC) {
+            bool postfix = op == OP_POSTINC || op == OP_POSTDEC;
+            bool increment = op == OP_INC || op == OP_POSTINC;
+            gen_addr(e->u.un.e);
+            sp_push_rax();
+            emit("\tfldt\t(%%rax)");           // %st(0) = old
+            if (postfix) emit("\tfld\t%%st(0)"); // 旧値をもう 1 個残す
+            emit("\tfld1");                    // %st(0) = 1
+            if (!increment) emit("\tfchs");    // %st(0) = -1
+            emit("\tfaddp\t%%st, %%st(1)");    // %st(0) = old ± 1
+            sp_pop_reg("rax");
+            if (postfix) {
+                emit("\tfstpt\t(%%rax)");      // 新値を格納し、旧値が %st(0) に残る
+            } else {
+                emit("\tfld\t%%st(0)");
+                emit("\tfstpt\t(%%rax)");      // 新値を格納し、値も残す
+            }
+            return;
+        }
+        if (op == OP_NEG) { gen_expr_ld(e->u.un.e); emit("\tfchs"); return; }
+        if (op == OP_POS) { gen_expr_ld(e->u.un.e); return; }
+        if (op == OP_DEREF) { gen_addr(e); emit("\tfldt\t(%%rax)"); return; }
+        gen_expr_flt(e);
+        ld_from_xmm_double();
+        return;
+    }
+    case NK_TERNARY: {
+        int l_true = new_label(), l_end = new_label();
+        gen_truth(e->u.ternary.cond);
+        emit("\ttestq\t%%rax, %%rax");
+        emit("\tje\t.L%d", l_true);
+        gen_expr_ld(e->u.ternary.then_);
+        emit("\tjmp\t.L%d", l_end);
+        emit(".L%d:", l_true);
+        gen_expr_ld(e->u.ternary.else_);
+        emit(".L%d:", l_end);
+        return;
+    }
+    case NK_IDENT:
+    case NK_INDEX:
+    case NK_FIELD:
+        gen_addr(e);
+        emit("\tfldt\t(%%rax)");
+        return;
+    case NK_COMPOUND: {
+        // 複合リテラル: 一時オブジェクトを初期化してから 80bit で読む
+        VarInfo* v = e->var_slot > 0 ? sema_var_at(e->var_slot - 1) : NULL;
+        if (!v) { emit("\tfldz"); return; }
+        gen_zero_slot(v->offset, v->size);
+        gen_local_init(e->cast_ty, v->offset, e->u.compound.init);
+        emit("\tfldt\t%d(%%rbp)", v->offset);
+        return;
+    }
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        if (op == OP_COMMA) { gen_expr(e->u.bin.l); gen_expr_ld(e->u.bin.r); return; }
+        if (op == OP_ASSIGN) {
+            gen_addr(e->u.bin.l);
+            sp_push_rax();
+            gen_expr_ld(e->u.bin.r);           // %st(0) = value
+            sp_pop_reg("rax");
+            emit("\tfld\t%%st(0)");
+            emit("\tfstpt\t(%%rax)");          // 複製を格納し、元の値を残す
+            return;
+        }
+        if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN) {
+            Op plain = compound_base_op(op);
+            gen_addr(e->u.bin.l);
+            sp_push_rax();
+            gen_expr_ld(e->u.bin.r);           // %st(0) = rhs
+            sp_pop_reg("rax");
+            emit("\tfldt\t(%%rax)");           // %st(0) = lhs, %st(1) = rhs
+            emit("\tfxch\t%%st(1)");           // %st(0) = rhs, %st(1) = lhs
+            switch (plain) {
+            case OP_ADD: emit("\tfaddp\t%%st, %%st(1)"); break;
+            case OP_SUB: emit("\tfsubrp\t%%st, %%st(1)"); break;
+            case OP_MUL: emit("\tfmulp\t%%st, %%st(1)"); break;
+            case OP_DIV: emit("\tfdivrp\t%%st, %%st(1)"); break;
+            default: break;
+            }
+            emit("\tfld\t%%st(0)");
+            emit("\tfstpt\t(%%rax)");
+            return;
+        }
+        // 算術 (+ - * /): 左をスタックへ退避してから右を評価 (途中の関数呼び出し対策)
+        gen_expr_ld(e->u.bin.l);
+        emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+        emit("\tfstpt\t(%%rsp)");
+        gen_expr_ld(e->u.bin.r);
+        emit("\tfldt\t(%%rsp)");               // %st(0) = lhs, %st(1) = rhs
+        emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+        emit("\tfxch\t%%st(1)");               // %st(0) = rhs, %st(1) = lhs
+        switch (op) {
+        case OP_ADD: emit("\tfaddp\t%%st, %%st(1)"); break;
+        case OP_SUB: emit("\tfsubrp\t%%st, %%st(1)"); break;
+        case OP_MUL: emit("\tfmulp\t%%st, %%st(1)"); break;
+        case OP_DIV: emit("\tfdivrp\t%%st, %%st(1)"); break;
+        default: break;
+        }
+        return;
+    }
+    default:
+        // 稀な式種 (atomic 等): double 経由で評価する
+        gen_expr_flt(e);
+        ld_from_xmm_double();
+        return;
+    }
+}
+
 // 複素数の実部/虚部を定数として出力
 static int cplx_const_id;
 static void emit_cplx_const(double re, double im) {
@@ -2694,6 +3087,10 @@ static void gen_expr_cplx(Expr* e) {
 // 統一ディスパッチ
 static void gen_expr(Expr* e) {
     if (e && e->ty && is_cplx_ty(e->ty)) gen_expr_cplx(e);
+    else if (e && e->ty && e->ty->kind == T_LONGDOUBLE) {
+        gen_expr_ld(e);
+        emit("\tfstp\t%%st(0)");   // 文脈では値を使わない: x87 を空に戻す
+    }
     else if (e && e->ty && is_flt_ty(e->ty)) gen_expr_flt(e);
     else gen_expr_int(e);
 }
@@ -2779,6 +3176,11 @@ static void init_scalar(Type* t, int off, Expr* v) {
         return;
     }
     if (t && is_flt_ty(t)) {
+        if (t->kind == T_LONGDOUBLE) {
+            gen_expr_ld(v);
+            emit("\tfstpt\t%d(%%rbp)", off);
+            return;
+        }
         gen_real_operand(v, t->kind == T_FLOAT);
         emit("\tleaq\t%d(%%rbp), %%rax", off);
         store_val_to_rax_addr(t, "rdx");
@@ -3016,6 +3418,9 @@ static void gen_stmt(Stmt* s) {
                 gen_expr_cplx(s->u.decl.init);
                 emit("\tmovsd\t%%xmm0, %d(%%rbp)", v->offset);
                 emit("\tmovsd\t%%xmm1, %d(%%rbp)", v->offset + 8);
+            } else if (s->u.decl.ty->kind == T_LONGDOUBLE) {
+                gen_expr_ld(s->u.decl.init);
+                emit("\tfstpt\t%d(%%rbp)", v->offset);
             } else if (is_flt_ty(s->u.decl.ty)) {
                 gen_real_operand(s->u.decl.init, s->u.decl.ty->kind == T_FLOAT);
                 emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
@@ -3185,12 +3590,7 @@ static void gen_stmt(Stmt* s) {
             if (is_integer_type(g_return_ty))
                 gen_integer_conversion(s->u.return_.expr, g_return_ty);
             else if (g_return_ty->kind == T_LONGDOUBLE) {
-                // double 精度の値を x87 80bit にして %st(0) で返す
-                gen_real_operand(s->u.return_.expr, false);
-                emit("\tsubq\t$8, %%rsp");
-                emit("\tmovsd\t%%xmm0, (%%rsp)");
-                emit("\tfldl\t(%%rsp)");
-                emit("\taddq\t$8, %%rsp");
+                gen_expr_ld(s->u.return_.expr);   // そのまま %st(0) で返す
             }
             else if (is_flt_ty(g_return_ty)) {
                 bool single = g_return_ty->kind == T_FLOAT;

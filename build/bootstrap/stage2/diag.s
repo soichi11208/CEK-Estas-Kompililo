@@ -46,8 +46,8 @@ tok_text:
 	movq	-8(%rbp), %rax
 	addq	$28, %rax
 .L1:
-	jmp	.Lepi_282
-.Lepi_282:
+	jmp	.Lepi_290
+.Lepi_290:
 	leave
 	ret
 	.size	tok_text, .-tok_text
@@ -93,8 +93,8 @@ tok_len:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_283
-.Lepi_283:
+	jmp	.Lepi_291
+.Lepi_291:
 	leave
 	ret
 	.size	tok_len, .-tok_len
@@ -184,8 +184,8 @@ tok_is:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_284
-.Lepi_284:
+	jmp	.Lepi_292
+.Lepi_292:
 	leave
 	ret
 	.size	tok_is, .-tok_is
@@ -327,7 +327,7 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_299
+	jmp	.Lepi_307
 .L13:
 	movq	-16(%rbp), %rax
 	pushq	%rax
@@ -398,8 +398,8 @@ line_of:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_299
-.Lepi_299:
+	jmp	.Lepi_307
+.Lepi_307:
 	leave
 	ret
 	.size	line_of, .-line_of
@@ -637,7 +637,7 @@ emit:
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
 .L19:
-.Lepi_300:
+.Lepi_308:
 	leave
 	ret
 	.size	emit, .-emit
@@ -676,7 +676,7 @@ diag_init:
 	popq	%rax
 	movl	%edx, (%rax)
 	movq	%rdx, %rax
-.Lepi_301:
+.Lepi_309:
 	leave
 	ret
 	.size	diag_init, .-diag_init
@@ -755,7 +755,7 @@ diag_error:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L24
-	jmp	.Lepi_302
+	jmp	.Lepi_310
 .L24:
 	leaq	.LC8(%rip), %rax
 	pushq	%rax
@@ -778,7 +778,7 @@ diag_error:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_302:
+.Lepi_310:
 	leave
 	ret
 	.size	diag_error, .-diag_error
@@ -801,7 +801,7 @@ diag_set_warnings:
 	popq	%rax
 	movb	%dl, (%rax)
 	movq	%rdx, %rax
-.Lepi_303:
+.Lepi_311:
 	leave
 	ret
 	.size	diag_set_warnings, .-diag_set_warnings
@@ -842,7 +842,7 @@ diag_warn:
 	movzbq	%al, %rax
 	testq	%rax, %rax
 	je	.L26
-	jmp	.Lepi_304
+	jmp	.Lepi_312
 .L26:
 	leaq	-48(%rbp), %rax
 	movl	$24, (%rax)
@@ -891,7 +891,7 @@ diag_warn:
 	movl	$0, %eax
 	call	emit
 	addq	$32, %rsp
-.Lepi_304:
+.Lepi_312:
 	leave
 	ret
 	.size	diag_warn, .-diag_warn
@@ -972,7 +972,7 @@ diag_fatal:
 	call	exit
 	addq	$8, %rsp
 	addq	$8, %rsp
-.Lepi_305:
+.Lepi_313:
 	leave
 	ret
 	.size	diag_fatal, .-diag_fatal
@@ -986,8 +986,8 @@ diag_errors:
 	movq	%rax, %rdx
 	movslq	%edx, %rdx
 	movq	%rdx, %rax
-	jmp	.Lepi_306
-.Lepi_306:
+	jmp	.Lepi_314
+.Lepi_314:
 	leave
 	ret
 	.size	diag_errors, .-diag_errors

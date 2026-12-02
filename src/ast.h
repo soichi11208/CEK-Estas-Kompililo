@@ -106,6 +106,7 @@ struct Expr {
         struct { Expr* pointer; bool result; } lock_free;
         struct { Expr* e; } cpart;      // NK_CREAL / NK_CIMAG
     } u;
+    long double float_ld;   // NK_FLOAT: L 接尾辞付きリテラルの 80bit 値 (union の外)
 };
 
 typedef enum {

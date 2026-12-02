@@ -19,6 +19,7 @@ void* realloc(void* p, size_t n);
 void free(void* p);
 float strtof(const char* s, char** endp);
 double strtod(const char* s, char** endp);
+long double strtold(const char* s, char** endp);
 size_t mbstowcs(wchar_t *restrict dst, const char *restrict src, size_t n);
 size_t wcstombs(char *restrict dst, const wchar_t *restrict src, size_t n);
 /* glibc 2.38 and later provide the C23 binary-prefix conversions. */

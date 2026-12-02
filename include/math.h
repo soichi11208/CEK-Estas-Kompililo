@@ -45,8 +45,16 @@ double nexttoward(double x, long double y); float nexttowardf(float x, long doub
 double scalbn(double x, int e); float scalbnf(float x, int e); long double scalbnl(long double x, int e);
 double scalbln(double x, long e); float scalblnf(float x, long e); long double scalblnl(long double x, long e);
 double fma(double x, double y, double z); float fmaf(float x, float y, float z); long double fmal(long double x, long double y, long double z);
-int isnan(double x); int isinf(double x); int isfinite(double x); int signbit(double x);
-int isnanf(float x);
+/* 型総称の分類マクロ (C99 7.12)。double 版だけでなく float / long double を
+   正しく判定する。実体は glibc の内部関数 (__isnanl 等)。 */
+int __isnan(double x); int __isnanf(float x); int __isnanl(long double x);
+int __isinf(double x); int __isinff(float x); int __isinfl(long double x);
+int __finite(double x); int __finitef(float x); int __finitel(long double x);
+int __signbit(double x); int __signbitf(float x); int __signbitl(long double x);
+#define isnan(x)    _Generic((x), float: __isnanf, long double: __isnanl, default: __isnan)(x)
+#define isinf(x)    _Generic((x), float: __isinff, long double: __isinfl, default: __isinf)(x)
+#define isfinite(x) _Generic((x), float: __finitef, long double: __finitel, default: __finite)(x)
+#define signbit(x)  _Generic((x), float: __signbitf, long double: __signbitl, default: __signbit)(x)
 double erf(double x); float erff(float x); long double erfl(long double x);
 double erfc(double x); float erfcf(float x); long double erfcl(long double x);
 double tgamma(double x); float tgammaf(float x); long double tgammal(long double x);
