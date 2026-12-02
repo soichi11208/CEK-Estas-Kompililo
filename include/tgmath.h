@@ -2,29 +2,32 @@
 /* C23 <tgmath.h> — type-generic math.
    引数の型 (float / double / long double) に応じて
    float 版 (*f), double 版, long double 版 (*l) を選ぶ。
-   整数型の引数は double として扱う(C 標準の規則)。
-   cc23 の long double は内部で double 精度のため、long double 引数も
-   double 版へ振り分ける (x87 80bit の ABI は未実装)。 */
+   整数型の引数は double として扱う(C 標準の規則)。 */
 #include <math.h>
 #include <stdlib.h>   // abs 等 (fabs を stdlib.h 側で宣言しない前提)
 
 /* 1 引数 */
 #define __CC23_TG1(F, x) \
-    _Generic((x), float: F##f, default: F)(x)
+    _Generic((x), float: F##f, long double: F##l, default: F)(x)
 
 /* 2 引数 (どれかが long double なら l、float があれば f、他は double) */
 #define __CC23_TG2(F, x, y)                                                    \
     _Generic((x),                                                              \
-        float: _Generic((y), float: F##f, default: F##f),                      \
-        default: _Generic((y), float: F##f, default: F))(x, y)
+        long double: F##l,                                                     \
+        float: _Generic((y), long double: F##l, float: F##f, default: F##f),   \
+        default: _Generic((y), long double: F##l, float: F##f, default: F))(x, y)
 
 /* 3 引数 (fma 用) */
 #define __CC23_TG3(F, x, y, z)                                                 \
     _Generic((x),                                                              \
-        float: _Generic((y), float: _Generic((z), float: F##f, default: F##f), \
-                                     default: F##f),                           \
-        default: _Generic((y), float: _Generic((z), float: F##f, default: F##f), \
-                                     default: _Generic((z), float: F##f, default: F)))(x, y, z)
+        long double: F##l,                                                     \
+        float: _Generic((y),                                                   \
+            long double: F##l,                                                 \
+            default: _Generic((z), long double: F##l, float: F##f, default: F##f)), \
+        default: _Generic((y),                                                 \
+            long double: F##l,                                                 \
+            float: _Generic((z), long double: F##l, default: F##f),            \
+            default: _Generic((z), long double: F##l, float: F##f, default: F)))(x, y, z)
 
 /* --- 1 引数の関数 --- */
 #define acos(x)      __CC23_TG1(acos, x)
@@ -82,9 +85,9 @@
 #define fma(x, y, z)     __CC23_TG3(fma, x, y, z)
 
 /* --- 第 2 引数が int* / long double のもの --- */
-#define frexp(x, e)      _Generic((x), float: frexpf, default: frexp)(x, e)
-#define modf(x, p)       _Generic((x), float: modff, default: modf)(x, p)
-#define ldexp(x, e)      _Generic((x), float: ldexpf, default: ldexp)(x, e)
-#define scalbn(x, e)     _Generic((x), float: scalbnf, default: scalbn)(x, e)
-#define scalbln(x, e)    _Generic((x), float: scalblnf, default: scalbln)(x, e)
-#define nexttoward(x, y) _Generic((x), float: nexttowardf, default: nexttoward)(x, y)
+#define frexp(x, e)      _Generic((x), float: frexpf, long double: frexpl, default: frexp)(x, e)
+#define modf(x, p)       _Generic((x), float: modff, long double: modfl, default: modf)(x, p)
+#define ldexp(x, e)      _Generic((x), float: ldexpf, long double: ldexpl, default: ldexp)(x, e)
+#define scalbn(x, e)     _Generic((x), float: scalbnf, long double: scalbnl, default: scalbn)(x, e)
+#define scalbln(x, e)    _Generic((x), float: scalblnf, long double: scalblnl, default: scalbln)(x, e)
+#define nexttoward(x, y) _Generic((x), float: nexttowardf, long double: nexttowardl, default: nexttoward)(x, y)
