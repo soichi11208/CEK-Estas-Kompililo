@@ -964,8 +964,9 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
     // --- shift ---
-    if (strcmp(base, "shl") == 0 || strcmp(base, "sal") == 0 || strcmp(base, "shr") == 0 || strcmp(base, "sar") == 0) {
-        int e = (strcmp(base, "shr") == 0) ? 5 : (strcmp(base, "sar") == 0) ? 7 : 4;
+    if (strcmp(base, "shl") == 0 || strcmp(base, "sal") == 0 || strcmp(base, "shr") == 0 || strcmp(base, "sar") == 0 ||
+        strcmp(base, "sh") == 0 || strcmp(base, "sa") == 0) {
+        int e = (base[1] == 'h' && base[2] == 'r') ? 5 : (base[1] == 'a' && base[2] == 'r') ? 7 : 4;
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
         if (n == 1) { i_b(&I, sz8 ? 0xD0 : 0xD1); i_rm(&I, e, &o[0], line, sec, sizing); }
