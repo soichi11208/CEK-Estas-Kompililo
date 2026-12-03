@@ -508,8 +508,9 @@ static void expand_into(Buf* out, const char* src, int depth, ExpansionTail* tai
             p = copy_literal(out, quote);
             continue;
         }
-        if (isalpha((unsigned char)*p) || *p == '_') {
+        if (isalpha((unsigned char)*p) || *p == '_' || *p == '\x01') {
             const char* s = p;
+            if (*p == '\x01') p++;   // blue paint の目印ごと 1 トークンとして扱う
             while (isalnum((unsigned char)*p) || *p == '_') p++;
             size_t len = (size_t)(p - s);
             if (len == 8 && memcmp(s, "__LINE__", 8) == 0) {
@@ -573,6 +574,10 @@ static void expand_into(Buf* out, const char* src, int depth, ExpansionTail* tai
                 }
                 g_source_line = origin ? expansion_line(lines, origin + (p - src)) : invocation_line;
                 continue;
+            }
+            if (m && m->expanding) {
+                // 展開中のマクロは再展開しない (blue paint)。目印を付けて後で除去する。
+                buf_putc(out, '\x01');
             }
             buf_putn(out, s, len);
             continue;
@@ -2128,6 +2133,12 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     free((char*)main_dir);
 
     if (errs_out) *errs_out = errs;
+    // blue paint の目印を除去する
+    if (out.text) {
+        char* w = out.text, *r = out.text;
+        while (*r) { if (*r != '\x01') *w++ = *r; r++; }
+        *w = '\0';
+    }
     return out.text ? out.text : strdup("");
 }
 
