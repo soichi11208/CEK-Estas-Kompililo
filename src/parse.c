@@ -1433,7 +1433,15 @@ static Type* parse_type_inner(bool allow_void) {
             next_token();
             return type_bitint(128, is_unsigned, g_cur.line, g_cur.col);
         }
-        if (accept_kw("char") || accept_kw("char8_t")) return type_make(is_unsigned ? T_UCHAR : T_SCHAR);
+        if (check_kw("char") || check_kw("char8_t")) {
+            int is_c8 = check_kw("char8_t");
+            next_token();
+            // `const char unsigned` のような順序も受け付ける
+            if (!is_c8 && check_kw("unsigned")) { next_token(); is_unsigned = 1; }
+            else if (!is_c8 && check_kw("signed")) { next_token(); is_unsigned = 0; }
+            if (is_c8) return type_make(T_UCHAR);
+            return type_make(is_unsigned ? T_UCHAR : T_SCHAR);
+        }
         if (check_kw("_BitInt")) {
             if (!g_std_c23)
                 diag_error(g_cur.line, g_cur.col, "'_BitInt' is only available with -std=c23");
@@ -1594,15 +1602,29 @@ static Expr* parse_initializer(void) {
         while (!check_punct("}") && g_cur.kind != TK_EOF) {
             char* member = NULL;
             long long index = -1;
+            int saw_designator = 0;
+            if (check_punct(".") || check_punct("[")) saw_designator = 1;
             if (accept_punct(".")) {
                 member = eat_ident();
-                // 連鎖指定子 .a.b.c は入れ子の初期化リストに変換する
-                if (check_punct(".")) {
+                // 連鎖指定子 .a.b[0].c は入れ子の初期化リストに変換する
+                if (check_punct(".") || check_punct("[")) {
                     char* path[16];
+                    long long idxpath[16];
                     int np = 0;
-                    while (check_punct(".") && np < 16) {
-                        next_token();
-                        path[np++] = eat_ident();
+                    while (np < 16) {
+                        if (check_punct(".")) {
+                            next_token();
+                            path[np] = eat_ident();
+                            idxpath[np] = -1;
+                            np++;
+                        } else if (check_punct("[")) {
+                            next_token();
+                            Expr* ix = parse_ternary();
+                            expect_punct("]");
+                            path[np] = NULL;
+                            idxpath[np] = (ix && ix->kind == NK_INT) ? ix->u.int_v : 0;
+                            np++;
+                        } else break;
                     }
                     accept_punct("=");
                     Expr* val = parse_initializer();
@@ -1610,7 +1632,7 @@ static Expr* parse_initializer(void) {
                         Expr* wrap = mk_init_list(line, col);
                         wrap->u.init.items = xmalloc(sizeof(InitItem));
                         wrap->u.init.items[0].member = path[pi];
-                        wrap->u.init.items[0].index = -1;
+                        wrap->u.init.items[0].index = idxpath[pi];
                         wrap->u.init.items[0].value = val;
                         wrap->u.init.n = 1;
                         val = wrap;
@@ -1625,10 +1647,12 @@ static Expr* parse_initializer(void) {
                 }
             } else if (accept_punct("[")) {
                 Expr* idx = parse_ternary();
+                long long iv = 0;
                 if (idx && idx->kind == NK_INT) index = idx->u.int_v;
+                else if (idx && eval_const_int(idx, &iv)) index = iv;
                 expect_punct("]");
             }
-            if (member || index >= 0) accept_punct("=");
+            if (saw_designator) accept_punct("=");
             Expr* val = parse_initializer();
             e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (e->u.init.n + 1));
             e->u.init.items[e->u.init.n].member = member;

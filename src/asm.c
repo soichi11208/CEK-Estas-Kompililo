@@ -692,6 +692,16 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_emit(&I, sec, sizing); return;
     }
     if (strcmp(mn, "fprem") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF5); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fnstsw") == 0) {
+        if (n >= 1 && o[0].kind == OP_REG && (o[0].reg & 7) == 0) { i_b(&I, 0xDF); i_b(&I, 0xE0); }
+        else { i_b(&I, 0xDD); i_rm(&I, 7, &o[0], line, sec, sizing); }
+        i_emit(&I, sec, sizing); return;
+    }
+    if (strcmp(mn, "fnstcw") == 0) { i_b(&I, 0xD9); i_rm(&I, 7, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldcw") == 0) { i_b(&I, 0xD9); i_rm(&I, 5, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldenv") == 0) { i_b(&I, 0xD9); i_rm(&I, 4, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fnstenv") == 0) { i_b(&I, 0xD9); i_rm(&I, 6, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "ffree") == 0) { i_b(&I, 0xDD); i_b(&I, (unsigned)(0xC0 + (n > 0 ? o[0].reg : 0))); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "fprem1") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF8); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "fsqrt") == 0) { i_b(&I, 0xD9); i_b(&I, 0xFA); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "frndint") == 0) { i_b(&I, 0xD9); i_b(&I, 0xFC); i_emit(&I, sec, sizing); return; }
@@ -998,8 +1008,26 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         {"andpd",0x66,0x54},{"andps",0x00,0x54},
         {"orpd",0x66,0x56},{"orps",0x00,0x56},
         {"movapd",0x66,0x28},{"movaps",0x00,0x28},
-        {"pxor",0x66,0xEF}
+        {"pxor",0x66,0xEF},
+        {"pcmpeqd",0x66,0x76},{"pcmpeqb",0x66,0x74},{"pcmpeqw",0x66,0x75},
+        {"pslld",0x66,0x72},{"psrld",0x66,0x72},
+        {"cvtsd2si",0xF2,0x2D},{"cvtss2si",0xF3,0x2D},
+        {"pmovmskb",0x66,0xD7}
     };
+    if (strcmp(mn, "psrlq") == 0 || strcmp(mn, "psllq") == 0 ||
+        strcmp(mn, "psrld") == 0 || strcmp(mn, "pslld") == 0) {
+        int ext = (mn[2] == 'r') ? 2 : 6;   // psrlq=2, psllq=6
+        if (n >= 2 && o[0].kind == OP_IMM) {
+            i_pre(&I, 0x66); i_b(&I, 0x0F); i_b(&I, 0x73);
+            i_rm(&I, ext, &o[1], line, sec, sizing);
+            i_b(&I, (unsigned)(o[0].imm & 0xff));
+        } else {
+            i_pre(&I, 0x66); i_b(&I, 0x0F); i_b(&I, (unsigned)((mn[2] == 'r') ? 0xD3 : 0xF3));
+            i_rm(&I, o[1].reg, &o[0], line, sec, sizing);
+        }
+        i_emit(&I, sec, sizing);
+        return;
+    }
     for (int i = 0; i < (int)(sizeof(sse2)/sizeof(sse2[0])); i++) {
         if (strcmp(base, sse2[i].name) != 0) continue;
         int is_store = (strcmp(base, "movsd") == 0 || strcmp(base, "movss") == 0 ||

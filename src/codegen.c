@@ -1375,6 +1375,7 @@ static void gen_asm(Expr* e) {
     char sub[12][32];      // テンプレート置換テキスト
     char reg[12][8];       // レジスタ名
     int is_mem[12] = {0};
+    int is_xmm[12] = {0};
     int used[16] = {0};    // 使用済み GP レジスタ番号
     static const char* pool[] = { "r11", "r10", "r8", "r9", "rbx", "r12", "r13", "r14", "r15" };
     int pool_used = 0;
@@ -1386,6 +1387,13 @@ static void gen_asm(Expr* e) {
         if (*c == '"') c++;                 // 文字列トークンの引用符
         while (*c == '=' || *c == '+') c++;
         if (strchr(c, 'm') && !strchr(c, 'r')) { is_mem[i] = 1; reg[i][0] = 0; continue; }
+        if (strchr(c, 'x') && !strchr(c, 'r') && !strchr(c, 'a') && !strchr(c, 'd')) {
+            // SSE レジスタ制約
+            static int xpool = 0;
+            snprintf(reg[i], 8, "xmm%d", 1 + (xpool++ % 7));
+            is_xmm[i] = 1;
+            continue;
+        }
         const char* r = NULL;
         if (!strcmp(c, "a") || !strcmp(c, "al") || !strcmp(c, "ax") || !strcmp(c, "eax")) r = "rax";
         else if (!strcmp(c, "d") || !strcmp(c, "edx")) r = "rdx";
@@ -1449,6 +1457,7 @@ static void gen_asm(Expr* e) {
     // 置換テキスト
     for (int i = 0; i < n; i++) {
         if (is_mem[i]) snprintf(sub[i], sizeof(sub[i]), "(%%%s)", reg[i]);
+        else if (is_xmm[i]) snprintf(sub[i], sizeof(sub[i]), "%%%s", reg[i]);
         else snprintf(sub[i], sizeof(sub[i]), "%%%s", sreg[i]);
     }
     // アドレスを先に素材化 (入力で %rax を使うため)
@@ -1463,6 +1472,14 @@ static void gen_asm(Expr* e) {
     for (int pass = 0; pass < 2; pass++) {
         for (int i = nout; i < n; i++) {
             if (is_mem[i]) continue;
+            if (is_xmm[i]) {
+                if (pass != 0) continue;
+                gen_expr(e->u.asm_e.ops[i]);
+                if (strcmp(reg[i], "xmm0") != 0) {
+                    emit(ty_size(e->u.asm_e.ops[i]->ty) == 4 ? "\tmovss\t%%xmm0, %%%s" : "\tmovsd\t%%xmm0, %%%s", reg[i]);
+                }
+                continue;
+            }
             int to_rax = (strcmp(reg[i], "rax") == 0);
             if ((pass == 0) == to_rax) continue;
             gen_expr_int(e->u.asm_e.ops[i]);
@@ -1498,6 +1515,12 @@ static void gen_asm(Expr* e) {
         if (is_mem[i]) continue;      // メモリ出力は asm が直接書いている
         Expr* op = e->u.asm_e.ops[i];
         if (!op) continue;
+        if (is_xmm[i]) {
+            if (gen_addr_into(op, "rcx")) {
+                emit(ty_size(op->ty) == 4 ? "\tmovss\t%%%s, (%%rcx)" : "\tmovsd\t%%%s, (%%rcx)", reg[i]);
+            } else { gen_addr(op); emit("\tmovsd\t%%%s, (%%rax)", reg[i]); }
+            continue;
+        }
         int done = 0;
         char src[8];
         if (strcmp(reg[i], "rax") != 0 && gen_addr_into(op, "rcx")) {

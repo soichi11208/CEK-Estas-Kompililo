@@ -477,7 +477,11 @@ static void check_scalar_conversion(Type* destination, Expr* source, Type* sourc
     if (destination->kind != T_POINTER) {
         if (source_type->kind == T_POINTER && destination->kind != T_BOOL &&
             (is_integer_type(destination) || is_floating_type(destination) || is_complex_type(destination)))
+        {
+            // { "..." } による char 配列初期化 (GCC 拡張) は許可する
+            if (source->kind == NK_STR && field_size_public(destination) == 1) return;
             diag_error(source->line, source->col, "implicit conversion from pointer to arithmetic type requires bool");
+        }
         return;
     }
     if (!destination->elem) return;
@@ -570,6 +574,14 @@ static void check_initializer_items(Type* type, InitCheck* list, bool designator
 
 static void check_initializer_item(Type* type, InitCheck* list) {
     Expr* value = list->items[list->position].value;
+    // char 配列を { "..." } で初期化する形式 (GCC 拡張) を文字列初期化に畳む
+    if (value->kind == NK_INIT_LIST && type->kind == T_ARRAY && value->u.init.n == 1 &&
+        !value->u.init.items[0].member && value->u.init.items[0].index < 0 &&
+        value->u.init.items[0].value &&
+        (value->u.init.items[0].value->kind == NK_STR || value->u.init.items[0].value->kind == NK_WSTR)) {
+        list->items[list->position].value = value->u.init.items[0].value;
+        value = list->items[list->position].value;
+    }
     if (value->kind == NK_INIT_LIST) {
         InitCheck nested = { value->u.init.items, value->u.init.n, 0 };
         list->position++;
