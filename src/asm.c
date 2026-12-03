@@ -717,6 +717,19 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(mn, "movsb") == 0) { i_b(&I, 0xA4); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "movsq") == 0) { I.rex_w = 1; i_b(&I, 0xA5); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "lodsb") == 0) { i_b(&I, 0xAC); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "cld") == 0) { i_b(&I, 0xFC); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "std") == 0) { i_b(&I, 0xFD); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "cmc") == 0) { i_b(&I, 0xF5); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "outsb") == 0) { i_b(&I, 0x6E); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "outsw") == 0) { i_pre(&I, 0x66); i_b(&I, 0x6F); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "outsl") == 0) { i_b(&I, 0x6F); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "insb") == 0) { i_b(&I, 0x6C); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "insw") == 0) { i_pre(&I, 0x66); i_b(&I, 0x6D); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "insl") == 0) { i_b(&I, 0x6D); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "rep") == 0) { i_b(&I, 0xF3); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "repz") == 0 || strcmp(mn, "repe") == 0) { i_b(&I, 0xF3); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "repnz") == 0 || strcmp(mn, "repne") == 0) { i_b(&I, 0xF2); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "lock") == 0) { i_b(&I, 0xF0); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "lodsq") == 0) { I.rex_w = 1; i_b(&I, 0xAD); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "pause") == 0) { i_b(&I, 0xF3); i_b(&I, 0x90); i_emit(&I, sec, sizing); return; }
 
