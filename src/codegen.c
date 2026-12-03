@@ -1204,6 +1204,18 @@ static const char* sym_of(VarInfo* v, const char* name) {
 }
 
 // %rax に「アドレス」を入れる(実体 address of)
+static int g_pic;   // 1: 位置独立コード (-fPIC / -shared)
+
+void codegen_set_pic(int on) { g_pic = on; }
+
+// 外部から差し替え可能なグローバルか (static でない)
+static int global_is_preemptible(VarInfo* v) {
+    if (!v || !v->is_global) return 0;
+    if (v->asm_name) return 0;                       // static ローカル
+    if (v->global_decl && (v->global_decl->is_static || v->global_decl->is_constexpr)) return 0;
+    return 1;
+}
+
 static void gen_addr_slot(const char* name, int slot) {
     VarInfo* v = var_of(name, slot);
     if (!v || v->fn) {
@@ -1211,11 +1223,20 @@ static void gen_addr_slot(const char* name, int slot) {
     } else if (v->vla_object_type) {
         emit("\tmovq\t%d(%%rbp), %%rax", v->offset);
     } else if (v->is_global && v->is_thread_local) {
-        // ローカル実行モデル TLS: %fs:0 + tpoff
-        emit("\tmovq\t%%fs:0, %%rax");
-        emit("\tleaq\t%s@tpoff(%%rax), %%rax", sym_of(v, name));
+        if (g_pic) {
+            // general-dynamic: __tls_get_addr に問い合わせる
+            emit("\tleaq\t%s@tlsgd(%%rip), %%rdi", sym_of(v, name));
+            emit("\tcall\t__tls_get_addr@PLT");
+        } else {
+            // ローカル実行モデル TLS: %fs:0 + tpoff
+            emit("\tmovq\t%%fs:0, %%rax");
+            emit("\tleaq\t%s@tpoff(%%rax), %%rax", sym_of(v, name));
+        }
     } else if (v->is_global) {
-        emit("\tleaq\t%s(%%rip), %%rax", sym_of(v, name));
+        if (g_pic && global_is_preemptible(v))
+            emit("\tmovq\t%s@GOTPCREL(%%rip), %%rax", sym_of(v, name));
+        else
+            emit("\tleaq\t%s(%%rip), %%rax", sym_of(v, name));
     } else {
         emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
     }
@@ -1248,6 +1269,17 @@ static void gen_val_ident(Expr* e) {
     bool sgn = ty_is_signed(t);   // 32bit 符号付きは符号拡張(movl は上位をゼロ埋めする)
     if (v->is_thread_local) {
         // TLS: %fs:0 + tpoff でアドレスを取ってからロードする
+        gen_addr_slot(name, e->var_slot);
+        switch (ty_size(t)) {
+        case 1: emit(sgn ? "\tmovsbq\t(%%rax), %%rax" : "\tmovzbl\t(%%rax), %%eax"); break;
+        case 2: emit(sgn ? "\tmovswq\t(%%rax), %%rax" : "\tmovzwl\t(%%rax), %%eax"); break;
+        case 4: emit(sgn ? "\tmovslq\t(%%rax), %%rax" : "\tmovl\t(%%rax), %%eax"); break;
+        default: emit("\tmovq\t(%%rax), %%rax"); break;
+        }
+        normalize_bitint(t, "rax");
+        return;
+    }
+    if (v->is_global && g_pic && global_is_preemptible(v)) {
         gen_addr_slot(name, e->var_slot);
         switch (ty_size(t)) {
         case 1: emit(sgn ? "\tmovsbq\t(%%rax), %%rax" : "\tmovzbl\t(%%rax), %%eax"); break;

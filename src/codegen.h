@@ -4,3 +4,4 @@
 
 // アセンブリをファイルに書く(失敗で -1)
 int codegen_emit(Program* p, const char* asm_path);
+void codegen_set_pic(int on);

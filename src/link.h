@@ -5,3 +5,4 @@ int link_add_library(const char* name);
 void link_set_default_libraries(void);   /* libm / libgcc_s を検索対象に加える */   /* "m" / "gcc_s" など */
 void link_set_pie(int on);
 void link_set_shared(int on);
+void link_set_prefer_static(int on);

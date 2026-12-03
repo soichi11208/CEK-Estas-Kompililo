@@ -32,6 +32,8 @@ static char* read_file(const char* path, long* out_len) {
 // cc を子プロセスで実行する。argv は NULL 終端。
 static int g_pie_default = 1;   // 既定は PIE
 static int g_shared_mode = 0;   // -shared: 共有ライブラリを作る
+static int g_pic_mode = 0;      // -fPIC: 位置独立コード
+static int g_static_pref = 0;   // -static: 静的ライブラリを優先
 
 static int run_cmd(char* const* argv) {
     pid_t pid = fork();
@@ -109,6 +111,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
 
     // 2) 字句解析・構文解析(展開後ソースに対して)
     parse_set_std(strcmp(std_version, "202311L") == 0);
+    codegen_set_pic(g_shared_mode || g_pic_mode);
     diag_init(input, expanded);
     int parse_errs = 0;
     Program* prog = parse_program(input, expanded, &parse_errs);
@@ -162,6 +165,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
         link_set_default_libraries();
         link_set_pie(g_pie_default);
         link_set_shared(g_shared_mode);
+        link_set_prefer_static(g_static_pref);
         // 追加の .o/.so 入力も渡す
         char** objs = xmalloc(sizeof(char*) * (size_t)(n_link_extra + 1));
         int nobjs = 0;
@@ -209,6 +213,8 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
         else if (strcmp(argv[i], "-shared") == 0) { g_shared_mode = 1; }
+        else if (strcmp(argv[i], "-static") == 0) { g_static_pref = 1; }
+        else if (strcmp(argv[i], "-fPIC") == 0 || strcmp(argv[i], "-fpic") == 0) { g_pic_mode = 1; }
         else if (strcmp(argv[i], "-no-pie") == 0 || strcmp(argv[i], "-fno-pie") == 0) { g_pie_default = 0; }
         else if (strcmp(argv[i], "-pie") == 0 || strcmp(argv[i], "-fPIE") == 0) { g_pie_default = 1; }
         else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
@@ -302,6 +308,7 @@ int main(int argc, char** argv) {
             link_set_default_libraries();
             link_set_pie(g_pie_default);
         link_set_shared(g_shared_mode);
+        link_set_prefer_static(g_static_pref);
             rc = link_executable(passthru, n_pass, output);
         }
         if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
@@ -358,6 +365,7 @@ int main(int argc, char** argv) {
         link_set_default_libraries();
         link_set_pie(g_pie_default);
         link_set_shared(g_shared_mode);
+        link_set_prefer_static(g_static_pref);
         char** all = xmalloc(sizeof(char*) * (size_t)(n_objs + n_extra));
         int n_all = 0;
         for (int i = 0; i < n_objs; i++) all[n_all++] = (char*)objs_only[i];

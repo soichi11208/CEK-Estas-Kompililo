@@ -47,7 +47,12 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define SHT_RELA 4
 #define SHT_NOBITS 8
 #define SHT_DYNSYM 11
+#define SHT_HASH 5
+#define SHT_DYNAMIC 6
 #define SHF_ALLOC 2
+#define SHF_WRITE 1
+#define SHF_EXECINSTR 4
+#define SHF_TLS 0x400
 #define SHN_UNDEF 0
 #define STB_GLOBAL 1
 #define STB_WEAK 2
@@ -148,6 +153,8 @@ static char* g_extra_libs[MAX_LIB];
 static int g_nextra;
 static int g_pie;   // 1: PIE (ET_DYN) として出力
 static int g_shared;   // 1: 共有ライブラリ (.so) を出力
+static int g_have_dynlib;   // 入力に .so があった
+static int g_prefer_static; // -static: .a を優先して静的に取り込む
 
 #define MAX_TLSREF 512
 typedef struct { int obj; int symi; int slot; } TlsRef;
@@ -170,16 +177,17 @@ static unsigned char* read_file(const char* path, size_t* out_sz) {
     *out_sz = (size_t)sz;
     return d;
 }
-static int load_object(const char* path, Obj* o) {
+static int load_object_mem(const char* path, unsigned char* data, size_t size, Obj* o) {
     memset(o, 0, sizeof(*o));
     o->path = (char*)path;
-    o->data = read_file(path, &o->size);
-    if (!o->data) { diag_error(0, 0, "cannot open '%s'", path); return -1; }
+    o->data = data;
+    o->size = size;
     Ehdr* eh = rp(o->data, o->size, 0, sizeof(Ehdr));
     if (!eh || memcmp(eh->e_ident, "\177ELF", 4) != 0 || eh->e_type != 1) {
         diag_error(0, 0, "'%s' is not a relocatable object", path);
         return -1;
     }
+    (void)0;
     o->sh = rp(o->data, o->size, (size_t)eh->e_shoff, (size_t)eh->e_shnum * sizeof(Shdr));
     if (!o->sh) { diag_error(0, 0, "'%s': broken section headers", path); return -1; }
     o->nsh = eh->e_shnum;
@@ -204,6 +212,71 @@ static int load_object(const char* path, Obj* o) {
     }
     return 0;
 }
+static int load_object(const char* path, Obj* o) {
+    size_t sz = 0;
+    unsigned char* data = read_file(path, &sz);
+    if (!data) { diag_error(0, 0, "cannot open '%s'", path); return -1; }
+    return load_object_mem(path, data, sz, o);
+}
+
+// ---- .a (ar) アーカイブ ----
+typedef struct { const char* name; unsigned char* data; size_t size; int used; } ArchMember;
+static ArchMember g_arch[1024];
+static int g_narch;
+static char g_archpath[1024][256];
+
+static int load_archive(const char* path) {
+    size_t sz = 0;
+    unsigned char* data = read_file(path, &sz);
+    if (!data || sz < 8 || memcmp(data, "!<arch>\n", 8) != 0) { free(data); return -1; }
+    size_t pos = 8;
+    while (pos + 60 <= sz) {
+        char* hdr = (char*)data + pos;
+        char szbuf[12];
+        memcpy(szbuf, hdr + 48, 10); szbuf[10] = '\0';
+        long msz = atol(szbuf);
+        unsigned char* mdata = (unsigned char*)hdr + 60;
+        if (msz <= 0 || pos + 60 + (size_t)msz > sz) break;
+        if (msz > 4 && memcmp(mdata, "\177ELF", 4) == 0) {
+            if (g_narch < 1024) {
+                char nm[17];
+                memcpy(nm, hdr, 16); nm[16] = '\0';
+                for (int i = 15; i >= 0 && nm[i] == ' '; i--) nm[i] = '\0';
+                snprintf(g_archpath[g_narch], sizeof(g_archpath[0]), "%s(%s)", path, nm);
+                g_arch[g_narch].name = g_archpath[g_narch];
+                g_arch[g_narch].data = mdata;
+                g_arch[g_narch].size = (size_t)msz;
+                g_arch[g_narch].used = 0;
+                g_narch++;
+            }
+        }
+        pos += 60 + (size_t)msz;
+        if (pos & 1) pos++;
+    }
+    return 0;
+}
+
+// アーカイブ内で name を定義しているメンバーを取り込む
+static int archive_pull(const char* name) {
+    for (int i = 0; i < g_narch; i++) {
+        if (g_arch[i].used) continue;
+        Obj tmp;
+        if (load_object_mem(g_arch[i].name, g_arch[i].data, g_arch[i].size, &tmp) != 0) continue;
+        int found = 0;
+        for (int k = 1; k < tmp.nsyms; k++) {
+            if (tmp.syms[k].st_shndx == SHN_UNDEF) continue;
+            if (strcmp(tmp.strtab + tmp.syms[k].st_name, name) == 0) { found = 1; break; }
+        }
+        if (!found) continue;
+        if (g_nobj >= MAX_OBJ) return 0;
+        g_arch[i].used = 1;
+        g_obj[g_nobj] = tmp;
+        g_nobj++;
+        return 1;
+    }
+    return 0;
+}
+
 static int load_library(const char* path) {
     for (int i = 0; i < g_nlib; i++) if (strcmp(g_lib[i].path, path) == 0) return i;
     if (g_nlib >= MAX_LIB) return -1;
@@ -288,8 +361,56 @@ static const char* lib_paths[] = {
     "/lib/x86_64-linux-gnu/%s", "/usr/lib/x86_64-linux-gnu/%s",
     "/lib64/%s", "/usr/lib64/%s", "/lib/%s", "/usr/lib/%s",
 };
+// GNU ld スクリプト (libm.a など) を解釈して中の .a を読み込む
+static int load_ld_script(const char* path) {
+    size_t sz = 0;
+    unsigned char* d = read_file(path, &sz);
+    if (!d) return -1;
+    // "/*" で始まるテキストか確認
+    if (sz < 2 || d[0] != '/' || d[1] != '*') { free(d); return -1; }
+    int loaded = 0;
+    char* txt = (char*)d;
+    for (size_t i = 0; i + 1 < sz; i++) {
+        if (txt[i] != '/' ) continue;
+        // 絶対パスらしき .a を抽出
+        size_t j = i;
+        char buf[512];
+        int n = 0;
+        while (j < sz && n < 500 && txt[j] != ' ' && txt[j] != ')' && txt[j] != '\n' &&
+               txt[j] != '\r' && txt[j] != '\t') buf[n++] = txt[j++];
+        buf[n] = '\0';
+        if (n > 3 && strstr(buf, ".a") && buf[0] == '/') {
+            FILE* tf = fopen(buf, "rb");
+            if (tf) {
+                fclose(tf);
+                if (load_archive(buf) == 0) loaded++;
+            }
+        }
+        if (n > 0) i = j - 1;
+    }
+    free(d);
+    return loaded > 0 ? 0 : -1;
+}
+
 static int load_named_library(const char* name) {
     char fname[256];
+    // -static: 明示指定された .a は既に静的リンクされる。システム既定の
+    // ライブラリは libc とシンボル互換性が崩れるため .so を使う。
+    if (0 && g_prefer_static && strcmp(name, "c") != 0) {
+        static const char* apaths[] = {
+            "/usr/lib/x86_64-linux-gnu/lib%s.a", "/usr/lib/lib%s.a",
+            "/usr/lib64/lib%s.a", "/lib/x86_64-linux-gnu/lib%s.a",
+        };
+        for (int i = 0; i < (int)(sizeof(apaths)/sizeof(apaths[0])); i++) {
+            char path[512];
+            snprintf(path, sizeof(path), apaths[i], name);
+            FILE* f = fopen(path, "rb");
+            if (!f) continue;
+            fclose(f);
+            if (load_archive(path) == 0) return 0;
+            if (load_ld_script(path) == 0) return 0;
+        }
+    }
     static const char* vers[] = { "", ".6", ".1", ".0" };
     for (int v = 0; v < 4; v++) {
         if (v == 0) snprintf(fname, sizeof(fname), "lib%s.so", name);
@@ -304,6 +425,7 @@ static int load_named_library(const char* name) {
 }
 void link_set_pie(int on) { g_pie = on; }
 void link_set_shared(int on) { g_shared = on; }
+void link_set_prefer_static(int on) { g_prefer_static = on; }
 void link_set_default_libraries(void) {
     link_add_library("m");
     link_add_library("gcc_s");
@@ -357,12 +479,21 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             FILE* f = fopen(objs[i], "rb");
             if (f) {
                 unsigned char h[18];
-                if (fread(h, 1, 18, f) == 18 && memcmp(h, "\177ELF", 4) == 0)
-                    et = h[16] | (h[17] << 8);
+                size_t got = fread(h, 1, 18, f);
+                if (got >= 8 && memcmp(h, "!<arch>\n", 8) == 0) et = -2;
+                else if (got == 18 && memcmp(h, "\177ELF", 4) == 0) et = h[16] | (h[17] << 8);
                 fclose(f);
             }
         }
+        if (et == -2) {   // .a アーカイブ
+            if (load_archive(objs[i]) != 0) {
+                diag_error(0, 0, "cannot read archive '%s'", objs[i]);
+                return 1;
+            }
+            continue;
+        }
         if (et == 3) {   // ET_DYN = 共有ライブラリ
+            g_have_dynlib = 1;
             if (load_library(objs[i]) < 0) {
                 diag_error(0, 0, "cannot load shared library '%s'", objs[i]);
                 return 1;
@@ -374,6 +505,27 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
     load_named_library("c");
     for (int i = 0; i < g_nextra; i++) load_named_library(g_extra_libs[i]);
+
+    // ---- アーカイブからの取り込み (未定義シンボルを満たすメンバーだけ) ----
+    if (g_narch > 0) {
+        for (int pass = 0; pass < 32; pass++) {
+            int changed = 0;
+            for (int oi = 0; oi < g_nobj; oi++) {
+                Obj* o = &g_obj[oi];
+                for (int k = 1; k < o->nsyms; k++) {
+                    Sym* s = &o->syms[k];
+                    if (s->st_shndx != SHN_UNDEF) continue;
+                    int bind = s->st_info >> 4;
+                    if (bind != STB_GLOBAL && bind != STB_WEAK) continue;
+                    const char* nm = o->strtab + s->st_name;
+                    Gsym* ex = sym_find(nm);
+                    if (ex && ex->defined) continue;
+                    if (archive_pull(nm)) changed = 1;
+                }
+            }
+            if (!changed) break;
+        }
+    }
 
     // ---- セクション内オフセットの決定 ----
     long t = 0, r = 0, d = 0, b = 0;
@@ -595,7 +747,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     int n_import = 0;
     // 共有ライブラリでは定義済みグローバルも .dynsym に輸出する
     int n_export = 0;
-    if (shared) {
+    if (shared || g_have_dynlib) {
         for (int i = 0; i < g_nsym; i++) {
             Gsym* g = &g_sym[i];
             if (!g->defined) continue;
@@ -718,6 +870,23 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
+    // ---- 出力セクション番号 (シンボルの st_shndx とセクションヘッダで使う) ----
+    int sh_interp = 0, sh_dynstr = 0, sh_dynsym = 0, sh_reladyn = 0, sh_hash = 0;
+    int sh_plt = 0, sh_text = 0, sh_rodata = 0, sh_dynamic = 0, sh_got = 0;
+    int sh_data = 0, sh_bss = 0, sh_tdata = 0, sh_tbss = 0, sh_shstr = 0;
+    {
+        int n = 1;   // 0 は SHT_NULL
+        if (!shared) sh_interp = n++;
+        sh_dynstr = n++; sh_dynsym = n++; sh_reladyn = n++; sh_hash = n++;
+        sh_plt = n++; sh_text = n++; sh_rodata = n++;
+        sh_dynamic = n++; sh_got = n++; sh_data = n++; sh_bss = n++;
+        if (tls_memsz) { sh_tdata = n++; sh_tbss = n++; }
+        sh_shstr = n++;
+    }
+    #define SEC_INDEX(sec_) ((sec_) == SEC_TEXT ? sh_text : (sec_) == SEC_RODATA ? sh_rodata : \
+                             (sec_) == SEC_DATA ? sh_data : (sec_) == SEC_BSS ? sh_bss : \
+                             (sec_) == SEC_TDATA ? sh_tdata : (sec_) == SEC_TBSS ? sh_tbss : sh_rodata)
+
     // ---- バッファ ----
     unsigned char* rx = xcalloc((size_t)rx_end + 64, 1);
     unsigned char* rw = xcalloc((size_t)rw_memsz + 64, 1);
@@ -751,7 +920,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 int t = g->is_func ? STT_FUNC : STT_OBJECT;
                 if (g->sec == SEC_TDATA || g->sec == SEC_TBSS) t = 6 /*STT_TLS*/;
                 s->st_info = (unsigned char)((STB_GLOBAL << 4) | t);
-                s->st_shndx = 1;          // SHN_UNDEF 以外 = 定義済み
+                s->st_shndx = (uint16_t)SEC_INDEX(g->sec);   // 非 UNDEF = 定義済み
                 s->st_value = g->vaddr;
                 s->st_size = (uint64_t)(g->size > 0 ? g->size : 0);
                 continue;
@@ -766,7 +935,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             }
             s->st_name = (uint32_t)off2;
             s->st_info = (unsigned char)((STB_GLOBAL << 4) | (g->copy_off >= 0 ? STT_OBJECT : STT_FUNC));
-            s->st_shndx = g->copy_off >= 0 ? 2 : 0;   // 2 = .bss (下で上書き)
+            s->st_shndx = g->copy_off >= 0 ? (uint16_t)sh_bss : 0;
             s->st_value = g->copy_off >= 0 ? v_bss + (uint64_t)g->copy_off : 0;
             s->st_size = (uint64_t)(g->size > 0 ? g->size : 0);
             idx = g->dynidx;
@@ -784,7 +953,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             if (g->copy_off >= 0) {
                 // COPY 先は実行ファイル内の .bss。SHN_ABS だとベースが加算されないので
                 // 非 UNDEF の適当なセクション番号にしておく (glibc は r_offset を使う)
-                ds[g->dynidx].st_shndx = 1;
+                ds[g->dynidx].st_shndx = (uint16_t)sh_bss;
                 ds[g->dynidx].st_value = v_bss + (uint64_t)g->copy_off;
             }
         }
@@ -839,13 +1008,19 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             ra[k].r_addend = 0; k++;
         }
         if (g_pie) {
-            // 定義済み GOT スロットの RELATIVE
+            // 定義済み GOT スロット: 共有ライブラリでは GLOB_DAT (差し替え可能)、
+            // 実行ファイルでは RELATIVE
             for (int i = 0; i < g_nsym; i++) {
                 Gsym* g = &g_sym[i];
                 if (!g->defined || g->got < 0) continue;
                 ra[k].r_offset = v_got + (uint64_t)(8 * (3 + g->got));
-                ra[k].r_info = R_X86_64_RELATIVE;
-                ra[k].r_addend = (int64_t)g->vaddr;
+                if (shared && g->dynidx > 0) {
+                    ra[k].r_info = ((uint64_t)(uint32_t)g->dynidx << 32) | R_X86_64_GLOB_DAT;
+                    ra[k].r_addend = 0;
+                } else {
+                    ra[k].r_info = R_X86_64_RELATIVE;
+                    ra[k].r_addend = (int64_t)g->vaddr;
+                }
                 k++;
             }
             // ローカルシンボル GOT の RELATIVE
@@ -1075,7 +1250,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
 
         // 定義済みシンボルの GOT スロットはリンク時に直接埋める (非 PIE なので可能)
-        if (!g_pie)
+        if (!g_pie && !shared)
             for (int i = 0; i < g_nsym; i++)
                 if (g_sym[i].defined && g_sym[i].got >= 0)
                     got[3 + g_sym[i].got] = g_sym[i].vaddr;
@@ -1226,9 +1401,36 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
 
     // ---- ファイル書き出し ----
     long total = rw_base - RX + (uint64_t)rw_filesz;
-    // デバッガ/ツール向けに空のセクションヘッダ (SHT_NULL) を 1 個だけ置く
+
+    // ---- セクションヘッダ + .shstrtab ----
+    static char shstr[1024];
+    int shstr_len = 0;
+    shstr[shstr_len++] = '\0';
+    int nm_interp = 0, nm_dynstr = 0, nm_dynsym = 0, nm_reladyn = 0, nm_hash = 0;
+    int nm_plt = 0, nm_text = 0, nm_rodata = 0, nm_dynamic = 0, nm_got = 0;
+    int nm_data = 0, nm_bss = 0, nm_tdata = 0, nm_tbss = 0, nm_shstr = 0;
+    #define ADD_NAME(var, str) do { var = shstr_len; \
+        memcpy(shstr + shstr_len, (str), strlen(str) + 1); shstr_len += (int)strlen(str) + 1; } while (0)
+    if (!shared) ADD_NAME(nm_interp, ".interp");
+    ADD_NAME(nm_dynstr, ".dynstr");
+    ADD_NAME(nm_dynsym, ".dynsym");
+    ADD_NAME(nm_reladyn, ".rela.dyn");
+    ADD_NAME(nm_hash, ".hash");
+    ADD_NAME(nm_plt, ".plt");
+    ADD_NAME(nm_text, ".text");
+    ADD_NAME(nm_rodata, ".rodata");
+    ADD_NAME(nm_dynamic, ".dynamic");
+    ADD_NAME(nm_got, ".got");
+    ADD_NAME(nm_data, ".data");
+    ADD_NAME(nm_bss, ".bss");
+    if (tls_memsz) { ADD_NAME(nm_tdata, ".tdata"); ADD_NAME(nm_tbss, ".tbss"); }
+    ADD_NAME(nm_shstr, ".shstrtab");
+
+    long shstr_off = (long)align_up((uint64_t)total, 8);
+    total = shstr_off + shstr_len;
     long sh_off = (long)align_up((uint64_t)total, 8);
-    total = sh_off + 64;
+    int nsec = sh_shstr + 1;
+    total = sh_off + (long)nsec * 64;
     unsigned char* img = xcalloc((size_t)total, 1);
     memcpy(img, rx, (size_t)rx_end);
     memcpy(img + (rw_base - RX), rw, (size_t)rw_filesz);
@@ -1246,8 +1448,78 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     eh->e_ehsize = (uint16_t)sizeof(Ehdr);
     eh->e_phentsize = (uint16_t)sizeof(Phdr);
     eh->e_shentsize = 64;
-    eh->e_shnum = 1;
-    eh->e_shstrndx = 0;
+    eh->e_shnum = (uint16_t)nsec;
+    eh->e_shstrndx = (uint16_t)sh_shstr;
+
+    memcpy(img + shstr_off, shstr, (size_t)shstr_len);
+    {
+        Shdr* sh = (Shdr*)(img + sh_off);
+        memset(sh, 0, (size_t)nsec * sizeof(Shdr));
+        int i = 1;
+        if (!shared) {
+            sh[i].sh_name = (uint32_t)nm_interp; sh[i].sh_type = SHT_PROGBITS;
+            sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_interp;
+            sh[i].sh_offset = (uint64_t)interp_off; sh[i].sh_size = (uint64_t)interp_size;
+            sh[i].sh_addralign = 1; i++;
+        }
+        sh[i].sh_name = (uint32_t)nm_dynstr; sh[i].sh_type = SHT_STRTAB;
+        sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_dynstr;
+        sh[i].sh_offset = (uint64_t)dynstr_off; sh[i].sh_size = (uint64_t)g_dynstr_len; i++;
+        sh[i].sh_name = (uint32_t)nm_dynsym; sh[i].sh_type = SHT_DYNSYM;
+        sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_dynsym;
+        sh[i].sh_offset = (uint64_t)dynsym_off; sh[i].sh_size = (uint64_t)dynsym_size;
+        sh[i].sh_link = (uint32_t)sh_dynstr; sh[i].sh_info = 1;
+        sh[i].sh_addralign = 8; sh[i].sh_entsize = 24; i++;
+        sh[i].sh_name = (uint32_t)nm_reladyn; sh[i].sh_type = SHT_RELA;
+        sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_reladyn;
+        sh[i].sh_offset = (uint64_t)reladyn_off; sh[i].sh_size = (uint64_t)reladyn_size;
+        sh[i].sh_link = (uint32_t)sh_dynsym; sh[i].sh_addralign = 8; sh[i].sh_entsize = 24; i++;
+        sh[i].sh_name = (uint32_t)nm_hash; sh[i].sh_type = SHT_HASH;
+        sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_hash;
+        sh[i].sh_offset = (uint64_t)hash_off; sh[i].sh_size = (uint64_t)hash_size;
+        sh[i].sh_link = (uint32_t)sh_dynsym; sh[i].sh_addralign = 4; sh[i].sh_entsize = 4; i++;
+        sh[i].sh_name = (uint32_t)nm_plt; sh[i].sh_type = SHT_PROGBITS;
+        sh[i].sh_flags = SHF_ALLOC | SHF_EXECINSTR; sh[i].sh_addr = v_plt;
+        sh[i].sh_offset = (uint64_t)plt_off; sh[i].sh_size = (uint64_t)plt_size;
+        sh[i].sh_addralign = 16; i++;
+        sh[i].sh_name = (uint32_t)nm_text; sh[i].sh_type = SHT_PROGBITS;
+        sh[i].sh_flags = SHF_ALLOC | SHF_EXECINSTR; sh[i].sh_addr = v_text;
+        sh[i].sh_offset = (uint64_t)text_off; sh[i].sh_size = (uint64_t)text_size;
+        sh[i].sh_addralign = 16; i++;
+        sh[i].sh_name = (uint32_t)nm_rodata; sh[i].sh_type = SHT_PROGBITS;
+        sh[i].sh_flags = SHF_ALLOC; sh[i].sh_addr = v_rodata;
+        sh[i].sh_offset = (uint64_t)rodata_off; sh[i].sh_size = (uint64_t)rodata_size;
+        sh[i].sh_addralign = 16; i++;
+        sh[i].sh_name = (uint32_t)nm_dynamic; sh[i].sh_type = SHT_DYNAMIC;
+        sh[i].sh_flags = SHF_ALLOC | SHF_WRITE; sh[i].sh_addr = v_dynamic;
+        sh[i].sh_offset = (uint64_t)(rw_base - RX); sh[i].sh_size = (uint64_t)(dynn * 16);
+        sh[i].sh_link = (uint32_t)sh_dynstr; sh[i].sh_addralign = 8; sh[i].sh_entsize = 16; i++;
+        sh[i].sh_name = (uint32_t)nm_got; sh[i].sh_type = SHT_PROGBITS;
+        sh[i].sh_flags = SHF_ALLOC | SHF_WRITE; sh[i].sh_addr = v_got;
+        sh[i].sh_offset = (uint64_t)(rw_base - RX + got_off); sh[i].sh_size = (uint64_t)got_size;
+        sh[i].sh_addralign = 8; sh[i].sh_entsize = 8; i++;
+        sh[i].sh_name = (uint32_t)nm_data; sh[i].sh_type = SHT_PROGBITS;
+        sh[i].sh_flags = SHF_ALLOC | SHF_WRITE; sh[i].sh_addr = v_data;
+        sh[i].sh_offset = (uint64_t)(rw_base - RX + data_off); sh[i].sh_size = (uint64_t)data_size;
+        sh[i].sh_addralign = (uint64_t)max_ad; i++;
+        sh[i].sh_name = (uint32_t)nm_bss; sh[i].sh_type = SHT_NOBITS;
+        sh[i].sh_flags = SHF_ALLOC | SHF_WRITE; sh[i].sh_addr = v_bss;
+        sh[i].sh_offset = (uint64_t)(rw_base - RX + bss_off); sh[i].sh_size = (uint64_t)bss_size;
+        sh[i].sh_addralign = (uint64_t)max_ab; i++;
+        if (tls_memsz) {
+            sh[i].sh_name = (uint32_t)nm_tdata; sh[i].sh_type = SHT_PROGBITS;
+            sh[i].sh_flags = SHF_ALLOC | SHF_WRITE | SHF_TLS; sh[i].sh_addr = v_tdata;
+            sh[i].sh_offset = (uint64_t)(rw_base - RX + tdata_off); sh[i].sh_size = (uint64_t)tdata_size;
+            sh[i].sh_addralign = tls_align; i++;
+            sh[i].sh_name = (uint32_t)nm_tbss; sh[i].sh_type = SHT_NOBITS;
+            sh[i].sh_flags = SHF_ALLOC | SHF_WRITE | SHF_TLS; sh[i].sh_addr = v_tbss;
+            sh[i].sh_offset = (uint64_t)(rw_base - RX + tbss_off); sh[i].sh_size = (uint64_t)tbss_size;
+            sh[i].sh_addralign = tls_align; i++;
+        }
+        sh[i].sh_name = (uint32_t)nm_shstr; sh[i].sh_type = SHT_STRTAB;
+        sh[i].sh_offset = (uint64_t)shstr_off; sh[i].sh_size = (uint64_t)shstr_len;
+        sh[i].sh_addralign = 1;
+    }
 
     Phdr* ph = (Phdr*)(img + 64);
     int nph = 0;
