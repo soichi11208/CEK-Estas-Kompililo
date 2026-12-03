@@ -43,6 +43,6 @@
 #define LLONG_WIDTH 64
 #define ULLONG_WIDTH 64
 
-#define BITINT_MAXWIDTH 64
+#define BITINT_MAXWIDTH 128
 
 /* C23: CHAR_MIN/MAX は符号で変わる(CHAR_MIN は上で定義済み) */

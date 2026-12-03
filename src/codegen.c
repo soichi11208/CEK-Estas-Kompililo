@@ -8,6 +8,7 @@
 typedef struct { InitItem* items; int n; int pos; } InitCur;
 
 static int td_field_index(TypeDef* td, const char* name);
+static bool is_i128_ty(Type* t);
 
 // 構造体型ID解決(前方宣言 typedef は本体定義後に名前で引き直す)
 static int struct_id_of(Type* t) {
@@ -662,10 +663,148 @@ static long long half_bits(double d) {
     return (long long)(sign | r);
 }
 
+
+// ---- 128bit 定数式の評価 (符号なしペア) ----
+static bool const_eval_u128(Expr* e, unsigned long long* lo, unsigned long long* hi);
+static bool ce128_scalar(Expr* e, unsigned long long* lo, unsigned long long* hi) {
+    if (is_i128_ty(e->ty)) return const_eval_u128(e, lo, hi);
+    if (e->ty && is_flt_ty(e->ty)) {   // 浮動小数 → 整数 (0 方向)
+        long double d;
+        if (!const_eval_ld(e, &d)) return false;
+        if (d != d || d >= 1.70141183460469231731687303715884105728e38L ||
+            d <= -1.70141183460469231731687303715884105728e38L) { *lo = 0; *hi = 0; return true; }
+        bool neg = d < 0;
+        if (neg) d = -d;
+        unsigned long long hi_v = 0, lo_v = 0;
+        if (d > 0) {
+            long double scale = 18446744073709551616.0L;   // 2^64
+            long double hi_f = floorl(d / scale);
+            long double lo_f = d - hi_f * scale;
+            hi_v = (unsigned long long)hi_f;
+            lo_v = (unsigned long long)lo_f;
+        }
+        if (neg) { lo_v = ~lo_v; hi_v = ~hi_v; lo_v += 1; if (lo_v == 0) hi_v += 1; }
+        *lo = lo_v; *hi = hi_v;
+        return true;
+    }
+    int64_t v = 0;
+    if (!const_eval(e, &v)) return false;
+    *lo = (unsigned long long)v;
+    *hi = (v < 0) ? ~0ULL : 0ULL;
+    return true;
+}
+static bool const_eval_u128(Expr* e, unsigned long long* lo, unsigned long long* hi) {
+    if (!e) { *lo = 0; *hi = 0; return true; }
+    switch (e->kind) {
+    case NK_INT:
+        *lo = (unsigned long long)e->u.int_v;
+        *hi = (e->u.int_v < 0) ? ~0ULL : 0ULL;
+        return true;
+    case NK_CHAR: *lo = (unsigned long long)e->u.char_v; *hi = (e->u.char_v < 0) ? ~0ULL : 0ULL; return true;
+    case NK_BOOL: *lo = 1; *hi = 0; return true;
+    case NK_NULL: *lo = 0; *hi = 0; return true;
+    case NK_CAST: {
+        Expr* op = e->u.sizeof_e.e;
+        if (!ce128_scalar(op, lo, hi)) return false;
+        // 対象の幅へ切り詰め
+        Type* dst = e->cast_ty ? e->cast_ty : e->ty;
+        if (dst && is_i128_ty(dst)) return true;
+        int bytes = dst ? ty_size(dst) : 8;
+        if (bytes < 1) bytes = 1;
+        if (bytes < 8) {
+            unsigned long long mask = (1ULL << (bytes * 8)) - 1;
+            *lo &= mask;
+            bool sgn = ty_is_signed(dst) && ((*lo >> (bytes * 8 - 1)) & 1);
+            *hi = sgn ? ~0ULL : 0ULL;
+            if (sgn) *lo |= ~mask;
+        } else if (bytes == 8) {
+            *hi = ty_is_signed(dst) && ((*lo >> 63) & 1) ? ~0ULL : 0ULL;
+        }
+        return true;
+    }
+    case NK_UNARY: {
+        unsigned long long a, b;
+        if (!const_eval_u128(e->u.un.e, &a, &b)) return false;
+        switch (e->u.un.op) {
+        case OP_NEG: *lo = ~a + 1; *hi = ~b + ((*lo == 0) ? 1 : 0); return true;
+        case OP_BIT_NOT: *lo = ~a; *hi = ~b; return true;
+        case OP_NOT: *lo = (a == 0 && b == 0) ? 0 : 1; *hi = 0; return true;
+        default: return false;
+        }
+    }
+    case NK_BIN: {
+        unsigned long long al, ah, bl, bh;
+        if (!const_eval_u128(e->u.bin.l, &al, &ah)) return false;
+        if (!const_eval_u128(e->u.bin.r, &bl, &bh)) return false;
+        switch (e->u.bin.op) {
+        case OP_ADD: {
+            unsigned long long l = al + bl;
+            *hi = ah + bh + (l < al ? 1 : 0);
+            *lo = l; return true;
+        }
+        case OP_SUB: {
+            unsigned long long l = al - bl;
+            *hi = ah - bh - (al < bl ? 1 : 0);
+            *lo = l; return true;
+        }
+        case OP_MUL: {
+            // 下位 128bit のみ
+            unsigned long long a0 = al & 0xffffffffULL, a1 = al >> 32;
+            unsigned long long b0 = bl & 0xffffffffULL, b1 = bl >> 32;
+            unsigned long long p00 = a0 * b0, p01 = a0 * b1, p10 = a1 * b0, p11 = a1 * b1;
+            unsigned long long mid = (p00 >> 32) + (p01 & 0xffffffffULL) + (p10 & 0xffffffffULL);
+            *lo = (p00 & 0xffffffffULL) | (mid << 32);
+            *hi = p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32) + al * bh + ah * bl;
+            return true;
+        }
+        case OP_BIT_AND: *lo = al & bl; *hi = ah & bh; return true;
+        case OP_BIT_OR:  *lo = al | bl; *hi = ah | bh; return true;
+        case OP_BIT_XOR: *lo = al ^ bl; *hi = ah ^ bh; return true;
+        case OP_SHL: {
+            unsigned long long n = bl & 127;
+            if (n == 0) { *lo = al; *hi = ah; }
+            else if (n < 64) { *lo = al << n; *hi = (ah << n) | (al >> (64 - n)); }
+            else { *lo = 0; *hi = al << (n - 64); }
+            return true;
+        }
+        case OP_SHR: {
+            unsigned long long n = bl & 127;
+            if (n == 0) { *lo = al; *hi = ah; }
+            else if (n < 64) { *lo = (al >> n) | (ah << (64 - n)); *hi = ah >> n; }
+            else { *lo = ah >> (n - 64); *hi = 0; }
+            return true;
+        }
+        case OP_EQ: *lo = (al == bl && ah == bh); *hi = 0; return true;
+        case OP_NE: *lo = !(al == bl && ah == bh); *hi = 0; return true;
+        case OP_LOG_AND: *lo = ((al | ah) != 0) && ((bl | bh) != 0); *hi = 0; return true;
+        case OP_LOG_OR:  *lo = ((al | ah) != 0) || ((bl | bh) != 0); *hi = 0; return true;
+        default: return false;
+        }
+    }
+    case NK_TERNARY: {
+        bool c;
+        if (!const_eval_truth(e->u.ternary.cond, &c)) return false;
+        return const_eval_u128(c ? e->u.ternary.then_ : e->u.ternary.else_, lo, hi);
+    }
+    default:
+        return ce128_scalar(e, lo, hi);
+    }
+}
+
 static void emit_ginit_scalar(Type* t, int off, Expr* v) {
     int sz = ty_size(t);
     if (sz <= 0) sz = 8;
     if (!v) return;
+    if (is_i128_ty(t)) {   // 128bit: 下位/上位ワードを 8 バイトずつ
+        unsigned long long lo = 0, hi = 0;
+        if (!const_eval_u128(v, &lo, &hi)) {
+            diag_error(v->line, v->col, "cannot evaluate 128-bit initializer at compile time");
+            return;
+        }
+        gwrite_add(off, 8, (long long)lo, NULL);
+        gwrite_add(off + 8, 8, (long long)hi, NULL);
+        return;
+    }
     if (v->kind == NK_STR && t && t->kind == T_ARRAY) {
         const char* str = v->u.str.bytes;
         int n = v->u.str.length;
@@ -1075,6 +1214,7 @@ static void gen_addr_ident(const char* name) { gen_addr_slot(name, 0); }
 
 static void normalize_bitint(Type* t, const char* reg) {
     if (!t || t->kind != T_BITINT || t->bit_width == 64) return;
+    if (ty_size(t) > 8) return;   // 128bit は i128 側で正規化する
     int shift = 64 - t->bit_width;
     emit("\tshlq\t$%d, %%%s", shift, reg);
     emit(t->is_signed ? "\tsarq\t$%d, %%%s" : "\tshrq\t$%d, %%%s", shift, reg);
@@ -1118,6 +1258,8 @@ static void gen_val_ident(Expr* e) {
 // 格納先(%rax)を計算する。lvalue ならそのアドレス、代入は別途処理。
 static void gen_addr(Expr* e);
 static void gen_expr(Expr* e);      // 整数→%rax / 浮動→%xmm0 (型を見て分岐)
+static void gen_expr_i128(Expr* e); // 128bit 整数→%rax(下位)/%rdx(上位)
+static bool is_i128_ty(Type* t);
 static void gen_expr_int(Expr* e);  // 整数として %rax
 static void gen_expr_flt(Expr* e);  // 浮動として %xmm0
 static void gen_expr_ld(Expr* e);   // long double として %st(0) (80bit)
@@ -1556,6 +1698,11 @@ static void gen_call(Expr* e) {
         argument_types[i] = type;
         if (is_cplx_ty(type)) ncplx++;
         if (is_x87_ty(type)) { locations[i] = -1 - nstack++; continue; }   // X87 は常にメモリ
+        if (is_i128_ty(type)) {   // 128bit は GP 2 個を消費する
+            if (ngp + 1 < 6) { locations[i] = ngp; ngp += 2; }
+            else { locations[i] = -1 - nstack++; ngp = 6; }
+            continue;
+        }
         if (passes_in_xmm(type) && nflt < 8) locations[i] = nflt++;
         else if (!passes_in_xmm(type) && ngp < 6) locations[i] = ngp++;
         else locations[i] = -1 - nstack++;
@@ -1566,7 +1713,7 @@ static void gen_call(Expr* e) {
         int soff = 0;
         for (int i = 0; i < n; i++) {
             if (locations[i] >= 0) { stack_off[i] = -1; stack_sz[i] = 0; continue; }
-            int ssz = is_x87_ty(argument_types[i]) ? 16 : 8;
+            int ssz = (is_x87_ty(argument_types[i]) || is_i128_ty(argument_types[i])) ? 16 : 8;
             soff = (soff + ssz - 1) & ~(ssz - 1);
             stack_off[i] = soff;
             stack_sz[i] = ssz;
@@ -1622,6 +1769,12 @@ static void gen_call(Expr* e) {
             sp_push_rax();   // 以降の引数評価で rsp が動くため値(絶対アドレス)を保存
             pushed += 8;
             cplx_next += 32;
+        } else if (is_i128_ty(type)) {
+            gen_expr_i128(a);
+            emit("\tpushq\t%%rdx");
+            emit("\tpushq\t%%rax");
+            g_sp_depth += 16;
+            pushed += 16;
         } else if (is_x87_ty(type)) {
             gen_expr_ld(a);
             emit("\tsubq\t$16, %%rsp");
@@ -1657,6 +1810,7 @@ static void gen_call(Expr* e) {
         for (int i = n - 1; i >= 0; i--) {
             stage[i] = acc;
             if (is_cplx_ty(argument_types[i])) acc += 8;
+            else if (is_i128_ty(argument_types[i])) acc += 16;
             else acc += is_x87_ty(argument_types[i]) ? 16 : 8;
         }
     }
@@ -1664,7 +1818,10 @@ static void gen_call(Expr* e) {
     for (int i = 0; i < n; i++) {
         int location = locations[i];
         if (location < 0) continue;
-        if (passes_in_xmm(argument_types[i]))
+        if (is_i128_ty(argument_types[i])) {
+            emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
+            emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, argreg[location + 1]);
+        } else if (passes_in_xmm(argument_types[i]))
             emit("\tmovq\t%d(%%rsp), %%xmm%d", stage[i], location);
         else
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
@@ -1930,6 +2087,14 @@ static void gen_floating_truth(const char* value) {
 }
 
 static void gen_truth(Expr* e) {
+    if (e->ty && is_i128_ty(e->ty)) {   // 128bit: 両ワードの論理和を 0/1 に
+        gen_expr_i128(e);
+        emit("\torq\t%%rdx, %%rax");
+        emit("\ttestq\t%%rax, %%rax");
+        emit("\tsetne\t%%al");
+        emit("\tmovzbq\t%%al, %%rax");
+        return;
+    }
     if (is_cplx_ty(e->ty)) {
         gen_expr_cplx(e);
         emit("\txorpd\t%%xmm2, %%xmm2");
@@ -2008,6 +2173,12 @@ static void gen_real_as_integer(Type* target) {
 static void gen_integer_conversion(Expr* operand, Type* target) {
     if (target && target->kind == T_BOOL) {
         gen_truth(operand);
+        return;
+    }
+    if (operand && operand->ty && is_i128_ty(operand->ty)) {
+        // 128bit 源: 下位ワードを取り出して対象型へ切り詰め/拡張
+        gen_expr_i128(operand);
+        convert_integer_rax(target);
         return;
     }
     if (!is_integer_type(target) || !is_flt_ty(operand->ty)) {
@@ -2203,6 +2374,10 @@ static void gen_mixed_compound_assignment(Expr* e, Op op) {
 }
 
 static void gen_expr_int(Expr* e) {
+    if (e && e->ty && is_i128_ty(e->ty)) {   // 128bit 値は下位ワードだけを返す
+        gen_expr_i128(e);
+        return;
+    }
     switch (e->kind) {
     case NK_INT: emit("\tmovq\t$%ld, %%rax", (long)e->u.int_v); return;
     case NK_CHAR: emit("\tmovq\t$%ld, %%rax", (long)e->u.char_v); return;
@@ -2470,6 +2645,13 @@ static void gen_expr_int(Expr* e) {
         if (op == OP_COMMA) {   // 左を評価(捨て)て右の値
             gen_expr(e->u.bin.l);
             gen_expr_int(e->u.bin.r);
+            return;
+        }
+        // 128bit オペランドの比較・論理演算は 128bit 経路で (結果は %rax に 0/1)
+        if ((is_i128_ty(e->u.bin.l->ty) || is_i128_ty(e->u.bin.r->ty)) &&
+            (op == OP_EQ || op == OP_NE || op == OP_LT || op == OP_LE || op == OP_GT ||
+             op == OP_GE || op == OP_LOG_AND || op == OP_LOG_OR)) {
+            gen_expr_i128(e);
             return;
         }
         // 論理演算は短絡評価
@@ -2779,6 +2961,15 @@ static void gen_expr_flt(Expr* e) {
         gen_expr_cplx(e);   // 該当成分が %xmm0 に入る
         return;
     case NK_CAST:
+        if (e->u.sizeof_e.e->ty && is_i128_ty(e->u.sizeof_e.e->ty)) {
+            // 128bit 整数 → 浮動小数 (libgcc)
+            gen_expr_i128(e->u.sizeof_e.e);
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tmovq\t%%rdx, %%rsi");
+            emit(ty_is_signed(e->u.sizeof_e.e->ty) ? "\tcall\t__floattidf" : "\tcall\t__floatuntidf");
+            if (e->ty->kind == T_FLOAT) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+            return;
+        }
         if (e->u.sizeof_e.e->ty && cplx_ld_elem(e->u.sizeof_e.e->ty)) {
             gen_expr_cld(e->u.sizeof_e.e);
             emit("\tfldt\t(%%rax)");
@@ -3020,7 +3211,13 @@ static void gen_expr_ld(Expr* e) {
         return;
     case NK_CAST: {
         Expr* src = e->u.sizeof_e.e;
-        if (is_integer_type(src->ty)) {
+        if (src->ty && is_i128_ty(src->ty)) {
+            // 128bit → long double (libgcc: 結果は %st(0))
+            gen_expr_i128(src);
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tmovq\t%%rdx, %%rsi");
+            emit(ty_is_signed(src->ty) ? "\tcall\t__floattixf" : "\tcall\t__floatuntixf");
+        } else if (is_integer_type(src->ty)) {
             gen_expr_int(src);
             ld_from_rax_int(src->ty);
         } else if (src->ty && cplx_ld_elem(src->ty)) {
@@ -3669,6 +3866,419 @@ static void gen_expr_cplx(Expr* e) {
 }
 
 // 統一ディスパッチ
+
+// ===================== 128bit 整数 (__int128 / _BitInt(65..128)) =====================
+// 値は %rax = 下位 64bit, %rdx = 上位 64bit。メモリ上は 16 バイト (lo, hi)。
+static bool is_i128_ty(Type* t) { return t && t->kind == T_BITINT && ty_size(t) > 8; }
+
+// N bit (_BitInt) への正規化。bit_width==128 なら何もしない。
+static void i128_norm(Type* t) {
+    if (!t || t->kind != T_BITINT || t->bit_width >= 128) return;
+    int n = t->bit_width;
+    if (n <= 64) {
+        if (n < 64) {
+            int sh = 64 - n;
+            emit("\tshlq\t$%d, %%rax", sh);
+            emit(t->is_signed ? "\tsarq\t$%d, %%rax" : "\tshrq\t$%d, %%rax", sh);
+        }
+        if (t->is_signed) { emit("\tmovq\t%%rax, %%rdx"); emit("\tsarq\t$63, %%rdx"); }
+        else emit("\txorl\t%%edx, %%edx");
+        return;
+    }
+    int k = 128 - n;   // 1..63
+    if (!t->is_signed) {
+        unsigned long long mask = (1ULL << (n - 64)) - 1;
+        emit("\tmovabsq\t$%llu, %%rcx", mask);
+        emit("\tandq\t%%rcx, %%rdx");
+        return;
+    }
+    // 符号拡張: 128bit 全体を k bit 左シフトしてから算術右シフト
+    emit("\tshldq\t$%d, %%rax, %%rdx", k);
+    emit("\tshlq\t$%d, %%rax", k);
+    emit("\tshrdq\t$%d, %%rdx, %%rax", k);
+    emit("\tsarq\t$%d, %%rdx", k);
+}
+
+// アドレス用レジスタが rax/rdx と衝突する場合は %r10 経由にする
+static const char* i128_addr_reg(const char* reg) {
+    if (strcmp(reg, "rax") == 0 || strcmp(reg, "rdx") == 0) {
+        emit("\tmovq\t%%%s, %%r10", reg);
+        return "r10";
+    }
+    return reg;
+}
+static void i128_load_mem(const char* reg) {   // %reg が指す 16B → rax:rdx
+    reg = i128_addr_reg(reg);
+    emit("\tmovq\t8(%%%s), %%rdx", reg);
+    emit("\tmovq\t(%%%s), %%rax", reg);
+}
+static void i128_store_mem(const char* reg) {  // rax:rdx → %reg が指す 16B
+    reg = i128_addr_reg(reg);
+    emit("\tmovq\t%%rax, (%%%s)", reg);
+    emit("\tmovq\t%%rdx, 8(%%%s)", reg);
+}
+static void i128_push(void) {
+    emit("\tpushq\t%%rdx");
+    emit("\tpushq\t%%rax");
+    g_sp_depth += 16;
+}
+static void i128_pop(const char* lo, const char* hi) {
+    emit("\tpopq\t%%%s", lo);
+    emit("\tpopq\t%%%s", hi);
+    g_sp_depth -= 16;
+}
+// rax の整数値を 128bit へ (src の符号で拡張)
+static void i128_extend_from(Type* src) {
+    if (src && ty_is_signed(src)) emit("\tcqto");
+    else emit("\txorl\t%%edx, %%edx");
+}
+// 比較: left(rax:rdx) と right(r11:rcx) を比べ、結果を %rax の 0/1 で返す
+static void i128_compare(Op op, bool is_signed) {
+    int l_true = new_label(), l_false = new_label(), l_end = new_label();
+    if (op == OP_EQ || op == OP_NE) {
+        emit("\tcmpq\t%%rcx, %%rdx");
+        emit("\tjne\t.L%d", l_false);
+        emit("\tcmpq\t%%r11, %%rax");
+        emit("\tjne\t.L%d", l_false);
+        if (op == OP_EQ) { emit("\tmovl\t$1, %%eax"); emit("\tjmp\t.L%d", l_end); }
+        else { emit("\tmovl\t$1, %%eax"); emit("\tjmp\t.L%d", l_end); }
+        emit(".L%d:", l_false);
+        emit("\txorl\t%%eax, %%eax");
+        emit(".L%d:", l_end);
+        if (op == OP_NE) emit("\txorl\t$1, %%eax");
+        return;
+    }
+    const char* hi_true = is_signed ? "jl" : "jb";
+    const char* hi_false = is_signed ? "jg" : "ja";
+    const char* lo_true = "jb";
+    switch (op) {
+    case OP_LT: hi_true = is_signed ? "jl" : "jb"; hi_false = is_signed ? "jg" : "ja"; lo_true = "jb"; break;
+    case OP_LE: hi_true = is_signed ? "jl" : "jb"; hi_false = is_signed ? "jg" : "ja"; lo_true = "jbe"; break;
+    case OP_GT: hi_true = is_signed ? "jg" : "ja"; hi_false = is_signed ? "jl" : "jb"; lo_true = "ja"; break;
+    case OP_GE: hi_true = is_signed ? "jg" : "ja"; hi_false = is_signed ? "jl" : "jb"; lo_true = "jae"; break;
+    default: break;
+    }
+    emit("\tcmpq\t%%rcx, %%rdx");        // 上位ワード
+    emit("\t%s\t.L%d", hi_true, l_true);
+    emit("\t%s\t.L%d", hi_false, l_false);
+    emit("\tcmpq\t%%r11, %%rax");        // 上位が等しい → 下位(符号なし)
+    emit("\t%s\t.L%d", lo_true, l_true);
+    emit("\tjmp\t.L%d", l_false);
+    emit(".L%d:", l_true);
+    emit("\tmovl\t$1, %%eax");
+    emit("\tjmp\t.L%d", l_end);
+    emit(".L%d:", l_false);
+    emit("\txorl\t%%eax, %%eax");
+    emit(".L%d:", l_end);
+}
+
+// 128bit 式を評価して %rax(lo) / %rdx(hi) に置く
+static void gen_expr_i128(Expr* e) {
+    if (!e) { emit("\txorl\t%%eax, %%eax"); emit("\txorl\t%%edx, %%edx"); return; }
+    switch (e->kind) {
+    case NK_INT: case NK_CHAR: case NK_BOOL: case NK_NULL: {
+        long long v = e->kind == NK_CHAR ? e->u.char_v : (e->kind == NK_INT ? e->u.int_v : (e->kind == NK_BOOL ? 1 : 0));
+        emit("\tmovq\t$%lld, %%rax", v);
+        i128_extend_from(e->kind == NK_CHAR ? e->ty : e->ty);
+        i128_norm(e->ty);
+        return;
+    }
+    case NK_FLOAT:   // 128bit 文脈の浮動小数リテラルは整数へ切り捨て
+        gen_expr_int(e);
+        i128_extend_from(e->ty);
+        return;
+    case NK_IDENT: case NK_FIELD: case NK_INDEX: case NK_COMPOUND: case NK_STR: case NK_WSTR: {
+        if (!is_i128_ty(e->ty)) {   // 64bit 以下の型: 値を読んで 128bit へ拡張
+            gen_expr_int(e);
+            i128_extend_from(e->ty);
+            return;
+        }
+        gen_addr(e);
+        i128_load_mem("rax");
+        return;
+    }
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_DEREF) {
+            gen_expr_int(e->u.un.e);          // rax = ポインタ
+            if (!is_i128_ty(e->ty)) {         // 64bit 以下の pointee
+                load_val_from_rax(e->ty);     // 値を %rdx へ (符号/ゼロ拡張済み)
+                emit("\tmovq\t%%rdx, %%rax");
+                i128_extend_from(e->ty);
+                return;
+            }
+            i128_load_mem("rax");
+            return;
+        }
+        if (op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC) {
+            gen_expr_i128(e->u.un.e);          // 旧値
+            i128_push();
+            gen_addr(e->u.un.e);
+            emit("\tmovq\t%%rax, %%r9");
+            i128_pop("rax", "rdx");
+            i128_push();
+            if (op == OP_INC || op == OP_POSTINC) { emit("\taddq\t$1, %%rax"); emit("\tadcq\t$0, %%rdx"); }
+            else { emit("\tsubq\t$1, %%rax"); emit("\tsbbq\t$0, %%rdx"); }
+            i128_norm(e->u.un.e->ty);
+            i128_store_mem("r9");
+            i128_pop("rax", "rdx");
+            if (op == OP_POSTINC || op == OP_POSTDEC) { /* 旧値のまま */ }
+            return;
+        }
+        if (op == OP_NEG) {
+            gen_expr_i128(e->u.un.e);
+            emit("\tnotq\t%%rax");
+            emit("\tnotq\t%%rdx");
+            emit("\taddq\t$1, %%rax");
+            emit("\tadcq\t$0, %%rdx");
+            i128_norm(e->ty);
+            return;
+        }
+        if (op == OP_BIT_NOT) {
+            gen_expr_i128(e->u.un.e);
+            emit("\tnotq\t%%rax");
+            emit("\tnotq\t%%rdx");
+            i128_norm(e->ty);
+            return;
+        }
+        if (op == OP_NOT) {
+            gen_expr_i128(e->u.un.e);
+            emit("\torq\t%%rdx, %%rax");
+            emit("\ttestq\t%%rax, %%rax");
+            emit("\tsete\t%%al");
+            emit("\tmovzbq\t%%al, %%rax");
+            emit("\txorl\t%%edx, %%edx");
+            return;
+        }
+        gen_expr_i128(e->u.un.e);
+        return;
+    }
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        Expr* l = e->u.bin.l;
+        Expr* r = e->u.bin.r;
+        if (op == OP_COMMA) { gen_expr(l); gen_expr_i128(r); return; }
+        if (op == OP_ASSIGN) {
+            gen_addr(l);
+            sp_push_rax();
+            gen_expr_i128(r);
+            i128_norm(l->ty);
+            sp_pop_reg("rcx");
+            i128_store_mem("rcx");
+            return;
+        }
+        if (op >= OP_ADD_ASSIGN && op <= OP_OR_ASSIGN) {
+            Op plain = op - OP_ADD_ASSIGN + OP_ADD;
+            gen_addr(l);
+            sp_push_rax();
+            gen_expr_i128(r);
+            emit("\tmovq\t%%rax, %%r11");
+            emit("\tmovq\t%%rdx, %%rcx");
+            sp_pop_reg("r9");
+            i128_load_mem("r9");
+            // rax:rdx = メモリ値, r11:rcx = 右辺
+            switch (plain) {
+            case OP_ADD: emit("\taddq\t%%r11, %%rax"); emit("\tadcq\t%%rcx, %%rdx"); break;
+            case OP_SUB: emit("\tsubq\t%%r11, %%rax"); emit("\tsbbq\t%%rcx, %%rdx"); break;
+            case OP_BIT_AND: emit("\tandq\t%%r11, %%rax"); emit("\tandq\t%%rcx, %%rdx"); break;
+            case OP_BIT_OR: emit("\torq\t%%r11, %%rax"); emit("\torq\t%%rcx, %%rdx"); break;
+            case OP_BIT_XOR: emit("\txorq\t%%r11, %%rax"); emit("\txorq\t%%rcx, %%rdx"); break;
+            case OP_MUL: case OP_DIV: case OP_MOD:
+                emit("\tmovq\t%%rax, %%rdi"); emit("\tmovq\t%%rdx, %%rsi");
+                emit("\tmovq\t%%r11, %%rdx"); emit("\tmovq\t%%rcx, %%rcx");
+                emit("\tmovq\t%%r9, %%rax");
+                sp_push_rax();                       // 呼び出しで r9 が壊れるため退避
+                if (plain == OP_MUL) emit("\tcall\t__multi3");
+                else if (plain == OP_DIV)
+                    emit((l->ty && ty_is_signed(l->ty)) ? "\tcall\t__divti3" : "\tcall\t__udivti3");
+                else
+                    emit((l->ty && ty_is_signed(l->ty)) ? "\tcall\t__modti3" : "\tcall\t__umodti3");
+                sp_pop_reg("r9");
+                break;
+            case OP_SHL: case OP_SHR:
+                // シフト: ライブラリ呼び出しでアドレスが壊れるため退避する
+                emit("\tmovq\t%%rax, %%rdi");
+                emit("\tmovq\t%%rdx, %%rsi");
+                emit("\tmovq\t%%r9, %%rax");
+                sp_push_rax();
+                emit("\tmovq\t%%r11, %%rdx");
+                if (plain == OP_SHL) emit("\tcall\t__ashlti3");
+                else emit((ty_is_signed(l->ty) ? "\tcall\t__ashrti3" : "\tcall\t__lshrti3"));
+                sp_pop_reg("r9");
+                break;
+            default:
+                break;
+            }
+            i128_norm(l->ty);
+            i128_store_mem("r9");
+            return;
+        }
+        if (op == OP_LOG_AND || op == OP_LOG_OR) {
+            int l_false = new_label(), l_end = new_label();
+            gen_truth(l);
+            emit("\ttestq\t%%rax, %%rax");
+            if (op == OP_LOG_AND) emit("\tje\t.L%d", l_false); else emit("\tjne\t.L%d", l_end);
+            gen_truth(r);
+            emit("\ttestq\t%%rax, %%rax");
+            emit(op == OP_LOG_AND ? "\tje\t.L%d" : "\tjne\t.L%d", l_false);
+            if (op == OP_LOG_AND) { emit("\tmovl\t$1, %%eax"); emit("\tjmp\t.L%d", l_end); }
+            emit(".L%d:", l_false);
+            emit("\txorl\t%%eax, %%eax");
+            emit(".L%d:", l_end);
+            emit("\txorl\t%%edx, %%edx");
+            return;
+        }
+        if (op == OP_EQ || op == OP_NE || op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE) {
+            bool sgn = (e->u.bin.arithmetic_ty ? ty_is_signed(e->u.bin.arithmetic_ty) : ty_is_signed(l->ty));
+            if (is_flt_ty(l->ty) || is_flt_ty(r->ty) || is_cplx_ty(l->ty) || is_cplx_ty(r->ty)) {
+                gen_expr_flt(e);   // 浮動小数比較は既存経路へ
+                return;
+            }
+            gen_expr_i128(l);
+            i128_push();
+            gen_expr_i128(r);
+            emit("\tmovq\t%%rax, %%r11");
+            emit("\tmovq\t%%rdx, %%rcx");
+            i128_pop("rax", "rdx");
+            i128_compare(op, sgn);
+            emit("\txorl\t%%edx, %%edx");
+            return;
+        }
+        // 算術
+        if (op == OP_SHL || op == OP_SHR) {
+            gen_expr_i128(l);
+            i128_push();
+            gen_expr_int(r);
+            emit("\tmovq\t%%rax, %%r11");
+            i128_pop("rax", "rdx");
+            emit("\tmovq\t%%rax, %%rdi");
+            emit("\tmovq\t%%rdx, %%rsi");
+            emit("\tmovq\t%%r11, %%rdx");
+            if (op == OP_SHL) emit("\tcall\t__ashlti3");
+            else if (e->u.bin.arithmetic_ty && ty_is_signed(e->u.bin.arithmetic_ty)) emit("\tcall\t__ashrti3");
+            else if (ty_is_signed(l->ty)) emit("\tcall\t__ashrti3");
+            else emit("\tcall\t__lshrti3");
+            i128_norm(e->ty);
+            return;
+        }
+        gen_expr_i128(l);
+        i128_push();
+        gen_expr_i128(r);
+        emit("\tmovq\t%%rax, %%r11");
+        emit("\tmovq\t%%rdx, %%rcx");
+        i128_pop("rax", "rdx");
+        switch (op) {
+        case OP_ADD: emit("\taddq\t%%r11, %%rax"); emit("\tadcq\t%%rcx, %%rdx"); break;
+        case OP_SUB: emit("\tsubq\t%%r11, %%rax"); emit("\tsbbq\t%%rcx, %%rdx"); break;
+        case OP_BIT_AND: emit("\tandq\t%%r11, %%rax"); emit("\tandq\t%%rcx, %%rdx"); break;
+        case OP_BIT_OR: emit("\torq\t%%r11, %%rax"); emit("\torq\t%%rcx, %%rdx"); break;
+        case OP_BIT_XOR: emit("\txorq\t%%r11, %%rax"); emit("\txorq\t%%rcx, %%rdx"); break;
+        case OP_MUL:
+            emit("\tmovq\t%%rax, %%rdi"); emit("\tmovq\t%%rdx, %%rsi");
+            emit("\tmovq\t%%r11, %%rdx"); emit("\tmovq\t%%rcx, %%rcx");
+            emit("\tcall\t__multi3");
+            break;
+        case OP_DIV:
+            emit("\tmovq\t%%rax, %%rdi"); emit("\tmovq\t%%rdx, %%rsi");
+            emit("\tmovq\t%%r11, %%rdx"); emit("\tmovq\t%%rcx, %%rcx");
+            emit((e->u.bin.arithmetic_ty ? ty_is_signed(e->u.bin.arithmetic_ty) : ty_is_signed(l->ty)) ? "\tcall\t__divti3" : "\tcall\t__udivti3");
+            break;
+        case OP_MOD:
+            emit("\tmovq\t%%rax, %%rdi"); emit("\tmovq\t%%rdx, %%rsi");
+            emit("\tmovq\t%%r11, %%rdx"); emit("\tmovq\t%%rcx, %%rcx");
+            emit((e->u.bin.arithmetic_ty ? ty_is_signed(e->u.bin.arithmetic_ty) : ty_is_signed(l->ty)) ? "\tcall\t__modti3" : "\tcall\t__umodti3");
+            break;
+        default:
+            break;
+        }
+        i128_norm(e->ty);
+        return;
+    }
+    case NK_TERNARY: {
+        int l_else = new_label(), l_end = new_label();
+        gen_truth(e->u.ternary.cond);
+        emit("\ttestq\t%%rax, %%rax");
+        emit("\tje\t.L%d", l_else);
+        gen_expr_i128(e->u.ternary.then_);
+        emit("\tjmp\t.L%d", l_end);
+        emit(".L%d:", l_else);
+        gen_expr_i128(e->u.ternary.else_);
+        emit(".L%d:", l_end);
+        return;
+    }
+    case NK_CAST: {
+        Expr* op = e->u.sizeof_e.e;
+        Type* dst = e->cast_ty ? e->cast_ty : e->ty;
+        Type* src = op->ty;
+        if (is_i128_ty(src)) {
+            if (dst && is_flt_ty(dst)) {
+                gen_expr_i128(op);
+                emit("\tmovq\t%%rax, %%rdi"); emit("\tmovq\t%%rdx, %%rsi");
+                if (dst->kind == T_LONGDOUBLE) emit(ty_is_signed(src) ? "\tcall\t__floattixf" : "\tcall\t__floatuntixf");
+                else emit(ty_is_signed(src) ? "\tcall\t__floattidf" : "\tcall\t__floatuntidf");
+                if (dst->kind == T_FLOAT) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+                return;
+            }
+            gen_expr_i128(op);
+            // 128bit 同士のキャストは符号属性の付け替えだけ
+            i128_norm(dst);
+            return;
+        }
+        if (src && is_flt_ty(src)) {
+            if (src->kind == T_LONGDOUBLE) {
+                gen_expr_ld(op);
+                emit("\tsubq\t$16, %%rsp");
+                emit("\tfstpt\t(%%rsp)");
+                emit("\tmovq\t(%%rsp), %%rdi");
+                emit("\tmovq\t8(%%rsp), %%rsi");
+                emit("\taddq\t$16, %%rsp");
+                emit(ty_is_signed(dst) ? "\tcall\t__fixxfti" : "\tcall\t__fixunsxfti");
+            } else {
+                gen_expr_flt(op);
+                if (src->kind == T_FLOAT) emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+                emit(ty_is_signed(dst) ? "\tcall\t__fixdfti" : "\tcall\t__fixunsdfti");
+            }
+            i128_norm(dst);
+            return;
+        }
+        gen_expr_int(op);
+        i128_extend_from(src);
+        i128_norm(dst);
+        return;
+    }
+    case NK_CALL: {
+        gen_call(e);   // 128bit 戻り値は %rax:%rdx のまま返る
+        return;
+    }
+    case NK_VA_ARG: {
+        // 128bit の可変引数: GP 2 スロット(または overflow 領域 16B)
+        gen_expr_int(e->u.va.ap);   // rax = va_list
+        int l_ov = new_label(), l_done = new_label();
+        emit("\tmovl\t(%%rax), %%ecx");
+        emit("\tcmpl\t$40, %%ecx");        // 48 - 16
+        emit("\tjae\t.L%d", l_ov);
+        emit("\tmovq\t16(%%rax), %%rdx");   // reg_save_area
+        emit("\taddq\t%%rcx, %%rdx");
+        emit("\taddl\t$16, (%%rax)");
+        emit("\tjmp\t.L%d", l_done);
+        emit(".L%d:", l_ov);
+        emit("\tmovq\t8(%%rax), %%rdx");     // overflow_arg_area
+        emit("\taddq\t$15, %%rdx");
+        emit("\tandq\t$-16, %%rdx");
+        emit("\tleaq\t16(%%rdx), %%rcx");
+        emit("\tmovq\t%%rcx, 8(%%rax)");
+        emit(".L%d:", l_done);
+        i128_load_mem("rdx");
+        return;
+    }
+    case NK_SIZEOF: case NK_GENERIC:
+    default:
+        gen_expr_int(e);
+        if (!is_i128_ty(e->ty)) i128_extend_from(e->ty);
+        return;
+    }
+}
+
 static void gen_expr(Expr* e) {
     if (e && e->ty && cplx_ld_elem(e->ty)) {
         gen_expr_cld(e);
@@ -3680,6 +4290,7 @@ static void gen_expr(Expr* e) {
         gen_expr_ld(e);
         emit("\tfstp\t%%st(0)");   // 文脈では値を使わない: x87 を空に戻す
     }
+    else if (e && e->ty && is_i128_ty(e->ty)) gen_expr_i128(e);
     else if (e && e->ty && is_flt_ty(e->ty)) gen_expr_flt(e);
     else gen_expr_int(e);
 }
@@ -3756,6 +4367,13 @@ static void init_scalar(Type* t, int off, Expr* v) {
     if (v->kind == NK_INIT_LIST) {   // スカラーへのブレース
         InitCur sub = { v->u.init.items, v->u.init.n, 0 };
         if (sub.n > 0) init_scalar(t, off, sub.items[0].value);
+        return;
+    }
+    if (t && is_i128_ty(t)) {   // 128bit: 16 バイト格納
+        gen_expr_i128(v);
+        i128_norm(t);
+        emit("\tmovq\t%%rax, %d(%%rbp)", off);
+        emit("\tmovq\t%%rdx, %d(%%rbp)", off + 8);
         return;
     }
     if (t && cplx_ld_elem(t)) {
@@ -4028,6 +4646,11 @@ static void gen_stmt(Stmt* s) {
                 gen_real_operand(s->u.decl.init, s->u.decl.ty->kind == T_FLOAT);
                 emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
                 store_val_to_rax_addr(s->u.decl.ty, "rdx");
+            } else if (is_i128_ty(s->u.decl.ty)) {
+                gen_expr_i128(s->u.decl.init);
+                i128_norm(s->u.decl.ty);
+                emit("\tmovq\t%%rax, %d(%%rbp)", v->offset);
+                emit("\tmovq\t%%rdx, %d(%%rbp)", v->offset + 8);
             } else {
                 gen_integer_conversion(s->u.decl.init, s->u.decl.ty);
                 switch (v->size) {
@@ -4190,6 +4813,11 @@ static void gen_stmt(Stmt* s) {
     case SK_RETURN:
         if (s->u.return_.expr) {
             Type* rt = s->u.return_.expr->ty;
+            if (is_i128_ty(g_return_ty)) {   // 128bit は %rax:%rdx で返す
+                gen_expr_i128(s->u.return_.expr);
+                emit("\tjmp\t.Lepi_%d", g_cur_epilogue);
+                return;
+            }
             if (is_integer_type(g_return_ty))
                 gen_integer_conversion(s->u.return_.expr, g_return_ty);
             else if (g_return_ty->kind == T_LONGDOUBLE) {
@@ -4339,11 +4967,21 @@ static void gen_function(FuncDef* fd) {
         Type* type = fd->param_types[i];
         bool x87 = is_x87_ty(type);
         bool floating = passes_in_xmm(type);
+        bool i128p = is_i128_ty(type);
         int reg = 0;
-        if (!x87) reg = floating ? named_fp++ : named_gp++;
-        bool on_stack = x87 || reg >= (floating ? 8 : 6);
+        bool on_stack;
+        if (x87) { on_stack = true; }                       // X87 は常にメモリ
+        else if (i128p) {                                   // 128bit は GP 2 個
+            if (named_gp + 1 < 6) { reg = named_gp; named_gp += 2; on_stack = false; }
+            else { reg = 6; on_stack = true; named_gp = 6; }
+        } else if (floating) { reg = named_fp++; on_stack = reg >= 8; }
+        else { reg = named_gp++; on_stack = reg >= 6; }
         int incoming = 0;
         if (x87) {
+            stack_index = (stack_index + 15) & ~15;
+            incoming = 16 + stack_index;
+            stack_index += 16;
+        } else if (i128p && on_stack) {
             stack_index = (stack_index + 15) & ~15;
             incoming = 16 + stack_index;
             stack_index += 16;
@@ -4354,6 +4992,18 @@ static void gen_function(FuncDef* fd) {
         VarInfo* v = fd->param_slots[i] ? sema_var_at(fd->param_slots[i] - 1) : NULL;
         if (!v) continue;
 
+        if (i128p) {   // 128bit: レジスタ対 or スタック 16 バイト
+            if (on_stack) {
+                for (int k = 0; k < 16; k += 8) {
+                    emit("\tmovq\t%d(%%%s), %%rax", incoming + k, g_incoming_frame_slot ? "r11" : "rbp");
+                    emit("\tmovq\t%%rax, %d(%%rbp)", v->offset + k);
+                }
+            } else {
+                emit("\tmovq\t%%%s, %d(%%rbp)", argreg6[reg], v->offset);
+                emit("\tmovq\t%%%s, %d(%%rbp)", argreg6[reg + 1], v->offset + 8);
+            }
+            continue;
+        }
         if (x87) {   // 16 バイトの x87 値をそのままローカル枠へ
             for (int k = 0; k < 16; k += 8) {
                 emit("\tmovq\t%d(%%%s), %%rax", incoming + k, g_incoming_frame_slot ? "r11" : "rbp");

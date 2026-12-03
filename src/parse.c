@@ -73,7 +73,7 @@ static Type* type_bitint(long long bits, bool is_unsigned, int line, int col) {
     Type* t = type_make(T_BITINT);
     t->is_signed = !is_unsigned;
     t->bit_width = (int)bits;
-    t->size = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : 8;
+    t->size = bits <= 8 ? 1 : bits <= 16 ? 2 : bits <= 32 ? 4 : bits <= 64 ? 8 : 16;
     return t;
 }
 
@@ -1369,6 +1369,10 @@ static Type* parse_type_inner(bool allow_void) {
             accept_kw("int");
             return type_make(is_unsigned ? T_USHORT : T_SHORT);
         }
+        if (check_kw("__int128") || check_kw("__int128_t") || check_kw("__uint128_t")) {
+            next_token();
+            return type_bitint(128, is_unsigned, g_cur.line, g_cur.col);
+        }
         if (accept_kw("char") || accept_kw("char8_t")) return type_make(is_unsigned ? T_UCHAR : T_SCHAR);
         if (check_kw("_BitInt")) {
             if (!g_std_c23)
@@ -1420,6 +1424,12 @@ static Type* parse_type_inner(bool allow_void) {
         return type_make(uns ? T_ULLONG : T_LLONG);
     }
 
+    // GNU 拡張: 128bit 整数 (内部では _BitInt(128) と同じ表現)
+    if (check_kw("__int128") || check_kw("__int128_t") || check_kw("__uint128_t")) {
+        bool uns = check_kw("__uint128_t");
+        next_token();
+        return type_bitint(128, uns, g_cur.line, g_cur.col);
+    }
     if (accept_kw("int")) return type_make(T_INT);
     if (accept_kw("char")) return type_make(T_CHAR);
     if (accept_kw("_Float16")) return type_make(T_HALF);

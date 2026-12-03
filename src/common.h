@@ -46,4 +46,4 @@ void* xrealloc(void* ptr, size_t n);
 void* xmalloc(size_t n);
 void* xcalloc(size_t n, size_t for_n);
 
-#define CC23_BITINT_MAXWIDTH 64
+#define CC23_BITINT_MAXWIDTH 128
