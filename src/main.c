@@ -1,4 +1,3 @@
-// cek driver
 #define _POSIX_C_SOURCE 200809L
 #include "common.h"
 #include "diag.h"
@@ -8,32 +7,54 @@
 #include "codegen.h"
 #include "asm.h"
 #include "link.h"
+#include <errno.h>
 #include <unistd.h>
 #include <sys/wait.h>
 
 #define MAX_SOURCES 128
 #define MAX_PASSTHRU 256
 
-static char* read_file(const char* path, long* out_len) {
+static char* read_file(const char* path) {
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long len = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    if (len < 0 || len > MAX_SRC) { fclose(f); return NULL; }
+    if (len < 0 || len > MAX_SRC || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
     char* buf = xmalloc(len + 1);
     if (fread(buf, 1, len, f) != (size_t)len) { fclose(f); free(buf); return NULL; }
     buf[len] = '\0';
     fclose(f);
-    if (out_len) *out_len = len;
     return buf;
 }
 
-// cc を子プロセスで実行する。argv は NULL 終端。
-static int g_pie_default = 1;   // 既定は PIE
-static int g_shared_mode = 0;   // -shared: 共有ライブラリを作る
-static int g_pic_mode = 0;      // -fPIC: 位置独立コード
-static int g_static_pref = 0;   // -static: 静的ライブラリを優先
+typedef struct {
+    const char* sources[MAX_SOURCES];
+    const char* assembly[MAX_SOURCES];
+    char* link_arguments[MAX_PASSTHRU];
+    int source_count;
+    int assembly_count;
+    int link_argument_count;
+    const char* output;
+    const char* standard;
+    bool only_asm;
+    bool only_obj;
+    bool only_pp;
+    bool pie;
+    bool shared;
+    bool pic;
+    bool prefer_static;
+    bool system_tools;
+} DriverOptions;
+
+static int wait_for_child(pid_t pid) {
+    int status;
+    pid_t result;
+    do {
+        result = waitpid(pid, &status, 0);
+    } while (result < 0 && errno == EINTR);
+    if (result < 0 || !WIFEXITED(status)) return 1;
+    return WEXITSTATUS(status);
+}
 
 static int run_cmd(char* const* argv) {
     pid_t pid = fork();
@@ -42,30 +63,14 @@ static int run_cmd(char* const* argv) {
         execvp(argv[0], argv);
         _exit(127);
     }
-    int status = 0;
-    waitpid(pid, &status, 0);
-    return WIFEXITED(status) ? WEXITSTATUS(status) : 1;
+    return wait_for_child(pid);
 }
 
-// cc を呼んでアセンブリを .o にする(リンク時は追加の .o / -l 等を渡す)
-static int run_cc(const char* asm_path, const char* out_path, bool only_obj,
-                  char* const* extra, int n_extra) {
-    char** argv = xmalloc(sizeof(char*) * (n_extra + 8));
-    int k = 0;
-    argv[k++] = "cc";
-    if (only_obj) argv[k++] = "-c";
-    argv[k++] = "-o";
-    argv[k++] = (char*)out_path;
-    argv[k++] = (char*)asm_path;
-    for (int i = 0; i < n_extra; i++) argv[k++] = extra[i];
-    if (!only_obj) argv[k++] = "-lm";
-    argv[k] = NULL;
-    int rc = run_cmd(argv);
-    free(argv);
-    return rc;
+static int assemble_with_system_tools(const char* input, const char* output) {
+    char* argv[] = { "cc", "-c", "-o", (char*)output, (char*)input, NULL };
+    return run_cmd(argv);
 }
 
-// オブジェクト/ライブラリ群を cc に渡してリンクする
 static int run_link(const char* out_path, char* const* files, int n_files) {
     char** argv = xmalloc(sizeof(char*) * (n_files + 6));
     int k = 0;
@@ -80,6 +85,16 @@ static int run_link(const char* out_path, char* const* files, int n_files) {
     return rc;
 }
 
+static int link_inputs(const char* output, char** inputs, int count, const DriverOptions* options) {
+    if (options->system_tools) return run_link(output, inputs, count);
+
+    link_set_default_libraries();
+    link_set_pie(options->pie);
+    link_set_shared(options->shared);
+    link_set_prefer_static(options->prefer_static);
+    return link_executable(inputs, count, output);
+}
+
 static void default_out_name(const char* input, const char* ext, char* buf, size_t cap) {
     const char* slash = strrchr(input, '/');
     const char* base = slash ? slash + 1 : input;
@@ -90,18 +105,29 @@ static void default_out_name(const char* input, const char* ext, char* buf, size
     strcpy(buf + stem_len, ext);
 }
 
-// 1 ファイルを前処理〜コード生成し、必要ならアセンブリ/オブジェクトまで書く。
-static int compile_one(const char* input, const char* output, bool only_asm, bool only_obj,
-                       const char* std_version, char* const* link_extra, int n_link_extra) {
-    long len = 0;
-    char* src = read_file(input, &len);
-    if (!src) { fprintf(stderr, "cek: error: cannot read input file '%s'\n", input); return 1; }
+static char* preprocess_input(const char* input, const char* standard, int* errors) {
+    char* source = read_file(input);
+    if (!source) {
+        fprintf(stderr, "cek: error: cannot read input file '%s'\n", input);
+        return NULL;
+    }
+    diag_init(input, source);
+    char* expanded = preprocess(input, source, standard, errors);
+    free(source);
+    return expanded;
+}
 
-    // 1) 前処理(エラーは diag で報告し、ここで終了)
-    diag_init(input, src);
+static bool make_temporary_directory(char* path) {
+    if (mkdtemp(path)) return true;
+    fprintf(stderr, "cek: error: cannot create temporary directory: %s\n", strerror(errno));
+    return false;
+}
+
+static int compile_one(const char* input, const char* output, bool only_asm,
+                       const char* std_version, const DriverOptions* options) {
     int perr = 0;
-    char* expanded = preprocess(input, src, std_version, &perr);
-    free(src);
+    char* expanded = preprocess_input(input, std_version, &perr);
+    if (!expanded) return 1;
     if (getenv("CEK_PP_DUMP")) fputs(expanded, stderr);
     if (perr > 0) {
         fprintf(stderr, "%d preprocessor error%s generated.\n", perr, perr == 1 ? "" : "s");
@@ -109,12 +135,10 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
         return 1;
     }
 
-    // 2) 字句解析・構文解析(展開後ソースに対して)
     parse_set_std(strcmp(std_version, "202311L") == 0);
-    codegen_set_pic(g_shared_mode || g_pic_mode);
+    codegen_set_pic(options->shared || options->pic);
     diag_init(input, expanded);
-    // コンパイラ組み込みの型定義 (GCC 互換)。
-    // 改行を入れないことで以降の行番号をずらさない。
+    // 組み込み型の宣言は入力の先頭行に挿入する。
     static const char* kBuiltinPreamble =
         "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
         " void *__overflow_arg_area; void *__reg_save_area; } __cek_builtin_va_tag;"
@@ -126,6 +150,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
     Program* prog = parse_program(input, pre_src, &parse_errs);
     if (parse_errs > 0 || diag_errors() > 0) {
         fprintf(stderr, "%d error%s generated.\n", diag_errors(), diag_errors() == 1 ? "" : "s");
+        free(pre_src);
         free(expanded);
         return 1;
     }
@@ -133,69 +158,45 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
     int errs = sema_program(prog);
     if (errs > 0) {
         fprintf(stderr, "%d error%s generated.\n", errs, errs == 1 ? "" : "s");
+        free(pre_src);
+        free(expanded);
         return 1;
     }
 
-    char asm_path[1024];
-    if (only_asm) snprintf(asm_path, sizeof(asm_path), "%s", output);
-    else snprintf(asm_path, sizeof(asm_path), "/tmp/cek-%d.s", (int)getpid());
-
-    int cg_rc = codegen_emit(prog, asm_path);
-    free(expanded);
-    if (cg_rc != 0) return 1;
-
-    if (only_asm) return 0;
-
-    int rc;
-    if (getenv("CEK_SYSTEM_TOOLS")) {
-        rc = run_cc(asm_path, output, only_obj, link_extra, n_link_extra);
-        if (rc != 0) {
-            fprintf(stderr, "cek: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
-            unlink(asm_path);
-            return rc;
+    char directory[] = "/tmp/cek-asm.XXXXXX";
+    char intermediate[64];
+    const char* asm_path = output;
+    if (!only_asm) {
+        if (!make_temporary_directory(directory)) {
+            free(pre_src);
+            free(expanded);
+            return 1;
         }
-    } else if (only_obj) {
-        rc = assemble_file(asm_path, output);
-        if (rc != 0 || diag_errors() > 0) {
+        snprintf(intermediate, sizeof(intermediate), "%s/input.s", directory);
+        asm_path = intermediate;
+    }
+
+    int rc = codegen_emit(prog, asm_path);
+    if (rc != 0) {
+        rc = 1;
+    } else if (!only_asm) {
+        if (options->system_tools) {
+            rc = assemble_with_system_tools(asm_path, output);
+            if (rc != 0) fprintf(stderr, "cek: error: assembler failed (exit %d)\n", rc);
+        } else if (assemble_file(asm_path, output) != 0 || diag_errors() > 0) {
             fprintf(stderr, "cek: error: assembler failed\n");
-            unlink(asm_path);
-            return 1;
-        }
-    } else {
-        // 単一ソース: 自前で .o を作ってから自前リンカで実行ファイルにする
-        char obj_path[1024];
-        snprintf(obj_path, sizeof(obj_path), "/tmp/cek-%d.o", (int)getpid());
-        rc = assemble_file(asm_path, obj_path);
-        if (rc != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cek: error: assembler failed\n");
-            unlink(asm_path);
-            return 1;
-        }
-        link_set_default_libraries();
-        link_set_pie(g_pie_default);
-        link_set_shared(g_shared_mode);
-        link_set_prefer_static(g_static_pref);
-        // 追加の .o/.so 入力も渡す
-        char** objs = xmalloc(sizeof(char*) * (size_t)(n_link_extra + 1));
-        int nobjs = 0;
-        objs[nobjs++] = obj_path;
-        for (int i = 0; i < n_link_extra; i++) {
-            if (link_extra[i] && access(link_extra[i], R_OK) == 0) objs[nobjs++] = link_extra[i];
-        }
-        rc = link_executable(objs, nobjs, output);
-        free(objs);
-        unlink(obj_path);
-        if (rc != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cek: error: linker failed\n");
-            unlink(asm_path);
-            return 1;
+            rc = 1;
         }
     }
-    unlink(asm_path);
-    return 0;
+    if (!only_asm) {
+        unlink(asm_path);
+        rmdir(directory);
+    }
+    free(pre_src);
+    free(expanded);
+    return rc;
 }
 
-// 入力の種別(.c/.i/.s ...)を判定する。リンクに回す拡張子は false。
 static bool is_asm_file(const char* p) {
     const char* dot = strrchr(p, '.');
     return dot && (strcmp(dot, ".s") == 0 || strcmp(dot, ".S") == 0);
@@ -207,212 +208,247 @@ static bool is_source_file(const char* p) {
     return strcmp(dot, ".c") == 0 || strcmp(dot, ".i") == 0;
 }
 
-int main(int argc, char** argv) {
-    const char* sources[MAX_SOURCES];
-    int n_sources = 0;
-    const char* asm_inputs[MAX_SOURCES];
-    int n_asm = 0;
-    // .o/.a と -l/-L/-Wl 等はリンクコマンドへそのまま渡す
-    char* passthru[MAX_PASSTHRU];
-    int n_pass = 0;
-    const char* output = NULL;
-    bool only_asm = false;
-    bool only_obj = false;
-    bool only_pp = false;
-        const char* std_level = "c23";
+typedef enum {
+    ARGUMENT_OK,
+    ARGUMENT_EXIT,
+    ARGUMENT_ERROR
+} ArgumentResult;
 
-    // -w は前走査: 未知オプションの警告も黙らせるため
+static bool add_link_argument(DriverOptions* options, char* argument) {
+    if (options->link_argument_count == MAX_PASSTHRU) {
+        fprintf(stderr, "cek: error: too many linker arguments\n");
+        return false;
+    }
+    options->link_arguments[options->link_argument_count++] = argument;
+    return true;
+}
+
+static const char* take_option_value(int argc, char** argv, int* index) {
+    if (*index + 1 < argc) return argv[++*index];
+    fprintf(stderr, "cek: error: missing argument after '%s'\n", argv[*index]);
+    return NULL;
+}
+
+static ArgumentResult parse_arguments(int argc, char** argv, DriverOptions* options) {
+    // -w はオプションの診断前に適用する。
     bool nowarn = false;
     for (int i = 1; i < argc; i++) if (strcmp(argv[i], "-w") == 0) nowarn = true;
     if (nowarn) diag_set_warnings(false);
 
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
-        else if (strcmp(argv[i], "-shared") == 0) { g_shared_mode = 1; }
-        else if (strcmp(argv[i], "-static") == 0) { g_static_pref = 1; }
-        else if (strcmp(argv[i], "-fPIC") == 0 || strcmp(argv[i], "-fpic") == 0) { g_pic_mode = 1; }
-        else if (strcmp(argv[i], "-no-pie") == 0 || strcmp(argv[i], "-fno-pie") == 0) { g_pie_default = 0; }
-        else if (strcmp(argv[i], "-pie") == 0 || strcmp(argv[i], "-fPIE") == 0) { g_pie_default = 1; }
-        else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
-        else if (strcmp(argv[i], "-c") == 0) { only_obj = true; }
-        else if (strcmp(argv[i], "-E") == 0) { only_pp = true; }
-        else if (strcmp(argv[i], "-w") == 0) { diag_set_warnings(false); }
-        else if (strcmp(argv[i], "-MD") == 0 || strcmp(argv[i], "-MMD") == 0 ||
-                 strcmp(argv[i], "-MP") == 0 || strcmp(argv[i], "-M") == 0 ||
-                 strcmp(argv[i], "-MM") == 0 || strcmp(argv[i], "-fpic") == 0 ||
-                 strcmp(argv[i], "-fPIC") == 0 || strcmp(argv[i], "-pipe") == 0) { /* 依存情報等は未サポート */ }
-        else if (strcmp(argv[i], "-Werror") == 0) { /* 警告は出すが失敗はしない従来動作 */ }
-        else if ((strncmp(argv[i], "-std=", 5) == 0 || strncmp(argv[i], "--std=", 6) == 0) &&
-                 strchr(argv[i], '=') != NULL) {
-            std_level = strchr(argv[i], '=') + 1;
+        char* arg = argv[i];
+        if (strcmp(arg, "-o") == 0) {
+            options->output = take_option_value(argc, argv, &i);
+            if (!options->output) return ARGUMENT_ERROR;
         }
-        else if (strcmp(argv[i], "-std") == 0 || strcmp(argv[i], "--std") == 0) {
-            if (i + 1 >= argc) {
-                fprintf(stderr, "cek: error: missing standard after '%s'\n", argv[i]);
-                return 1;
-            }
-            std_level = argv[++i];
+        else if (strcmp(arg, "-shared") == 0) { options->shared = 1; }
+        else if (strcmp(arg, "-static") == 0) { options->prefer_static = 1; }
+        else if (strcmp(arg, "-fPIC") == 0 || strcmp(arg, "-fpic") == 0) { options->pic = 1; }
+        else if (strcmp(arg, "-no-pie") == 0 || strcmp(arg, "-fno-pie") == 0) { options->pie = 0; }
+        else if (strcmp(arg, "-pie") == 0 || strcmp(arg, "-fPIE") == 0) { options->pie = 1; }
+        else if (strcmp(arg, "-S") == 0) { options->only_asm = true; }
+        else if (strcmp(arg, "-c") == 0) { options->only_obj = true; }
+        else if (strcmp(arg, "-E") == 0) { options->only_pp = true; }
+        else if (strcmp(arg, "-w") == 0) { diag_set_warnings(false); }
+        else if (strcmp(arg, "-MD") == 0 || strcmp(arg, "-MMD") == 0 ||
+                 strcmp(arg, "-MP") == 0 || strcmp(arg, "-M") == 0 ||
+                 strcmp(arg, "-MM") == 0 || strcmp(arg, "-pipe") == 0) { }
+        else if (strcmp(arg, "-Werror") == 0) { }
+        else if (strncmp(arg, "-std=", 5) == 0 || strncmp(arg, "--std=", 6) == 0) {
+            options->standard = strchr(arg, '=') + 1;
         }
-        else if (strcmp(argv[i], "--version") == 0) { printf("CEK 0.1.0 (CEK Estas Kompililo, target: x86-64 Linux)\n"); return 0; }
-        else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+        else if (strcmp(arg, "-std") == 0 || strcmp(arg, "--std") == 0) {
+            options->standard = take_option_value(argc, argv, &i);
+            if (!options->standard) return ARGUMENT_ERROR;
+        }
+        else if (strcmp(arg, "--version") == 0) { printf("CEK 0.1.0 (CEK Estas Kompililo, target: x86-64 Linux)\n"); return ARGUMENT_EXIT; }
+        else if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
             printf("usage: cek [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] [-shared] INPUT.c ... [LIBS]\n");
-            return 0;
+            return ARGUMENT_EXIT;
         }
-        else if (strcmp(argv[i], "-nostdinc") == 0) { pp_set_nostdinc(1); }
-        else if (strcmp(argv[i], "-isystem") == 0 && i + 1 < argc) { pp_add_system_include_dir(argv[++i]); }
-        else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
-        else if (strncmp(argv[i], "-I", 2) == 0 && argv[i][2] != '\0') { pp_add_include_dir(argv[i] + 2); }
-        else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) { pp_add_define(argv[++i]); }
-        else if (strncmp(argv[i], "-D", 2) == 0 && argv[i][2] != '\0') { pp_add_define(argv[i] + 2); }
-        else if (strcmp(argv[i], "-U") == 0 && i + 1 < argc) { pp_undefine(argv[++i]); }
-        else if (strncmp(argv[i], "-U", 2) == 0 && argv[i][2] != '\0') { pp_undefine(argv[i] + 2); }
-        // リンクに渡す系オプションはcekでは意味を持たない(黙って通過させる)
-        else if (strncmp(argv[i], "-l", 2) == 0 || strncmp(argv[i], "-L", 2) == 0 ||
-                 strncmp(argv[i], "-Wl,", 4) == 0 || strcmp(argv[i], "-pthread") == 0 ||
-                 strncmp(argv[i], "-framework", 10) == 0 || strcmp(argv[i], "-static") == 0 ||
-                 strcmp(argv[i], "-shared") == 0 || strcmp(argv[i], "-rdynamic") == 0) {
-            if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
+        else if (strcmp(arg, "-nostdinc") == 0) { pp_set_nostdinc(1); }
+        else if (strcmp(arg, "-isystem") == 0) {
+            const char* value = take_option_value(argc, argv, &i);
+            if (!value) return ARGUMENT_ERROR;
+            pp_add_system_include_dir(value);
         }
-        // 最適化/デバッグ情報系は受け付けて無視する
-        else if (strncmp(argv[i], "-O", 2) == 0 || strcmp(argv[i], "-g") == 0 ||
-                 strncmp(argv[i], "-g", 2) == 0 || strncmp(argv[i], "-f", 2) == 0 ||
-                 strncmp(argv[i], "-m", 2) == 0 || strncmp(argv[i], "-B", 2) == 0 ||
-                 strncmp(argv[i], "--param", 7) == 0) { /* noop */ }
-        else if (argv[i][0] == '-') {
-            if (!nowarn && strncmp(argv[i], "-W", 2) != 0)
-                fprintf(stderr, "cek: warning: ignoring unknown option '%s'\n", argv[i]);
+        else if (arg[0] == '-' && (arg[1] == 'I' || arg[1] == 'D' || arg[1] == 'U')) {
+            const char* value = arg[2] ? arg + 2 : take_option_value(argc, argv, &i);
+            if (!value) return ARGUMENT_ERROR;
+            if (arg[1] == 'I') pp_add_include_dir(value);
+            else if (arg[1] == 'D') pp_add_define(value);
+            else pp_undefine(value);
         }
-        else if (is_asm_file(argv[i])) {
-            asm_inputs[n_asm++] = argv[i];
+        else if (strncmp(arg, "-l", 2) == 0 || strncmp(arg, "-L", 2) == 0 ||
+                 strncmp(arg, "-Wl,", 4) == 0 || strcmp(arg, "-pthread") == 0 ||
+                 strncmp(arg, "-framework", 10) == 0 || strcmp(arg, "-rdynamic") == 0) {
+            if (!add_link_argument(options, arg)) return ARGUMENT_ERROR;
         }
-        else if (is_source_file(argv[i])) {
-            if (n_sources < MAX_SOURCES) sources[n_sources++] = argv[i];
+        else if (strncmp(arg, "-O", 2) == 0 || strncmp(arg, "-g", 2) == 0 || strncmp(arg, "-f", 2) == 0 ||
+                 strncmp(arg, "-m", 2) == 0 || strncmp(arg, "-B", 2) == 0 ||
+                 strncmp(arg, "--param", 7) == 0) { }
+        else if (arg[0] == '-') {
+            if (!nowarn && strncmp(arg, "-W", 2) != 0)
+                fprintf(stderr, "cek: warning: ignoring unknown option '%s'\n", arg);
+        }
+        else if (is_asm_file(arg)) {
+            if (options->assembly_count == MAX_SOURCES) {
+                fprintf(stderr, "cek: error: too many assembly inputs\n");
+                return ARGUMENT_ERROR;
+            }
+            options->assembly[options->assembly_count++] = arg;
+        }
+        else if (is_source_file(arg)) {
+            if (options->source_count == MAX_SOURCES) {
+                fprintf(stderr, "cek: error: too many source files\n");
+                return ARGUMENT_ERROR;
+            }
+            options->sources[options->source_count++] = arg;
         }
         else {   // .o / .a など: リンクへ渡す
-            if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
+            if (!add_link_argument(options, arg)) return ARGUMENT_ERROR;
         }
     }
-    if (n_sources == 0 && n_pass == 0 && n_asm == 0) { fprintf(stderr, "cek: error: no input file\n"); return 1; }
-    // .s 入力: アセンブルする (-o 指定がなければ .o を派生)
-    if (n_asm > 0 && n_sources == 0 && n_pass == 0) {
-        for (int i = 0; i < n_asm; i++) {
-            char out[1024];
-            if (output) snprintf(out, sizeof(out), "%s", output);
-            else {
-                snprintf(out, sizeof(out), "%s", asm_inputs[i]);
-                char* dot = strrchr(out, '.');
-                if (dot) snprintf(dot, sizeof(out) - (size_t)(dot - out), ".o");
-                else snprintf(out + strlen(out), sizeof(out) - strlen(out), ".o");
-            }
-            if (assemble_file(asm_inputs[i], out) != 0 || diag_errors() > 0) {
-                fprintf(stderr, "cek: error: assembler failed\n");
-                return 1;
-            }
+    return ARGUMENT_OK;
+}
+
+static int assemble_inputs(const DriverOptions* options) {
+    for (int i = 0; i < options->assembly_count; i++) {
+        const char* input = options->assembly[i];
+        char derived[1024];
+        const char* output = options->output;
+        if (!output) {
+            snprintf(derived, sizeof(derived), "%s", input);
+            char* dot = strrchr(derived, '.');
+            if (!dot) dot = derived + strlen(derived);
+            snprintf(dot, sizeof(derived) - (size_t)(dot - derived), ".o");
+            output = derived;
         }
-        return 0;
+        if (assemble_file(input, output) != 0 || diag_errors() > 0) {
+            fprintf(stderr, "cek: error: assembler failed\n");
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static const char* standard_version(const char* standard) {
+    if (strcmp(standard, "c23") == 0) return "202311L";
+    if (strcmp(standard, "c17") == 0) return "201710L";
+    if (strcmp(standard, "c11") == 0) return "201112L";
+    fprintf(stderr, "cek: error: unsupported standard '%s' (use c11, c17 or c23)\n", standard);
+    return NULL;
+}
+
+static int preprocess_inputs(const DriverOptions* options, const char* standard) {
+    if (!options->source_count) {
+        fprintf(stderr, "cek: error: -E needs a source file\n");
+        return 1;
+    }
+    for (int i = 0; i < options->source_count; i++) {
+        int errors = 0;
+        char* expanded = preprocess_input(options->sources[i], standard, &errors);
+        if (!expanded) return 1;
+        fputs(expanded, stdout);
+        free(expanded);
+        if (errors) return 1;
+    }
+    return 0;
+}
+
+static int compile_in_child(const char* input, const char* output, bool assembly,
+                            const char* standard, const DriverOptions* options) {
+    // Each translation unit starts with fresh compiler state in its child.
+    pid_t pid = fork();
+    if (pid < 0) {
+        fprintf(stderr, "cek: error: cannot start compiler process: %s\n", strerror(errno));
+        return 1;
+    }
+    if (pid == 0) _exit(compile_one(input, output, assembly, standard, options));
+    return wait_for_child(pid);
+}
+
+static int compile_outputs(const DriverOptions* options, const char* standard) {
+    bool assembly = options->only_asm;
+    if (options->source_count > 1 && options->output) {
+        fprintf(stderr, "cek: error: -o requires a single source with -c or -S\n");
+        return 1;
+    }
+    for (int i = 0; i < options->source_count; i++) {
+        const char* input = options->sources[i];
+        const char* output = options->source_count == 1 ? options->output : NULL;
+        char derived[1024];
+        if (!output) {
+            default_out_name(input, assembly ? ".s" : ".o", derived, sizeof(derived));
+            output = derived;
+        }
+        int rc = options->source_count == 1
+            ? compile_one(input, output, assembly, standard, options)
+            : compile_in_child(input, output, assembly, standard, options);
+        if (rc != 0) return rc;
+    }
+    return 0;
+}
+
+static int link_compiled_sources(const DriverOptions* options, const char* standard) {
+    char directory[] = "/tmp/cek-link.XXXXXX";
+    if (!make_temporary_directory(directory)) return 1;
+    char objects[MAX_SOURCES][64];
+    char* inputs[MAX_SOURCES + MAX_PASSTHRU];
+    int compiled = 0;
+    while (compiled < options->source_count) {
+        char* object = objects[compiled];
+        snprintf(object, sizeof(objects[compiled]), "%s/%d.o", directory, compiled);
+        if (compile_in_child(options->sources[compiled], object, false, standard, options) != 0) {
+            for (int i = 0; i <= compiled; i++) unlink(objects[i]);
+            rmdir(directory);
+            return 1;
+        }
+        inputs[compiled++] = object;
     }
 
-    const char* std_version;
-    if (strcmp(std_level, "c23") == 0) std_version = "202311L";
-    else if (strcmp(std_level, "c17") == 0) std_version = "201710L";
-    else if (strcmp(std_level, "c11") == 0) std_version = "201112L";
-    else {
-        fprintf(stderr, "cek: error: unsupported standard '%s' (use c11, c17 or c23)\n", std_level);
+    int input_count = compiled;
+    for (int i = 0; i < options->link_argument_count; i++) {
+        char* argument = options->link_arguments[i];
+        if (options->system_tools || access(argument, R_OK) == 0)
+            inputs[input_count++] = argument;
+    }
+    int rc = link_inputs(options->output ? options->output : "a.out", inputs, input_count, options);
+    for (int i = 0; i < compiled; i++) unlink(objects[i]);
+    rmdir(directory);
+    if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
+    return rc;
+}
+
+static int run_driver(DriverOptions* options) {
+    if (!options->source_count && !options->link_argument_count) {
+        if (options->assembly_count) return assemble_inputs(options);
+        fprintf(stderr, "cek: error: no input file\n");
         return 1;
     }
 
-    // 前処理だけ: -E
-    if (only_pp) {
-        if (n_sources == 0) { fprintf(stderr, "cek: error: -E needs a source file\n"); return 1; }
-        for (int i = 0; i < n_sources; i++) {
-            long len = 0;
-            char* src = read_file(sources[i], &len);
-            if (!src) { fprintf(stderr, "cek: error: cannot read input file '%s'\n", sources[i]); return 1; }
-            diag_init(sources[i], src);
-            int perr = 0;
-            char* expanded = preprocess(sources[i], src, std_version, &perr);
-            free(src);
-            if (expanded) fputs(expanded, stdout);
-            if (perr > 0) return 1;
-        }
-        return 0;
-    }
-
-    // ソースが無い(.o のリンクのみ)
-    if (n_sources == 0) {
-        if (!output) output = "a.out";
-        int rc;
-        if (getenv("CEK_SYSTEM_TOOLS")) rc = run_link(output, passthru, n_pass);
-        else {
-            link_set_default_libraries();
-            link_set_pie(g_pie_default);
-        link_set_shared(g_shared_mode);
-        link_set_prefer_static(g_static_pref);
-            rc = link_executable(passthru, n_pass, output);
-        }
+    const char* standard = standard_version(options->standard);
+    if (!standard) return 1;
+    if (options->only_pp) return preprocess_inputs(options, standard);
+    if (!options->source_count) {
+        int rc = link_inputs(options->output ? options->output : "a.out",
+                             options->link_arguments, options->link_argument_count, options);
         if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
         return rc;
     }
+    if (options->only_obj || options->only_asm)
+        return compile_outputs(options, standard);
+    return link_compiled_sources(options, standard);
+}
 
-    if (n_sources == 1 && (only_asm || only_obj)) {
-        char default_out[1024];
-        if (!output) {
-            default_out_name(sources[0], only_asm ? ".s" : ".o", default_out, sizeof(default_out));
-            output = default_out;
-        }
-        return compile_one(sources[0], output, only_asm, only_obj, std_version, NULL, 0);
-    }
+int main(int argc, char** argv) {
+    DriverOptions options = {0};
+    options.standard = "c23";
+    options.pie = true;
+    options.system_tools = getenv("CEK_SYSTEM_TOOLS") != NULL;
 
-    if (only_obj) {
-        // -c で複数ソース: 各々をデフォルト名で書く
-        for (int i = 0; i < n_sources; i++) {
-            char default_out[1024];
-            default_out_name(sources[i], ".o", default_out, sizeof(default_out));
-            if (compile_one(sources[i], default_out, false, true, std_version, NULL, 0) != 0) return 1;
-        }
-        return 0;
-    }
-
-    // リンク: 各ソースを子プロセスで /tmp の .o にコンパイルし、まとめて cc に渡す。
-    // 子プロセスを使うのは、コンパイラのグローバル状態を TU ごとに初期化するため。
-    char objs[MAX_SOURCES][1024];
-    char* linkv[MAX_PASSTHRU + MAX_SOURCES + 2];
-    int n_linkv = 0;
-    for (int i = 0; i < n_sources; i++) {
-        snprintf(objs[i], sizeof(objs[i]), "/tmp/cek-%d-%d.o", (int)getpid(), i);
-        pid_t pid = fork();
-        if (pid < 0) return 1;
-        if (pid == 0) _exit(compile_one(sources[i], objs[i], false, true, std_version, NULL, 0));
-        int status = 0;
-        waitpid(pid, &status, 0);
-        if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return 1;
-        linkv[n_linkv++] = objs[i];
-    }
-    if (!output) output = "a.out";
-    int rc;
-    if (getenv("CEK_SYSTEM_TOOLS")) {
-        for (int i = 0; i < n_pass; i++) linkv[n_linkv++] = passthru[i];
-        linkv[n_linkv] = NULL;
-        rc = run_link(output, linkv, n_linkv);
-    } else {
-        const char* objs_only[MAX_SOURCES];
-        char* extra[MAX_PASSTHRU];
-        int n_objs = 0, n_extra = 0;
-        for (int i = 0; i < n_sources; i++) objs_only[n_objs++] = objs[i];
-        for (int i = 0; i < n_pass; i++)
-            if (passthru[i] && access(passthru[i], R_OK) == 0) extra[n_extra++] = passthru[i];
-        link_set_default_libraries();
-        link_set_pie(g_pie_default);
-        link_set_shared(g_shared_mode);
-        link_set_prefer_static(g_static_pref);
-        char** all = xmalloc(sizeof(char*) * (size_t)(n_objs + n_extra));
-        int n_all = 0;
-        for (int i = 0; i < n_objs; i++) all[n_all++] = (char*)objs_only[i];
-        for (int i = 0; i < n_extra; i++) all[n_all++] = extra[i];
-        rc = link_executable(all, n_all, output);
-        free(all);
-    }
-    for (int i = 0; i < n_sources; i++) unlink(objs[i]);
-    if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
-    return rc;
+    ArgumentResult result = parse_arguments(argc, argv, &options);
+    if (result == ARGUMENT_EXIT) return 0;
+    if (result == ARGUMENT_ERROR) return 1;
+    return run_driver(&options);
 }

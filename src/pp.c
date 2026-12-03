@@ -1,8 +1,4 @@
-// cek preprocessor (src/pp.c)
 #define _GNU_SOURCE
-// Supports: #include <...>/"...", #define (object-like & function-like, recursive),
-// #undef, #if/#ifdef/#ifndef/#elif/#else/#endif, #pragma once, #pragma (ignored),
-// #error, #warning, #line.
 
 #include "pp.h"
 #include "ast.h"
@@ -25,7 +21,6 @@
 #define EXPAND_MAX_DEPTH 48
 #define PP_EXPR_BUF (16 * 1024)
 
-// --------------------------------------------------------------- buffer
 
 typedef struct {
     char* text;
@@ -60,7 +55,6 @@ static void buf_putn(Buf* b, const char* s, size_t n) {
 
 static void buf_puts(Buf* b, const char* s) { if (!s) return; buf_putn(b, s, strlen(s)); }
 
-// --------------------------------------------------------------- macros
 
 typedef struct {
     char name[MAX_IDENT];
@@ -116,8 +110,7 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
     strlcpy(m->name, name, sizeof(m->name));
     m->is_function = is_function;
     m->args = args;
-    // オブジェクト風の自己参照マクロ (#define si_pid ...si_pid) は、
-    // 定義時に自分自身を展開禁止の目印付きにする (painted blue の簡易版)。
+    // オブジェクト形式マクロは定義内の自己参照に展開禁止の印を付ける。
     if (!is_function && body) {
         size_t nlen = strlen(name);
         Buf nb; buf_init(&nb);
@@ -141,7 +134,6 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
     m->line = line;
 }
 
-// --------------------------------------------------------------- helpers
 
 static const char* skip_ws_comment(const char* p) {
     for (;;) {
@@ -331,10 +323,7 @@ static void stringify_argument(Buf* out, const char* arg) {
     buf_putc(out, '"');
 }
 
-// Substitute call args into the macro body. Whole-identifier params matching
-// body identifiers use expanded argument text unless stringified or pasted. A variadic param
-// ("..." or "__VA_ARGS__") substitutes the remaining args joined by ", ".
-// Result is NOT macro-expanded; the caller re-expands it.
+// 引数は文字列化・トークン連結に使う場合を除き、展開してから代入する。
 static void substitute_args(Buf* out, const char* body, const char** params, int n_params,
                            const char** args, const char** expanded_args, int n_args) {
     int variadic_idx = -1;
@@ -366,7 +355,6 @@ static void substitute_args(Buf* out, const char* body, const char** params, int
             p = copy_literal(out, quote);
             continue;
         }
-        // トークン連結 a ## b
         if (p[0] == '#' && p[1] == '#') {
             while (out->len > 0 && (out->text[out->len - 1] == ' ' || out->text[out->len - 1] == '\t')) out->len--;
             if (out->text) out->text[out->len] = '\0';
@@ -375,7 +363,6 @@ static void substitute_args(Buf* out, const char* body, const char** params, int
             after_paste = true;
             continue;
         }
-        // 文字列化 #param
         if (p[0] == '#' && p[1] != '#') {
             const char* r = p + 1;
             while (*r == ' ' || *r == '\t') r++;
@@ -393,7 +380,6 @@ static void substitute_args(Buf* out, const char* body, const char** params, int
                 }
             }
         }
-        // __VA_OPT__(...)
         if (strncmp(p, "__VA_OPT__", 10) == 0 && (p[10] == '(' )) {
             const char* r = p + 10;
             if (*r == '(') {
@@ -609,7 +595,6 @@ static char* expand_string(const char* s, int depth) {
     return out.text ? out.text : strdup("");
 }
 
-// --------------------------------------------------------------- #if eval
 
 typedef enum { ET_NUM, ET_CHAR, ET_IDENT, ET_PUNCT } ETokKind;
 typedef struct {
@@ -1038,7 +1023,7 @@ static char* parse_header_name(const char* argument, bool* quoted) {
 
 static int process_embed(Buf* out, const char* arg, const char* dir, int line);
 
-// Keep byte offsets unchanged so macro expansion can use the directive's source map.
+// ソースマップ用にバイト位置を維持する。
 static void write_pp_condition(Buf* out, int value, const char* start, const char* end) {
     buf_putc(out, '0' + value);
     for (const char* p = start + 1; p < end; p++) buf_putc(out, ' ');
@@ -1149,7 +1134,6 @@ static long long eval_if_expr(const char* s, bool* ok, bool* is_unsigned) {
     return v;
 }
 
-// --------------------------------------------------------------- includes
 
 
 
@@ -1166,7 +1150,6 @@ static char* exe_dir(void) {
     return strdup(buf);
 }
 
-// -isystem で追加されたシステムインクルードディレクトリ
 static char** g_isystem_dirs;
 static int g_n_isystem_dirs;
 void pp_add_system_include_dir(const char* dir) {
@@ -1175,7 +1158,6 @@ void pp_add_system_include_dir(const char* dir) {
     g_isystem_dirs[g_n_isystem_dirs++] = strdup(dir);
 }
 
-// -nostdinc: 既定のシステムディレクトリを検索しない
 static int g_nostdinc;
 void pp_set_nostdinc(int on) { g_nostdinc = on; }
 
@@ -1414,7 +1396,6 @@ static bool once_seen(const char* abs_path) {
     return seen;
 }
 
-// --------------------------------------------------------------- condition frames
 
 typedef struct {
     bool emit;
@@ -1450,7 +1431,6 @@ static PpFrame* top_frame(void) {
     return &g_frames[g_n_frames - 1];
 }
 
-// --------------------------------------------------------------- file loading
 
 static char* load_file_text(const char* path, bool* ok_out) {
     FILE* f = fopen(path, "rb");
@@ -1467,8 +1447,7 @@ static char* load_file_text(const char* path, bool* ok_out) {
     return buf;
 }
 
-// Strip comments from src, preserving newlines (so line numbers stay correct).
-// String/char literals are copied verbatim so comment-like text inside them is kept.
+// コメント除去時も改行とリテラルを維持する。
 static char* strip_comments(const char* src) {
     size_t n = strlen(src);
     char* out = xmalloc(n + 1);
@@ -1579,7 +1558,6 @@ static void free_lines(char** lines, int n) {
     free(lines);
 }
 
-// --------------------------------------------------------------- directives
 
 static bool parse_directive(const char* line, char* kw_out, size_t kw_cap, char* arg_out, size_t arg_cap, size_t* arg_offset) {
     const char* p = skip_ws_comment(line);
@@ -1619,7 +1597,6 @@ static bool do_define(const char* arg, int line) {
     char* args = NULL;
     const char* q = p;   // 名前の直後(空白があれば関数形式ではない)
     // 関数形式は名前の直後(空白を挟まず)に '(' がある場合のみ。
-    // `#define NULL ((void*)0)` はオブジェクト形式で body が ((void*)0)。
     if (*q == '(') {
         is_function = true;
         const char* close = find_close_paren(q);
@@ -1649,7 +1626,6 @@ static bool do_define(const char* arg, int line) {
     return true;
 }
 
-// --------------------------------------------------------------- processing
 
 static const char* g_main_filename;
 static char* g_main_source;
@@ -2011,7 +1987,6 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
     }
 }
 
-// --------------------------------------------------------------- public API
 
 char* preprocess(const char* main_filename, const char* source, const char* std_version, int* errs_out) {
     if (errs_out) *errs_out = 0;
@@ -2027,7 +2002,6 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     g_n_builtin_dirs = 0; g_n_system_dirs = 0;
 
     init_include_dirs();
-    // -I ディレクトリは内蔵ディレクトリより先に調べる(GCC と同じ順序)
     if (g_n_user_dirs > 0) {
         int n0 = g_n_builtin_dirs;
         g_builtin_dirs = xrealloc(g_builtin_dirs, sizeof(char*) * (n0 + g_n_user_dirs));
@@ -2038,7 +2012,7 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     macro_define("__STDC__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_HOSTED__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_UTF_16__", false, NULL, strdup("1"), 0);
-    {   /* GCC がプリセットする基本型マクロ(glibc の bits/*.h がこれらで型を選ぶ) */
+    {
         static const struct { const char* name; const char* val; } gcc_types[] = {
             {"__CHAR_TYPE__", "char"}, {"__SHORT_TYPE__", "short int"},
             {"__INT_TYPE__", "int"}, {"__LONG_TYPE__", "long int"},
@@ -2095,7 +2069,6 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     }
     macro_define("__STDC_UTF_32__", false, NULL, strdup("1"), 0);
     macro_define("__STDC_VERSION__", false, NULL, strdup(std_version), 0);
-    // ターゲット環境(x86-64 Linux)の組み込みマクロ。
     macro_define("__x86_64__", false, NULL, strdup("1"), 0);
     macro_define("__x86_64", false, NULL, strdup("1"), 0);
     macro_define("__amd64__", false, NULL, strdup("1"), 0);

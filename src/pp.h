@@ -3,25 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// cek preprocessor.
-//
-// preprocess() takes the source of a translation unit plus the path of the
-// main file and returns the fully-expanded source (heap-allocated, caller
-// must free). Included headers are resolved recursively:
-//   "..."  -> directory of the including file, then builtin include dir, then system paths
-//   <...>  -> builtin include dir, then system paths
-// The builtin include dir is the repo's include/ directory (found relative to
-// the cek executable), containing minimal standard headers shipped with cek.
-//
-// Directives supported:
-//   #include, #define (object-like & function-like, recursive), #undef,
-//   #if / #ifdef / #ifndef / #elif / #else / #endif,
-//   #pragma once, #pragma <ignored>, #error, #warning, #line
-// Unknown directives are diagnosed and skipped.
-//
-// The line numbers in the expanded source do not perfectly track the
-// included files (directives and includes emit lines but the main file's
-// line numbering is preserved for content before/after an include only).
+// 展開結果は呼び出し側が free する。
 
 char* preprocess(const char* main_filename, const char* source, const char* std_version, int* errs_out);
 

@@ -1,7 +1,3 @@
-// asm.c — cek のアセンブラ。cek が生成する AT&T 構文の x86-64 を
-// ELF64 リロケータブルオブジェクト (.o) に変換する。
-// 対応: .text/.data/.section/.globl/.type/.size/.balign/.zero/
-//       .byte/.word/.long/.quad/.file と、本コンパイラが出力する命令群。
 #include "asm.h"
 #include "common.h"
 #include "diag.h"
@@ -10,7 +6,6 @@
 #include <stdint.h>
 #include <ctype.h>
 
-// ---------------- ELF64 ----------------
 typedef struct {
     unsigned char e_ident[16];
     uint16_t e_type, e_machine;
@@ -69,7 +64,6 @@ typedef struct {
 #define R_X86_64_DTPOFF64 17
 #define R_X86_64_DTPMOD64 16
 
-// ---------------- セクション ----------------
 enum { SEC_UND, SEC_TEXT, SEC_DATA, SEC_RODATA, SEC_BSS, SEC_TDATA, SEC_TBSS, SEC_COUNT };
 
 typedef struct { char* buf; int len, cap; } Buf;
@@ -91,7 +85,6 @@ static void buf_pad(Buf* b, int align, unsigned fill) {
     while (b->len % align) buf_u8(b, fill);
 }
 
-// ---------------- シンボル・再配置 ----------------
 typedef struct {
     char name[MAX_IDENT];
     int section;      // SEC_*
@@ -164,7 +157,6 @@ static void as_err(int line, const char* msg) {
     g_asm_errors++;
 }
 
-// ---------------- オペランド ----------------
 enum { OP_NONE, OP_REG, OP_IMM, OP_MEM, OP_LABEL };
 enum { RK_GP, RK_XMM, RK_ST, RK_SEG };
 
@@ -313,7 +305,6 @@ static void parse_operand(const char* text, Operand* o) {
         int ok = 0;
         long long v = parse_imm_str(p, &ok);
         if (ok) { o->kind = OP_IMM; o->imm = v; return; }
-        // シンボル即値 ($sym / $sym+8)
         char name[MAX_IDENT];
         int n = 0;
         while (*p && *p != '+' && *p != '-' && *p != ' ' && *p != '\t') name[n++] = *p++;
@@ -325,7 +316,6 @@ static void parse_operand(const char* text, Operand* o) {
         return;
     }
 
-    // ラベル (jmp/call のターゲット)
     if (isalpha((unsigned char)*p) || *p == '_' || *p == '.') {
         char name[MAX_IDENT];
         int n = 0;
@@ -357,7 +347,6 @@ static void parse_operand(const char* text, Operand* o) {
         disp = parse_imm_str(p, &ok);
         while (*p && *p != '(') p++;
     } else if (*p != '(') {
-        // シンボル + 任意のオフセット
         int n = 0;
         while (*p && *p != '(' && *p != '+' && *p != '-' && *p != ' ' && *p != '@') sym[n++] = *p++;
         sym[n] = '\0';
@@ -404,7 +393,6 @@ static void parse_operand(const char* text, Operand* o) {
     }
 }
 
-// ---------------- 命令エンコード ----------------
 // 命令は「レガシープレフィックス」「REX」「本体」の順に組み立てる。
 static int g_pass;   // 1 = サイズ計算, 2 = 出力
 
@@ -443,7 +431,7 @@ static void i_b(Inst* I, unsigned v) { buf_u8(&I->body, v); }
 static void i_d32(Inst* I, uint32_t v) { for (int i = 0; i < 4; i++) i_b(I, (v >> (8 * i)) & 0xff); }
 static void i_d64(Inst* I, uint64_t v) { for (int i = 0; i < 8; i++) i_b(I, (v >> (8 * i)) & 0xff); }
 
-// ModRM/SIB/disp。reg_field は ModRM.reg (0..7 にマスクしない生の番号)。
+// reg_field は REX 拡張ビットを含むレジスタ番号。
 static int modifier_reloc(const char* mod);
 
 static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizing) {
@@ -550,7 +538,6 @@ static void i_emit(Inst* I, int sec, int sizing) {
                     memcpy(out->buf + off, &v, 4);
                     continue;
                 }
-                // 未定義なら外部参照として扱う
                 add_reloc(sec, off, I->prel[i].sym, R_X86_64_PC32, -4 + I->prel[i].addend);
                 continue;
             }
@@ -567,11 +554,9 @@ static void set_size_prefix(Inst* I, int osz, int is_sse_int) {
     (void)is_sse_int;
 }
 
-// 条件コード名 → 番号
 static int cc_of(const char* name) {
     static const char* ccnames[] = { "o","no","b","ae","e","ne","be","a","s","ns","p","np","l","ge","le","g" };
     for (int i = 0; i < 16; i++) if (strcmp(name, ccnames[i]) == 0) return i;
-    // 別名 (GNU as 互換)
     if (!strcmp(name, "c")) return 2;    // jc = jb
     if (!strcmp(name, "nc")) return 3;   // jnc = jae
     if (!strcmp(name, "z")) return 4;    // jz = je
@@ -592,7 +577,6 @@ static int cc_of(const char* name) {
 static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, int sizing) {
     Inst I;
     inst_init(&I);
-    // 別名の正規化 (callq/jmpq/retq など)
     char mnalias[32];
     snprintf(mnalias, sizeof(mnalias), "%s", mn);
     if (strcmp(mnalias, "callq") == 0) snprintf(mnalias, sizeof(mnalias), "call");
@@ -602,7 +586,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     mn = mnalias;
     for (int i = 0; i < n; i++) if (o[i].seg) I.seg = o[i].seg;
 
-    // --- jcc / setcc (生の名前で判定) ---
     if (mn[0] == 'j' && strcmp(mn, "jmp") != 0) {
         int cc = cc_of(mn + 1);
         if (cc >= 0) {
@@ -649,7 +632,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- 接尾辞からサイズを決める ---
     int len = (int)strlen(mn);
     char suf = mn[len - 1];
     int osz = 0;
@@ -669,7 +651,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     }
     int w = (osz == 64), sz8 = (osz == 8), sz16 = (osz == 16);
 
-    // --- 単純命令 ---
     if (strcmp(base, "ret") == 0) { i_b(&I, 0xC3); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "leave") == 0) { i_b(&I, 0xC9); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "nop") == 0) { i_b(&I, 0x90); i_emit(&I, sec, sizing); return; }
@@ -750,7 +731,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(mn, "lodsq") == 0) { I.rex_w = 1; i_b(&I, 0xAD); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "pause") == 0) { i_b(&I, 0xF3); i_b(&I, 0x90); i_emit(&I, sec, sizing); return; }
 
-    // --- push / pop ---
     if (strcmp(base, "push") == 0 || strcmp(base, "pop") == 0) {
         int is_push = (base[1] == 'u');
         if (o[0].kind == OP_REG) {
@@ -772,7 +752,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- lea ---
     if (strcmp(base, "lea") == 0) {
         if (w) I.rex_w = 1;
         i_b(&I, 0x8D);
@@ -781,7 +760,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- movq (SSE: xmm ↔ xmm/m64, r64) ---
     if (strcmp(base, "mov") == 0 &&
         (o[0].regclass == RK_XMM || o[1].regclass == RK_XMM)) {
         int dst_xmm = (o[1].regclass == RK_XMM);
@@ -806,7 +784,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- mov / movabs ---
     if (strcmp(base, "mov") == 0 || strcmp(base, "movabs") == 0) {
         Operand* src = &o[0];
         Operand* dst = &o[1];
@@ -859,7 +836,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- movzx / movsx (movzbq など) ---
     if ((strncmp(base, "movz", 4) == 0 || strncmp(base, "movs", 4) == 0) && strlen(base) == 5 &&
         (base[4] == 'b' || base[4] == 'w' || base[4] == 'l')) {
         char srcc = base[4];
@@ -879,7 +855,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- ALU (add/or/adc/sbb/and/sub/xor/cmp) ---
     static const struct { const char* name; int idx; } alu[] = {
         {"add",0},{"or",1},{"adc",2},{"sbb",3},{"and",4},{"sub",5},{"xor",6},{"cmp",7}
     };
@@ -907,7 +882,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- test ---
     if (strcmp(base, "test") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -924,7 +898,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- imul ---
     if (strcmp(mn, "imul") == 0 || strcmp(base, "imul") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -938,7 +911,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- mul / div / idiv / neg / not ---
     {
         static const struct { const char* name; int ext; } un[] = {
             {"mul",4},{"div",6},{"idiv",7},{"neg",3},{"not",2}
@@ -954,7 +926,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
             return;
         }
     }
-    // --- inc / dec ---
     if (strcmp(base, "inc") == 0 || strcmp(base, "dec") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -963,7 +934,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_emit(&I, sec, sizing);
         return;
     }
-    // --- shift ---
     if (strcmp(base, "shl") == 0 || strcmp(base, "sal") == 0 || strcmp(base, "shr") == 0 || strcmp(base, "sar") == 0 ||
         strcmp(base, "sh") == 0 || strcmp(base, "sa") == 0) {
         int e = (base[1] == 'h' && base[2] == 'r') ? 5 : (base[1] == 'a' && base[2] == 'r') ? 7 : 4;
@@ -998,7 +968,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_emit(&I, sec, sizing);
         return;
     }
-    // --- xchg ---
     if (strcmp(base, "xchg") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -1007,7 +976,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_emit(&I, sec, sizing);
         return;
     }
-    // --- xadd ---
     if (strcmp(base, "xadd") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -1016,7 +984,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_emit(&I, sec, sizing);
         return;
     }
-    // --- cmpxchg ---
     if (strcmp(base, "cmpxchg") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
@@ -1026,7 +993,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- SSE ---
     static const struct { const char* name; unsigned pfx; unsigned op; } sse2[] = {
         {"movsd",0xF2,0x10},{"movss",0xF3,0x10},
         {"addsd",0xF2,0x58},{"addss",0xF3,0x58},
@@ -1090,7 +1056,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- bswap / bsr / bsf / popcnt ---
     if (strncmp(base, "bswap", 5) == 0) {
         if (w) I.rex_w = 1;
         if (o[0].reg >= 8) I.rex_b = 1;
@@ -1108,7 +1073,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
-    // --- x87 レジスタ形式 (st(i)) ---
     if ((strcmp(mn, "fadd") == 0 || strcmp(mn, "fsub") == 0 || strcmp(mn, "fsubr") == 0 ||
          strcmp(mn, "fmul") == 0 || strcmp(mn, "fdiv") == 0 || strcmp(mn, "fdivr") == 0) &&
         n >= 1 && o[0].kind == OP_REG && o[0].regclass == RK_ST) {
@@ -1162,7 +1126,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         i_b(&I, 0x8F); i_rm(&I, 0, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return;
     }
 
-    // --- x87 (生のニーモニックでサイズを決める) ---
     if (strcmp(mn, "fld") == 0) {
         if (n > 0 && o[0].kind == OP_REG) { i_b(&I, 0xD9); i_b(&I, (unsigned)(0xC0 + o[0].reg)); }
         else { i_b(&I, 0xDD); i_rm(&I, 0, &o[0], line, sec, sizing); }
@@ -1218,7 +1181,6 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     i_emit(&I, sec, sizing);
 }
 
-// ---------------- 行の解析 ----------------
 
 static char* trim(char* s) {
     while (*s == ' ' || *s == '\t' || *s == '\r') s++;
@@ -1509,7 +1471,6 @@ static void parse_line(char* line, int lineno) {
     encode_insn(g_cur_sec, mnem, ops, ni, lineno, g_pass == 1);
 }
 
-// ---------------- ELF64 オブジェクト出力 ----------------
 typedef struct { char* data; int len, cap; } StrTab;
 static void st_init(StrTab* t) { t->data = NULL; t->len = 0; t->cap = 0; }
 static int st_add(StrTab* t, const char* s) {
@@ -1532,7 +1493,6 @@ static int count_relocs_in(int sec) {
 }
 
 static int write_object(const char* path) {
-    // --- シンボル表 ---
     StrTab strtab; st_init(&strtab);
     st_add(&strtab, "");           // インデックス 0
     int n_local = 0, n_global = 0;
@@ -1571,7 +1531,6 @@ static int write_object(const char* path) {
         }
     }
 
-    // --- 再配置セクション ---
     Buf rela[7];
     for (int s = 0; s < 7; s++) buf_init(&rela[s]);
     for (int s = 1; s <= SEC_TBSS; s++) {
@@ -1589,7 +1548,6 @@ static int write_object(const char* path) {
         }
     }
 
-    // --- セクション名テーブル ---
     StrTab shstr; st_init(&shstr);
     st_add(&shstr, "");
     int name_text = st_add(&shstr, ".text");
@@ -1644,7 +1602,6 @@ static int write_object(const char* path) {
     while (out.len % 8) buf_u8(&out, 0);
     uint64_t off_sh = (uint64_t)out.len;
 
-    // セクションヘッダ
     int ri = 7;
     struct { int sec; int name; } rela_map[5] = {
         {SEC_TEXT, name_rt}, {SEC_DATA, name_rd}, {SEC_RODATA, name_rr},
@@ -1698,7 +1655,6 @@ static int write_object(const char* path) {
 
     buf_bytes(&out, sh, n_sec * (int)sizeof(Elf64_Shdr));
 
-    // ELF ヘッダを埋める
     unsigned char ident[16] = { 0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     memcpy(eh.e_ident, ident, 16);
     eh.e_type = 1;        // ET_REL
@@ -1738,12 +1694,11 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     text[got] = '\0';
     fclose(f);
 
-    // グローバル初期化
     g_n_syms = 0; g_n_relocs = 0; g_cur_sec = SEC_TEXT; g_asm_errors = 0; g_nalias = 0;
     for (int i = 0; i < SEC_COUNT; i++) g_sec_align[i] = 1;
     for (int s = 0; s < SEC_COUNT; s++) { buf_init(&g_sec[s]); }
 
-    // 行分割 (パスごとに独立したバッファを使う: 解析中に書き換えるため)
+    // 各パスは個別の行バッファを書き換える。
     int nlines = 0, cap = 1024;
     char** lines = xmalloc(sizeof(char*) * (size_t)cap);
     char* work = xmalloc(got + 1);
@@ -1815,7 +1770,7 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     }
     rewrite_numeric_labels(lines, nlines);
 
-    // パス2: 出力 (行バッファを作り直す)
+    // パス2: 命令とデータの出力
     for (int s = 0; s < SEC_COUNT; s++) { free(g_sec[s].buf); buf_init(&g_sec[s]); }
     g_n_relocs = 0;
     free(work);
@@ -1844,7 +1799,6 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     }
     g_pass = 2; g_quiet = 0;
     for (int i = 0; i < nlines; i++) {
-        // ';' は文の区切り (GNU as 互換)
         char* ln = lines[i];
         if (!strchr(ln, ';')) { parse_line(ln, i + 1); continue; }
         char seg[1024];

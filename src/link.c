@@ -1,7 +1,3 @@
-// link.c — cek のリンカ。ELF64 リロケータブルオブジェクトと共有ライブラリから
-// 動的リンクされた実行ファイル (ET_EXEC) を生成する。
-// .interp/.dynamic/.dynsym/.dynstr/.rela.plt/.rela.dyn/.plt/.got を自前で作り、
-// 起動コード (_start) も生成する。
 #include "link.h"
 #include "common.h"
 #include "diag.h"
@@ -10,7 +6,6 @@
 #include <stdint.h>
 #include <sys/stat.h>
 
-// ---------------- ELF64 ----------------
 typedef struct {
     unsigned char e_ident[16];
     uint16_t e_type, e_machine;
@@ -100,7 +95,6 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define DF_1_NOW 1
 #define DF_1_PIE 0x08000000
 
-// ---------------- 入力 ----------------
 enum { SEC_NONE, SEC_TEXT, SEC_RODATA, SEC_DATA, SEC_BSS, SEC_TDATA, SEC_TBSS };
 
 typedef struct {
@@ -219,7 +213,6 @@ static int load_object(const char* path, Obj* o) {
     return load_object_mem(path, data, sz, o);
 }
 
-// ---- .a (ar) アーカイブ ----
 typedef struct { const char* name; unsigned char* data; size_t size; int used; } ArchMember;
 static ArchMember g_arch[1024];
 static int g_narch;
@@ -366,13 +359,11 @@ static int load_ld_script(const char* path) {
     size_t sz = 0;
     unsigned char* d = read_file(path, &sz);
     if (!d) return -1;
-    // "/*" で始まるテキストか確認
     if (sz < 2 || d[0] != '/' || d[1] != '*') { free(d); return -1; }
     int loaded = 0;
     char* txt = (char*)d;
     for (size_t i = 0; i + 1 < sz; i++) {
         if (txt[i] != '/' ) continue;
-        // 絶対パスらしき .a を抽出
         size_t j = i;
         char buf[512];
         int n = 0;
@@ -394,8 +385,7 @@ static int load_ld_script(const char* path) {
 
 static int load_named_library(const char* name) {
     char fname[256];
-    // -static: 明示指定された .a は既に静的リンクされる。システム既定の
-    // ライブラリは libc とシンボル互換性が崩れるため .so を使う。
+    // -static では明示指定のアーカイブと既定の共有ライブラリを使う。
     if (0 && g_prefer_static && strcmp(name, "c") != 0) {
         static const char* apaths[] = {
             "/usr/lib/x86_64-linux-gnu/lib%s.a", "/usr/lib/lib%s.a",
@@ -450,7 +440,6 @@ static Gsym* sym_get(const char* name) {
 }
 static uint64_t align_up(uint64_t v, uint64_t a) { if (a < 1) a = 1; return (v + a - 1) & ~(a - 1); }
 
-// ---------------- 動的文字列テーブル ----------------
 static char* g_dynstr; static int g_dynstr_len, g_dynstr_cap;
 static int dynstr_add(const char* s) {
     int off = g_dynstr_len;
@@ -465,7 +454,6 @@ static int dynstr_add(const char* s) {
     return off;
 }
 
-// ---------------- 本体 ----------------
 int link_executable(char** objs, int n_objs, const char* out_path) {
     int shared = g_shared;   // 0: 実行ファイル / 1: 共有ライブラリ
     g_nobj = 0; g_nsym = 0; g_nlib = 0;
@@ -473,7 +461,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     g_nlgot = 0;
     if (n_objs > MAX_OBJ) { diag_error(0, 0, "too many object files"); return 1; }
     for (int i = 0; i < n_objs; i++) {
-        // ELF タイプを先読みして .so かどうか判定する
         int et = -1;
         {
             FILE* f = fopen(objs[i], "rb");
@@ -506,7 +493,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     load_named_library("c");
     for (int i = 0; i < g_nextra; i++) load_named_library(g_extra_libs[i]);
 
-    // ---- アーカイブからの取り込み (未定義シンボルを満たすメンバーだけ) ----
+    // アーカイブからの取り込み (未定義シンボルを満たすメンバーだけ)
     if (g_narch > 0) {
         for (int pass = 0; pass < 32; pass++) {
             int changed = 0;
@@ -527,7 +514,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // ---- セクション内オフセットの決定 ----
     long t = 0, r = 0, d = 0, b = 0;
     long max_at = 16, max_ar = 16, max_ad = 16, max_ab = 16;
     for (int oi = 0; oi < g_nobj; oi++) {
@@ -562,7 +548,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
     long tdata_size = td_size, tbss_size = tb_size;
 
-    // ---- シンボル定義の収集 ----
     for (int oi = 0; oi < g_nobj; oi++) {
         Obj* o = &g_obj[oi];
         for (int k = 1; k < o->nsyms; k++) {
@@ -589,7 +574,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             g->size = (long)s->st_size;
         }
     }
-    // ---- 未定義シンボルのライブラリ解決 ----
     for (int oi = 0; oi < g_nobj; oi++) {
         Obj* o = &g_obj[oi];
         for (int k = 1; k < o->nsyms; k++) {
@@ -605,7 +589,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             else if ((li = lib_lookup(g->name, &is_func, &sz)) >= 0) { g->lib = li; g->is_func = is_func; g->size = sz; }
         }
     }
-    // _start が使う __libc_start_main を登録
     {
         Gsym* g = sym_get("__libc_start_main");
         if (!g->defined && g->lib == -1) {
@@ -615,7 +598,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // ---- 参照の収集 (PLT/COPY/GOT) ----
+    // 参照の収集 (PLT/COPY/GOT)
     int need_c = 0;
     int n_relative = 0;
     for (int oi = 0; oi < g_nobj; oi++) {
@@ -688,7 +671,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     for (int i = 0; i < g_nsym; i++) if (g_sym[i].defined && g_sym[i].got < 0) g_sym[i].got = -1;
     if (diag_errors()) return 1;
 
-    // PLT / COPY / GOT の採番
     int nplt = 0, ngot = 0;
     long copy_bss = bss_size;
     for (int i = 0; i < g_nsym; i++) {
@@ -708,7 +690,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     for (int i = 0; i < g_ntlsgd; i++) g_tlsgd[i].slot = ntlsgd++;
     for (int i = 0; i < g_ngottp; i++) g_gottp[i].slot = ngottp++;
     bss_size = copy_bss;
-    // _start 用の __libc_start_main が PLT を持っているか確認
     {
         Gsym* g = sym_find("__libc_start_main");
         if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG: lsm plt=%d def=%d lib=%d nplt=%d\n", g?g->plt:-9, g?g->defined:-9, g?g->lib:-9, nplt);
@@ -722,7 +703,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                         g_sym[i].name, g_sym[i].plt, g_sym[i].got, g_sym[i].copy_off, g_sym[i].lib);
         fprintf(stderr, "DBG nplt=%d ngot=%d nlocalgot=%d\n", nplt, ngot, g_nlgot);
     }
-    // ---- 動的文字列 ----
     g_dynstr_len = 0;
     dynstr_add("");
     int needed_off[MAX_LIB]; int nneeded = 0;
@@ -766,7 +746,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
     n_import += n_export;
 
-    // ---- レイアウト ----
+    // レイアウト
     const char* interp = "/lib64/ld-linux-x86-64.so.2";
     long interp_size = (long)strlen(interp) + 1;
     long dynsym_count = 1 + n_import;   // 未定義 + 輸出
@@ -855,7 +835,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     // glibc は TLS ブロックを p_align で丸めたサイズで確保する
     uint64_t tls_blocksize = align_up(tls_memsz, tls_align);
 
-    // 定義済みシンボルの絶対アドレス
     for (int i = 0; i < g_nsym; i++) {
         Gsym* g = &g_sym[i];
         if (!g->defined) continue;
@@ -870,7 +849,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // ---- 出力セクション番号 (シンボルの st_shndx とセクションヘッダで使う) ----
     int sh_interp = 0, sh_dynstr = 0, sh_dynsym = 0, sh_reladyn = 0, sh_hash = 0;
     int sh_plt = 0, sh_text = 0, sh_rodata = 0, sh_dynamic = 0, sh_got = 0;
     int sh_data = 0, sh_bss = 0, sh_tdata = 0, sh_tbss = 0, sh_shstr = 0;
@@ -887,7 +865,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                              (sec_) == SEC_DATA ? sh_data : (sec_) == SEC_BSS ? sh_bss : \
                              (sec_) == SEC_TDATA ? sh_tdata : (sec_) == SEC_TBSS ? sh_tbss : sh_rodata)
 
-    // ---- バッファ ----
     unsigned char* rx = xcalloc((size_t)rx_end + 64, 1);
     unsigned char* rw = xcalloc((size_t)rw_memsz + 64, 1);
     for (int oi = 0; oi < g_nobj; oi++) {
@@ -905,7 +882,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     memcpy(rx + interp_off, interp, (size_t)interp_size);
     memcpy(rx + dynstr_off, g_dynstr, (size_t)g_dynstr_len);
 
-    // .dynsym
     {
         Sym* ds = (Sym*)(rx + dynsym_off);
         int idx = 1;
@@ -929,7 +905,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             int nameoff = 0;   // 再計算
             (void)nameoff;
             int off2 = 0;
-            // 名前オフセット: dynstr 内の位置を再計算
             for (int q = 0; q < g_dynstr_len; q++) {
                 if (strcmp(g_dynstr + q, g->name) == 0) { off2 = q; break; }
             }
@@ -942,17 +917,12 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             (void)idx;
         }
     }
-    // COPY シンボルはセクション番号が必要: 出力に .bss セクションを付けないので
-    // st_shndx は SHN_ABS(0xfff1) ではなく、ローダは値だけ使うため 0 でも動く環境がある。
-    // 安全のため SHN_ABS を使う。
     {
         Sym* ds = (Sym*)(rx + dynsym_off);
         for (int i = 0; i < g_nsym; i++) {
             Gsym* g = &g_sym[i];
             if (g->defined || g->dynidx == 0) continue;
             if (g->copy_off >= 0) {
-                // COPY 先は実行ファイル内の .bss。SHN_ABS だとベースが加算されないので
-                // 非 UNDEF の適当なセクション番号にしておく (glibc は r_offset を使う)
                 ds[g->dynidx].st_shndx = (uint16_t)sh_bss;
                 ds[g->dynidx].st_value = v_bss + (uint64_t)g->copy_off;
             }
@@ -1094,7 +1064,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // PLT
     {
         unsigned char* p = rx + plt_off;
         // PLT0: push GOT+8; jmp *GOT+16
@@ -1119,7 +1088,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // _start (共有ライブラリでは不要)
     if (!shared) {
         unsigned char* p = rx + start_off;
         int k = 0;
@@ -1162,7 +1130,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // .dynamic
     int dynn = 0;
     Dyn* dyn = (Dyn*)(rw + 0);
     memset(dyn, 0, (size_t)dynamic_size);
@@ -1209,7 +1176,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     dyn[dynn].d_tag = DT_FLAGS_1; dyn[dynn].d_val = DF_1_NOW | ((g_pie && !shared) ? DF_1_PIE : 0); dynn++;
     dyn[dynn].d_tag = DT_NULL; dyn[dynn].d_val = 0; dynn++;
 
-    // GOT
     {
         uint64_t* got = (uint64_t*)(rw + got_off);
         got[0] = v_dynamic;
@@ -1249,7 +1215,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             (void)symoff;
         }
 
-        // 定義済みシンボルの GOT スロットはリンク時に直接埋める (非 PIE なので可能)
+        // 非 PIE 実行ファイルの GOT はリンク時に確定する。
         if (!g_pie && !shared)
             for (int i = 0; i < g_nsym; i++)
                 if (g_sym[i].defined && g_sym[i].got >= 0)
@@ -1270,7 +1236,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         (void)got;
     }
 
-    // ---- 再配置適用 ----
+    // 再配置適用
     for (int oi = 0; oi < g_nobj; oi++) {
         Obj* o = &g_obj[oi];
         for (int si = 1; si < o->nsh; si++) {
@@ -1308,7 +1274,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                     S = v_got + (uint64_t)(8 * (3 + slot));
                 }
                 else if (!g || !g->defined) {
-                    // ローカルシンボル: このオブジェクト内で直接解決する
                     Sym* ls = &o->syms[symi];
                     if (ls->st_shndx == SHN_UNDEF || ls->st_shndx >= o->nsh) {
                         diag_error(0, 0, "cannot resolve '%s'", nm);
@@ -1382,7 +1347,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                         if (g->sec == SEC_TDATA) off = g->sec_off;
                         else if (g->sec == SEC_TBSS) off = tdata_size + g->sec_off;
                     } else {
-                        // ローカル TLS シンボル (static _Thread_local など)
                         Sym* ls = &o->syms[symi];
                         if (ls->st_shndx != SHN_UNDEF && ls->st_shndx < o->nsh) {
                             const char* sn = o->shstr + o->sh[ls->st_shndx].sh_name;
@@ -1399,10 +1363,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
     if (diag_errors()) return 1;
 
-    // ---- ファイル書き出し ----
     long total = rw_base - RX + (uint64_t)rw_filesz;
 
-    // ---- セクションヘッダ + .shstrtab ----
     static char shstr[1024];
     int shstr_len = 0;
     shstr[shstr_len++] = '\0';
@@ -1523,7 +1485,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
 
     Phdr* ph = (Phdr*)(img + 64);
     int nph = 0;
-    // PT_PHDR: プログラムヘッダ自身の位置 (ld.so が phdr を見つけるため)
     ph[nph].p_type = 6 /*PT_PHDR*/; ph[nph].p_flags = PF_R;
     ph[nph].p_offset = 64; ph[nph].p_vaddr = RX + 64; ph[nph].p_paddr = RX + 64;
     ph[nph].p_filesz = (uint64_t)(7 * 56); ph[nph].p_memsz = (uint64_t)(7 * 56); ph[nph].p_align = 8;
@@ -1564,7 +1525,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     if (!f) { diag_error(0, 0, "cannot open '%s'", out_path); return 1; }
     fwrite(img, 1, (size_t)total, f);
     fclose(f);
-    // 実行ビット
     chmod(out_path, 0755);
     free(img); free(rx); free(rw);
     return 0;

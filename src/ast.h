@@ -28,7 +28,7 @@ struct Type {
     bool is_atomic;
     unsigned qualifiers;
     Type* elem;
-    FuncDef* prototype;  // Signature carried by function pointers.
+    FuncDef* prototype;
     int array_count;
     int bit_width;     // _BitInt precision, including the sign bit
     int struct_id; // テーブルID(-1 = 名前なし)
@@ -63,7 +63,6 @@ typedef enum {
 
 typedef struct Expr Expr;
 
-// 初期化子リスト要素(指定子つき)
 typedef struct {
     char* member;     // .member 指定子 (NULL なら指定子なし)
     long long index;  // [index] 指定子 (-1 なら指定子なし)
@@ -100,22 +99,22 @@ struct Expr {
         struct { Expr* ctrl; Type** tys; Expr** exprs; int n; int def; int chosen; } generic;
         struct { Expr* init; } compound;
         struct { Expr* ap; } va;         // NK_VA_START / NK_VA_ARG (型は cast_ty)
-        struct { int code; Expr* arg; } builtin1;   // NK_BUILTIN1
-        struct {                          // NK_ASM (インラインアセンブリ)
-            char* tmpl;                   // テンプレート文字列
+        struct { int code; Expr* arg; } builtin1;
+        struct {
+            char* tmpl;
             Expr** ops;                   // オペランド (出力が先)
-            char** cons;                  // 各オペランドの制約文字列
+            char** cons;
             int n_ops;
-            int n_out;                    // 先頭 n_out 個が出力
+            int n_out;
             char* clobbers;
             int is_volatile;
         } asm_e;
-        struct { double re, im; } cplx; // NK_CPLX 定数
+        struct { double re, im; } cplx;
         struct { unsigned int* cps; int n; } wstr;   // NK_WSTR UTF-16 or UTF-32 code units
-        struct { Expr* addr; Expr* val; Expr* expected; Op fetch_op; bool exchange; } armw;   // NK_ATOMICRMW
+        struct { Expr* addr; Expr* val; Expr* expected; Op fetch_op; bool exchange; } armw;
         struct { Expr* order; bool signal; } fence;
         struct { Expr* pointer; bool result; } lock_free;
-        struct { Expr* e; } cpart;      // NK_CREAL / NK_CIMAG
+        struct { Expr* e; } cpart;
     } u;
     long double float_ld;   // NK_FLOAT: L 接尾辞付きリテラルの 80bit 値 (union の外)
 };
@@ -155,7 +154,7 @@ struct FuncDef {
     Expr** param_array_bounds;
     int* param_slots;   // sema が決定したフレームスロット (+1, 0=未解決)
     int frame_alignment;
-    int frame_size;     // sema が決定したスタックフレームサイズ
+    int frame_size;
     int n_params;
     bool variadic;
     bool has_prototype_array_star;
@@ -173,7 +172,7 @@ typedef struct {
     bool is_constexpr;
     int alignment;
     bool is_extern;
-    bool is_thread_local;   // _Thread_local
+    bool is_thread_local;
     bool is_static;
     bool is_static_local;   // ブロックスコープ static の実体(初期式は関数側で検査)
     bool aligned_definition;
@@ -190,7 +189,7 @@ typedef struct {
     int align;
     bool is_signed;
     int line, col;
-} TypeDef; // テーブル要素
+} TypeDef;
 
 typedef struct {
     FuncDef** functions;
@@ -201,11 +200,11 @@ typedef struct {
     int n_static_assertions;
     TypeDef* type_defs;
     int n_type_defs;
-    struct { char* name; char* target; int weak; }* aliases;   // __attribute__((alias))
+    struct { char* name; char* target; int weak; }* aliases;
     int n_aliases;
-    FuncDef** ctors;      // __attribute__((constructor))
+    FuncDef** ctors;
     int n_ctors;
-    FuncDef** dtors;      // __attribute__((destructor))
+    FuncDef** dtors;
     int n_dtors;
 } Program;
 

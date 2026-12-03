@@ -18,7 +18,7 @@ static void program_init(void) { memset(&g_program, 0, sizeof(g_program)); }
 static bool g_constexpr_mode;
 static const char* g_current_func_name;   // 関数本体の解析中: __func__ 用
 static bool g_std_c23 = true;               // -std=c23 のとき true(C17 では C23 専用構文を拒否する)
-// --- switch 入れ子ラベル解析用状態(miniz のコルーチン風マクロなど) ---
+// 入れ子の case/default を外側の switch に登録する状態。
 static int g_parse_switch_depth;      // switch の本体を解析中なら >0
 static bool g_in_switch_top;          // switch 本体の直下(case を直接解釈する位置)なら true
 static Stmt** g_pending_cases;        // 入れ子で現れた case ラベル
@@ -83,7 +83,6 @@ static Type* type_ptr(Type* elem) {
     return p;
 }
 
-// 関数型へのポインタは「プロトタイプ付きポインタ」で表す(既存の関数ポインタ表現に合わせる)。
 static Type* type_pointer_to(Type* base) {
     if (base && base->kind == T_FUNCTION) {
         Type* p = type_ptr(base->elem);
@@ -148,9 +147,7 @@ static int type_def_index(const char* name, TypeKind kind) {
     return -1;
 }
 
-// 前方宣言(struct S; と書かれた地点)で空の TypeDef を確保しておく。
-// 後で本体が現れたとき同じスロットへ書き込まれるので、前方宣言から
-// 作られた Type の struct_id は常に有効な索引になる。
+// タグの前方宣言と本体は同じ struct_id を共有する。
 static int type_def_reserve(const char* name, TypeKind kind) {
     int existing = type_def_index(name, kind);
     if (existing >= 0) return existing;
@@ -174,7 +171,6 @@ static bool check_kw(const char* s) {
 static bool accept_punct(const char* s) { if (check_punct(s)) { next_token(); return true; } return false; }
 static bool accept_kw(const char* s) { if (check_kw(s)) { next_token(); return true; } return false; }
 // 構文エラー後の同期点(`;` `}` 文頭キーワード)までトークンを進める。
-// 消費した位置から解析を再開するので、1 ミスによる後続の誤検知(カスケード)を抑える。
 static bool is_sync_token(void) {
     if (check_punct(";") || check_punct("}")) return true;
     if (g_cur.kind != TK_IDENT) return false;
@@ -251,9 +247,6 @@ static Expr* mk_call(Expr* fn, Expr** args, int n_args, int line, int col) {
     e->u.call.fn = fn; e->u.call.args = args; e->u.call.n_args = n_args;
     return e;
 }
-// gcc の浮動小数組み込み (__builtin_inf / __builtin_nan 等) を
-// コンパイル時定数のリテラルへ置き換える。math.h の INFINITY/NAN/HUGE_VAL が
-// これらを使うため、静的初期化子でもそのまま定数として扱える。
 static Expr* builtin_float_call(Expr* fn, int line, int col) {
     if (!fn || fn->kind != NK_IDENT) return NULL;
     const char* name = fn->u.ident.name;
@@ -479,7 +472,6 @@ static char* decode_string_token(const Token* tok, int* out_len) {
     const char* p = tok_text(tok);
     int len = tok_len(tok);
     if (len < 2) { *out_len = 0; return strdup(""); }
-    // u8"..." / u"..." / U"..." / L"..." の接頭辞を読み飛ばす
     if (len >= 3 && p[0] == 'u' && p[1] == '8') { p += 2; len -= 2; }
     else if (p[0] == 'u' || p[0] == 'U' || p[0] == 'L') {
         if (p[1] == '"' || p[1] == '\'') { p += 1; len -= 1; }
@@ -595,7 +587,6 @@ static double eval_float_token(const Token* tok, bool* single_precision, bool* h
         imaginary = true;
         end--;
     }
-    // C23 の 16bit 浮動小数接尾辞 f16/F16(虚数接尾辞が後に来る場合もある)
     if (end >= 3 && (text[end - 3] == 'f' || text[end - 3] == 'F') &&
         text[end - 2] == '1' && text[end - 1] == '6') {
         half = true;
@@ -756,7 +747,6 @@ static void compute_struct_layout(TypeDef* td) {
         }
         if (bw > 0) {
             if (cur_bit < 0 || cur_bit + bw > cur_unit_sz * 8) {
-                // 新しい格納単位
                 cur_unit_off = (offset + al - 1) & ~(al - 1);
                 cur_unit_sz = sz;
                 cur_bit = 0;
@@ -832,9 +822,6 @@ static Type* parse_struct_body(TypeKind kind, char* name) {
                 fty = type_pointer_to(fty);
                 parse_pointer_qualifiers(fty);
             }
-            // 関数ポインタメンバ: 戻り値型 (*name)(引数...)
-            // 戻り値型がポインタ(char* (*name)(...))でもよいよう、
-            // 上記の '*' 消費後の位置でも判定する。
             if (check_punct("(")) {
                 Lexer save_lx = g_lx; Token save_cur = g_cur;
                 next_token();
@@ -976,15 +963,12 @@ static int g_stmt_asm_ok;
 
 // __attribute__((...)) の中に constructor / destructor があるか調べる
 static void scan_attribute_names(void) {
-    // skip_balanced_parens の直前にトークンを走査するための簡易版:
-    // 呼び出し側で保存した位置から読むのでここでは使わない
 }
 
 static void skip_attributes(void) {
     for (;;) {
         if (check_kw("__attribute__") || check_kw("__attribute")) {
             next_token();
-            // 括弧内を走査して constructor / destructor を検出する
             if (check_punct("(")) {
                 Lexer save_lx = g_lx; Token save_cur = g_cur;
                 next_token();
@@ -1020,7 +1004,6 @@ static void skip_attributes(void) {
             skip_balanced_parens();
             continue;
         }
-        // C23 標準属性 [[...]]: alignas 以外の効果は無いので読み飛ばす。
         if (check_punct("[") && g_std_c23) {
             Lexer save_lx = g_lx; Token save_cur = g_cur;
             next_token();
@@ -1039,7 +1022,6 @@ static void skip_attributes(void) {
             break;      // 配列次元などは属性ではない
         }
         // GNU のアセンブララベル指定: extern int foo(...) __asm__("foo64");
-        // インラインアセンブリは非対応なので宣言子末尾の指定だけを無視する。
         if ((check_kw("__asm__") || check_kw("__asm")) && !g_stmt_asm_ok) {
             next_token();
             if (check_punct("(")) skip_balanced_parens();
@@ -1051,7 +1033,6 @@ static void skip_attributes(void) {
             continue;
         }
         if (check_punct("[") && g_std_c23) {
-            // C23 属性 [[...]] / [[gnu::attr(...)]]
             Lexer save_lx = g_lx; Token save_cur = g_cur;
             next_token();
             if (!check_punct("[")) { g_lx = save_lx; g_cur = save_cur; return; }
@@ -1082,7 +1063,6 @@ static bool parse_struct_def(TypeKind kind) {
     if (!t) return false;
     skip_attributes();
     if (check_punct(";")) { next_token(); return true; }
-    // `struct S {...} var;` 形式
     return parse_global_decl_after_type(t, false, false, g_cur.line, g_cur.col, 0);
 }
 
@@ -1266,7 +1246,6 @@ static bool parse_enum_def(void) {
     return parse_global_decl_after_type(t, false, false, g_cur.line, g_cur.col, 0);
 }
 
-// ---- typedef ----
 static Type* parse_abstract_array_suffix(Type* t, bool* has_prototype_star);
 
 static void finish_typedef(Stmt* block, char* name, Type* type, int line, int col) {
@@ -1463,7 +1442,6 @@ static Type* parse_type_inner(bool allow_void) {
         if (check_kw("char") || check_kw("char8_t")) {
             int is_c8 = check_kw("char8_t");
             next_token();
-            // `const char unsigned` のような順序も受け付ける
             if (!is_c8 && check_kw("unsigned")) { next_token(); is_unsigned = 1; }
             else if (!is_c8 && check_kw("signed")) { next_token(); is_unsigned = 0; }
             if (is_c8) return type_make(T_UCHAR);
@@ -1485,7 +1463,6 @@ static Type* parse_type_inner(bool allow_void) {
         return type_make(is_unsigned ? T_UINT : T_INT);
     }
 
-    // short / short int / short unsigned int / short signed long ... (GNU は語順を許す)
     if (accept_kw("short")) {
         bool uns = accept_kw("unsigned");
         if (!uns) { if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) uns = false; }
@@ -1498,7 +1475,6 @@ static Type* parse_type_inner(bool allow_void) {
         return type_make(uns ? T_USHORT : T_SHORT);
     }
 
-    // long / long int / long unsigned int / long long unsigned ... (GNU は語順を許す)
     if (accept_kw("long")) {
         int n = 1;
         while (accept_kw("long")) n++;
@@ -1527,7 +1503,6 @@ static Type* parse_type_inner(bool allow_void) {
     }
     if (accept_kw("int")) return type_make(T_INT);
     if (accept_kw("char")) {
-        // `char unsigned` / `char signed` の語順も受ける
         if (accept_kw("unsigned")) return type_make(T_UCHAR);
         if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) return type_make(T_SCHAR);
         return type_make(T_CHAR);
@@ -1584,7 +1559,6 @@ static Type* parse_type_inner(bool allow_void) {
         if (e && e->kind == NK_IDENT) {
             Type* v = ptvar_lookup(e->u.ident.name, (int)strlen(e->u.ident.name));
             if (v) return unqual ? unqualified_type(v) : v;
-            // 関数名の typeof: 既知の関数定義から関数型を作る
             for (int i = g_program.n_functions - 1; i >= 0; i--) {
                 FuncDef* fd = g_program.functions[i];
                 if (!fd->name || strcmp(fd->name, e->u.ident.name) != 0) continue;
@@ -1618,7 +1592,6 @@ static Type* parse_type_inner(bool allow_void) {
     return NULL;
 }
 
-// ---- 初期化子(C23: ブレース初期化子・指定子・末尾カンマ) ----
 static Expr* mk_init_list(int line, int col) {
     Expr* e = xcalloc(1, sizeof(Expr));
     e->kind = NK_INIT_LIST;
@@ -1727,7 +1700,6 @@ static void fix_unsized_array(Type* t, Expr* init) {
     t->size = field_size(t);
 }
 
-// ---- 宣言子 ----
 static Declarator parse_declarator(Type* base) {
     Declarator d = {0};
     if (base->kind == T_AUTO) {
@@ -1787,7 +1759,7 @@ static Declarator parse_declarator(Type* base) {
                 return d;
             }
             if (g_cur.kind == TK_IDENT && params_next) {
-                // (*name(params))(args) : 関数ポインタを返す関数(Xlib の XSynchronize など)
+                // (*name(params))(args): 関数ポインタを返す関数。
                 d.name = strndup(tok_text(&g_cur), g_cur.len);
                 next_token();
                 int fn_line = g_cur.line, fn_col = g_cur.col;
@@ -1823,7 +1795,6 @@ static Declarator parse_declarator(Type* base) {
                 expect_punct(")");
                 finish_grouped_pointer_type(innermost, cur, NULL);
                 Type* elem_ty = grouped;
-                // 後続の (params) は関数型: (*name[N])(args)
                 if (check_punct("(")) {
                     next_token();
                     FuncDef* fd = parse_params_after_lparen(cur, NULL, g_cur.line, g_cur.col);
@@ -1864,7 +1835,6 @@ static Declarator parse_declarator(Type* base) {
             }
             g_lx = s4lx; g_cur = s4cur;
             if (shape_ok) {
-                // '(' は上の next_token で消費済み。g_cur は ident を指している。
                 d.name = strndup(tok_text(&g_cur), g_cur.len);
                 next_token();
                 // かっこ内の次元を先に base へ巻き付ける
@@ -1895,7 +1865,6 @@ static Declarator parse_declarator(Type* base) {
     }
     d.name = strndup(tok_text(&g_cur), g_cur.len);
     next_token();
-    // 関数宣言子: name(params)
     if (check_punct("(")) {
         next_token();
         FuncDef* fd = parse_params_after_lparen(cur, strdup(d.name), g_cur.line, g_cur.col);
@@ -2269,7 +2238,6 @@ static Expr* parse_alignof(void) {
 static Expr* parse_unary(void) {
     if (check_kw("sizeof")) return parse_sizeof_expr();
     if (check_kw("alignof") || check_kw("_Alignof")) return parse_alignof();
-    // _Complex の実部/虚部: __real__ z / __imag__ z
     if (check_kw("__real__") || check_kw("__imag__")) {
         bool real = check_kw("__real__");
         int line = g_cur.line, col = g_cur.col;
@@ -2332,7 +2300,6 @@ static Expr* parse_unary(void) {
         Type* t = parse_type_name();
         if (t != NULL && check_punct(")")) {
             next_token();
-            // 複合リテラル: (Type){...}
             if (check_punct("{")) {
                 Expr* cl = xcalloc(1, sizeof(Expr));
                 cl->kind = NK_COMPOUND;
@@ -2403,7 +2370,6 @@ static Expr* parse_postfix(Expr* e) {
 }
 
 // offsetof のメンバー指定子を辿る。匿名 struct/union メンバの中も再帰で探す
-// (段人受伤: muniSegmenter の rules が匿名 union 経由でネストされている)。
 static bool offsetof_member(Type* cur, const char* mem, long long* off, Type** out) {
     if (!cur || (cur->kind != T_STRUCT && cur->kind != T_UNION)) return false;
     if (cur->struct_id < 0 || cur->struct_id >= g_program.n_type_defs) return false;
@@ -2449,7 +2415,6 @@ static Expr* parse_primary(void) {
         long double lv = 0.0L;
         double v = eval_float_token(&g_cur, &single, &half, &ldouble, &lv);
         int line_f = g_cur.line, col_f = g_cur.col;
-        // 虚数リテラル: 末尾 i/I/j/J → re=0, im=v
         const char* tx = tok_text(&g_cur);
         int tl = g_cur.len;
         // 虚数接尾辞: 末尾 2 文字のいずれかに i/I/j/J (2.0i / 2.0fi / 2.0if)
@@ -2552,7 +2517,6 @@ static Expr* parse_primary(void) {
         }
         return literal;
     }
-    // --- GCC 互換の組み込み関数 ---
     if (check_kw("__builtin_trap")) {
         next_token(); expect_punct("("); expect_punct(")");
         Expr* e = xcalloc(1, sizeof(Expr));
@@ -2587,7 +2551,6 @@ static Expr* parse_primary(void) {
         }
     }
     {
-        // __builtin_clz[l|ll] / __builtin_ctz[l|ll] / __builtin_popcount[l|ll]
         int kind = -1, wide = 0;
         if (check_kw("__builtin_clz")) { kind = 0; next_token(); if (check_kw("ll")) { wide = 2; next_token(); } else if (check_kw("l")) { wide = 1; next_token(); } }
         else if (check_kw("__builtin_ctz")) { kind = 1; next_token(); if (check_kw("ll")) { wide = 2; next_token(); } else if (check_kw("l")) { wide = 1; next_token(); } }
@@ -2818,7 +2781,6 @@ static Expr* parse_primary(void) {
         return e;
     }
     if (check_punct("(")) {
-        // 括弧式は parse_unary 側で処理(ここには来ない)
         next_token();
         Expr* e = parse_expr();   // カンマ演算子対応
         expect_punct(")");
@@ -2885,7 +2847,6 @@ static Stmt* parse_block(void) {
     return parse_block_body();
 }
 
-// ローカル宣言文(型 + 宣言子列をパース)
 static int g_static_seq;
 
 static Stmt* parse_decl_or_block_of_decls(Type* base, int line, int col, bool is_static, bool is_extern, int alignment) {
@@ -2942,13 +2903,8 @@ static Stmt* parse_decl_or_block_of_decls(Type* base, int line, int col, bool is
 }
 
 
-// ---- 定数式評価(static_assert / enum / 配列サイズ用) ----
 
-// sizeof(式) の「式」の型を、まだ型付与されていない段階(parse)でも求める。
-// identifier は ptvar(enum 定数・パラメータ)と直前の式が持っていた型を使い、
-// 添字・間接参照・メンバAccess はその型から辿る。
-// これがないと sizeof(s_solar[0]) が評価できず 8 にフォールバックして、
-// enum 定数が間違った値になる(calendar_astro.c)。
+// 型付け前の sizeof 用に式の型を求める。
 static Type* const_expr_operand_type(Expr* e) {
     if (!e) return NULL;
     if (e->ty) return e->ty;
@@ -3048,7 +3004,7 @@ static bool eval_typed_const_int(Expr* e, int64_t* value, Type** type) {
         }
         *type = integer_promote(*type);
         if (op == OP_NEG) *value = (int64_t)(0ULL - (uint64_t)*value);
-        else if (op == OP_POS) { /* keep value */ }
+        else if (op == OP_POS) { }
         else if (op == OP_BIT_NOT) *value = ~*value;
         else return false;
         *value = convert_integer_constant(*type, *value);
@@ -3139,7 +3095,6 @@ static Stmt* parse_substatement(void) {
     return sequence;
 }
 
-// 文字列トークンから引用符を除いた中身を buf に格納する
 static void asm_str_content(const char* src, char* buf, size_t cap) {
     size_t n = 0;
     if (*src == '"') src++;
@@ -3163,9 +3118,7 @@ static Expr* parse_asm_expr(void) {
     Expr* e = xcalloc(1, sizeof(Expr));
     e->kind = NK_ASM; e->line = line; e->col = col;
     e->u.asm_e.is_volatile = is_vol;
-    // テンプレート文字列
     if (g_cur.kind == TK_STR) {
-        // 隣接する文字列リテラルを連結する
         char buf[1024] = {0};
         while (g_cur.kind == TK_STR) {
             size_t used = strlen(buf);
@@ -3190,7 +3143,6 @@ static Expr* parse_asm_expr(void) {
                 if (check_punct(",")) { next_token(); continue; }
                 break;
             }
-            // 制約文字列
             char cons[32] = {0};
             if (g_cur.kind == TK_STR) {
                 asm_str_content(tok_text(&g_cur), cons, sizeof(cons));
@@ -3255,7 +3207,6 @@ static Stmt* parse_stmt(void) {
         return cs;
     }
 
-    // 空文 `;`(ラベル直後など)
     if (check_punct(";")) {
         next_token();
         Stmt* empty = xcalloc(1, sizeof(Stmt));
@@ -3406,7 +3357,6 @@ static Stmt* parse_stmt(void) {
                 expect_punct(":");
                 Stmt* cs = xcalloc(1, sizeof(Stmt));
                 cs->kind = SK_CASE; cs->line = case_line; cs->col = case_col;
-                // case 値: 整数リテラル・列挙子・定数式すべて解決する
                 long long cval = 0;
                 if (!is_default && !eval_const_int(value, &cval))
                     diag_error(cs->line, cs->col, "case label is not an integer constant expression");
@@ -3430,8 +3380,7 @@ static Stmt* parse_stmt(void) {
             if (s) block_add(cases, s);
         }
         expect_punct("}");
-        // 深い位置で現れた case ラベルは比較チェーンにだけ加える(ラベルは本体側で打つ)。
-        // 本体を参照しているノード自体は文の中に残るので、チェーン用の複製を作る。
+        // 入れ子の case は比較チェーンへ複製し、ラベルは本体に置く。
         for (int i = pending_base; i < g_n_pending_cases; i++) {
             Stmt* ph = xcalloc(1, sizeof(Stmt));
             *ph = *g_pending_cases[i];
@@ -3477,7 +3426,6 @@ static Stmt* parse_stmt(void) {
     Type* t = parse_type(true);   // void* 宣言のため void を許可
     if (t) alignment = parse_alignment_specifiers(alignment);
     if (t != NULL && check_punct(";")) {
-        // struct/enum 定義のみ(`struct S { ... };`)
         next_token();
         Stmt* empty = xcalloc(1, sizeof(Stmt));
         empty->kind = SK_EXPR_STMT; empty->line = line; empty->col = col;
@@ -3525,7 +3473,7 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
             }
             Type* pt = parse_type(true);
             if (pt == NULL && g_cur.kind == TK_IDENT) {
-                // GNU 互換: 型名のない仮数部は暗黙の int(gcc の "type defaults to 'int'" と同じ)
+                // GNU 拡張の型名省略は int として扱う。
                 diag_warn(g_cur.line, g_cur.col, "type defaults to 'int' in declaration of '%.*s'",
                           tok_len(&g_cur), tok_text(&g_cur));
                 pt = type_make(T_INT);
@@ -3653,10 +3601,6 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         if (alignment) diag_error(line, col, "alignment requires an object declaration");
         next_token(); return true;
     }   // struct S {...}; 形式
-    // Pointer-returning functions: `TYPE* name(...)` — handle pointer stars
-    // before checking the identifier. If the identifier is followed by '('
-    // this is a function declaration/definition; otherwise it's a pointer
-    // variable and we re-parse via parse_declarator (which re-consumes stars).
     Lexer save_lx = g_lx; Token save_cur = g_cur;
     Type* cur = t;
     while (accept_punct("*")) {
@@ -3736,7 +3680,6 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             g_program.functions[g_program.n_functions++] = fd;
             return true;
         }
-        // 変数宣言として再パース(星は再消費)
         g_lx = save_lx; g_cur = save_cur;
     }
     // ここに来る場合(例: `void *(*fp)(void)`)、先読みで消費した '*' を戻す。
@@ -3750,7 +3693,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             return false;
         }
         if (d.fn) {
-            // `TYPE (*name(args))(void)` のように宣言子が関数を作った場合(Xlib の XSynchronize など)
+            // TYPE (*name(args))(void): 関数ポインタを返す関数。
             d.fn->is_static = is_static;
             skip_attributes();
             if (check_punct("{")) {
@@ -3798,7 +3741,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             }
             g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
             g_program.functions[g_program.n_functions++] = fd;
-            if (g_cur.kind != TK_EOF && t->kind != T_AUTO && !check_punct(";")) { /* 続く宣言子 */ }
+            if (g_cur.kind != TK_EOF && t->kind != T_AUTO && !check_punct(";")) { }
             if (accept_punct(",")) continue;
             break;
         }
@@ -3810,7 +3753,6 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         gd.is_extern = is_extern;
         gd.is_thread_local = g_saw_thread_local != 0;
         // C23 12.2p3: constexpr は暗黙に内部連結(static)。
-        // ヘッダ経由で複数翻訳単位に現れても重複定義にならない。
         gd.is_static = is_static || gd.is_constexpr;
         gd.alignment = alignment;
         gd.line = decl_line; gd.col = decl_col;
@@ -3870,7 +3812,7 @@ Program* parse_program(const char* filename, const char* source, int* err_or_0) 
 
     while (g_cur.kind != TK_EOF) {
         if (!parse_top_level()) {
-            // 顶层の復旧: `;` で切る。`{ ... }` はブロックごと消費して関数本体の誤爆を防ぐ。
+            // トップレベルの同期点は ; またはブロックの末尾。
             while (g_cur.kind != TK_EOF && !check_punct(";")) {
                 if (accept_punct("{")) {
                     int depth = 1;

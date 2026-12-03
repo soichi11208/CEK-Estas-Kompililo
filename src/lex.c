@@ -15,7 +15,6 @@ void lex_init(Lexer* lx, const char* source) {
 static void skip_space_comment(Lexer* lx) {
     for (;;) {
         int c = (unsigned char)*lx->cur;
-        // SP, \t, \n, \v, \f, \r are whitespace (glibc headers use \f)
         if (c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == '\v' || c == '\f') {
             if (c == '\n') { lx->line++; lx->col = 1; } else lx->col++;
             lx->cur++;
@@ -93,7 +92,6 @@ Token lex_next(Lexer* lx) {
         lx->cur += plen; lx->col += plen;
         int q = (unsigned char)*lx->cur;
         Token st = string_token(lx, q);
-        // 接頭辞を含む形に戻す
         st.start -= plen;
         st.len += plen;
         st.line = t.line; st.col = t.col;
@@ -103,7 +101,6 @@ Token lex_next(Lexer* lx) {
     if (is_ident_start(c)) {
         const char* start = lx->cur;
         while (is_ident_char((unsigned char)*lx->cur)) { lx->col++; lx->cur++; }
-        // GNU の __extension__ は意味を持たないキーワード。宣言子の前などに現れる。
         if ((size_t)(lx->cur - start) == 13 && memcmp(start, "__extension__", 13) == 0) {
             return lex_next(lx);
         }
@@ -194,7 +191,6 @@ Token lex_next(Lexer* lx) {
         } else if (*lx->cur == 'f' || *lx->cur == 'F') {
             is_float = true;
             lx->cur++; lx->col++;
-            // C23 の 16bit 浮動小数接尾辞: 1.0f16 / 1.0F16
             if (*lx->cur == '1' && lx->cur[1] == '6') { lx->cur += 2; lx->col += 2; }
             if (*lx->cur == 'i' || *lx->cur == 'I') { lx->cur++; lx->col++; }   // 2.0fi
         } else if (*lx->cur == 'i' || *lx->cur == 'I') {
@@ -261,7 +257,6 @@ int unescape_char(const char* p, int* adv) {
     }
 }
 
-// UTF-8 1 文字を符号位置へ
 unsigned decode_utf8(const char* q, int* adv) {
     unsigned char c = (unsigned char)*q;
     if (c < 0x80) { *adv = 1; return c; }
@@ -271,7 +266,6 @@ unsigned decode_utf8(const char* q, int* adv) {
     *adv = 1; return c;   // 不正列はそのまま
 }
 
-// 数値リテラルの C23 拡張(0b/0o 前置き、' 区切り、wb 接尾辞)を受理するか。
 bool g_lex_c23 = true;
 
 bool decode_universal_character(const char* p, const char* end, unsigned* value, int* advance) {

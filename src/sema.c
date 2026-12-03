@@ -6,7 +6,6 @@
 
 int field_size_public(Type* ty);
 
-// スコープは配列スタック(再帰なし)
 #define MAX_VARS 65536
 static VarInfo g_vars[MAX_VARS];
 static int g_n_vars;
@@ -22,7 +21,6 @@ static FuncInfo* g_funcs;
 static int g_funcs_cap;
 static int g_n_funcs;
 
-// 関数テーブルは必要に応じて拡張する(glew.c のように関数の多い翻訳単位対策)。
 static FuncInfo* func_add(void) {
     if (g_n_funcs >= g_funcs_cap) {
         int cap = g_funcs_cap ? g_funcs_cap * 2 : MAX_FUNCS;
@@ -68,7 +66,7 @@ static VarInfo* var_add_local(char* name, Type* ty, int alignment) {
     if (al < 1) al = 1;
     if (alignment > al) al = alignment;
     if (al > g_frame_alignment) g_frame_alignment = al;
-    // Keep the slot padding used by scalar stores and honor larger type alignments.
+    // スロットはスカラー格納幅と型のアラインメントを満たす。
     sz = align_up(sz, 8);
     v->size = sz;
     v->align = al;
@@ -228,7 +226,6 @@ static int struct_field_index_bit(Type* struct_ty, const char* member, int* out_
             if (out_bit_width) *out_bit_width = td->fields[i].bit_width;
             return i;
         }
-        // 匿名 struct/union メンバの内部も探す(プロモート)
         if (td->fields[i].name && td->fields[i].name[0] == '\0') {
             Type* sub = td->fields[i].ty;
             int so = 0; Type* sty = NULL; int ssz = 0; int sbo = 0, sbw = 0, sbr = 0;
@@ -282,7 +279,6 @@ static bool type_compatible(Type* a, Type* b) {
         if (a->kind == T_STRUCT || a->kind == T_UNION) return a->struct_id == b->struct_id;
         return true;
     }
-    // 型なし void*/ あいまい一致
     if (a->kind == T_POINTER && a->elem && a->elem->kind == T_VOID) return true;
     if (b->kind == T_POINTER && b->elem && b->elem->kind == T_VOID) return true;
     return false;
@@ -331,7 +327,6 @@ static Type* integer_common_type(Type* a, Type* b) {
 // 通常演算変換(簡易版)
 Type* usual_arith(Type* a, Type* b) {
     if (is_complex_type(a) || is_complex_type(b)) {
-        // 複素数との演算は複素数(要素型は広い方)
         Type* ea = is_complex_type(a) ? a->elem : a;
         Type* eb = is_complex_type(b) ? b->elem : b;
         Type* c = xcalloc(1, sizeof(Type));
@@ -701,7 +696,6 @@ static Type* infer_binary(Expr* e) {
     if (op == OP_ASSIGN) {
         check_scalar_conversion(lt, e->u.bin.r, rt);
         if (lt && (lt->kind == T_STRUCT || lt->kind == T_UNION)) {
-            // 集成体の代入は同一型なら許可(バイトコピー)
             if (!type_compatible(lt, rt)) diag_error(e->line, e->col, "incompatible struct types in assignment");
             e->ty = lt;
             return e->ty;
@@ -714,7 +708,6 @@ static Type* infer_binary(Expr* e) {
     Op plain = op;
     if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN) {
         plain = compound_base_op(op);
-        // ポインタ複合代入: p += n / p -= n → 結果型はポインタ
         if (lt && lt->kind == T_ARRAY)
             diag_error(e->line, e->col, "cannot assign to an array");
     }
@@ -851,7 +844,6 @@ static Type* infer(Expr* e) {
     case NK_FLOAT: if (!e->ty) e->ty = ty_double(); return e->ty;
     case NK_CHAR: e->ty = ty_int(); return e->ty;
     case NK_STR: {
-        // 文字列リテラル: char[N+1] 配列型(減衰で char* として振る舞う)
         int n = e->u.str.length;
         Type* at = xcalloc(1, sizeof(Type));
         at->kind = T_ARRAY; at->size = n + 1; at->is_signed = true;
@@ -1016,7 +1008,6 @@ static Type* infer(Expr* e) {
         infer(e->u.va.ap);
         Type* t = e->cast_ty;
         if (t && (t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_ARRAY)) {
-            // 8 バイト以下の集約型はレジスタ 1 個分として読み出せる
             if (field_size_public(t) > 8)
                 diag_warn(e->line, e->col, "va_arg of large aggregate types is not fully supported");
         }
@@ -1106,7 +1097,7 @@ static Type* infer(Expr* e) {
                              strcmp(fn->u.ident.name + 10, "ctzl") == 0 ||
                              strcmp(fn->u.ident.name + 10, "clzll") == 0 ||
                              strcmp(fn->u.ident.name + 10, "clzl") == 0)
-                        nf->ret_ty = ty_long();   /* 64bit 結果の組み込みは long で保つ */
+                        nf->ret_ty = ty_long();
                     else
                         nf->ret_ty = ty_int();
                     nf->variadic = true;
@@ -1115,7 +1106,6 @@ static Type* infer(Expr* e) {
             }
             if (!fi) {
                 diag_error(e->line, e->col, "implicit declaration of function '%s' (calling as extern)", fn->u.ident.name);
-                // int fn(...) を自動登録
                 {
                     FuncInfo* nf = func_add();
                     nf->name = strdup(fn->u.ident.name);
@@ -1174,7 +1164,6 @@ static Type* infer(Expr* e) {
         Type* bt = infer(e->u.field.base);
         int off; Type* fty; int fsz; int boff = 0, bw = 0, base_off = 0;
         int fi = -1;
-        // gcc 許容拡張: 配列に対する `->` は要素へのポインタに減衰する(`lp->m->next` など)
         if (bt && bt->kind == T_ARRAY) {
             Type* p = xcalloc(1, sizeof(Type));
             p->kind = T_POINTER; p->elem = bt->elem; p->size = 8;
@@ -1636,7 +1625,7 @@ static void check_func(FuncDef* fd) {
     g_label_count = 0;
     g_frame_size = 0;
     g_frame_alignment = 16;
-    // スロット番号はファイル全体で一意にする(コード生成が sema の後に走るため)
+    // スロット番号は翻訳単位内で一意。
     g_scope_depth = 0;
     g_current_ret = fd->ret_ty;
     g_current_function_variadic = fd->variadic;
@@ -1696,8 +1685,7 @@ static Type* composite_object_type(Type* first, Type* next) {
     if (first == next) return first;
     if (!first || !next || first->kind != next->kind || first->is_atomic != next->is_atomic)
         return NULL;
-    // struct/union は qualifier の違い(const 付きと素)を受け入れる
-    // (条件演算子 `p ? *p : (T){0}` などで必要)。それ以外は一致必須。
+    // 集成体の型比較では最上位の型修飾子を無視する。
     bool struct_like = first->kind == T_STRUCT || first->kind == T_UNION;
     if (first->qualifiers != next->qualifiers && !struct_like)
         return NULL;
@@ -1792,7 +1780,6 @@ int sema_program(Program* p) {
         }
         if (var) record_file_object_type(var, gd->line, gd->col);
         // ブロックスコープ static の初期式は関数本体の検査で処理される
-        // (式の identifier は関数スコープで解決されるため、ここでは触らない)
         if (!inferred && gd->init && !gd->is_static_local)
             check_initializer(gd->ty, gd->init);
         if (gd->is_constexpr && !gd->is_static_local)
