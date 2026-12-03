@@ -571,6 +571,21 @@ static void set_size_prefix(Inst* I, int osz, int is_sse_int) {
 static int cc_of(const char* name) {
     static const char* ccnames[] = { "o","no","b","ae","e","ne","be","a","s","ns","p","np","l","ge","le","g" };
     for (int i = 0; i < 16; i++) if (strcmp(name, ccnames[i]) == 0) return i;
+    // 別名 (GNU as 互換)
+    if (!strcmp(name, "c")) return 2;    // jc = jb
+    if (!strcmp(name, "nc")) return 3;   // jnc = jae
+    if (!strcmp(name, "z")) return 4;    // jz = je
+    if (!strcmp(name, "nz")) return 5;   // jnz = jne
+    if (!strcmp(name, "nae")) return 2;
+    if (!strcmp(name, "nb")) return 3;
+    if (!strcmp(name, "na")) return 6;
+    if (!strcmp(name, "nbe")) return 7;
+    if (!strcmp(name, "pe")) return 10;
+    if (!strcmp(name, "po")) return 11;
+    if (!strcmp(name, "nge")) return 12;
+    if (!strcmp(name, "nl")) return 13;
+    if (!strcmp(name, "ng")) return 14;
+    if (!strcmp(name, "nle")) return 15;
     return -1;
 }
 
@@ -641,7 +656,9 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (suf == 'q') osz = 64;
     else if (suf == 'l') osz = 32;
     else if (suf == 'w') osz = 16;
-    else if (suf == 'b' && len > 1 && strcmp(mn, "setb") != 0) osz = 8;
+    else if (suf == 'b' && len > 1 && strcmp(mn, "setb") != 0 &&
+             strcmp(mn, "sub") != 0 && strcmp(mn, "sbb") != 0 &&
+             strcmp(mn, "subb") != 0 && strcmp(mn, "sbbb") != 0) osz = 8;
     char base[32];
     if (osz) { memcpy(base, mn, (size_t)(len - 1)); base[len - 1] = '\0'; }
     else snprintf(base, sizeof(base), "%s", mn);
@@ -904,7 +921,7 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     }
 
     // --- imul ---
-    if (strcmp(base, "imul") == 0) {
+    if (strcmp(mn, "imul") == 0 || strcmp(base, "imul") == 0) {
         if (w) I.rex_w = 1;
         if (sz16) i_pre(&I, 0x66);
         if (n == 1) { i_b(&I, sz8 ? 0xF6 : 0xF7); i_rm(&I, 5, &o[0], line, sec, sizing); }
@@ -923,7 +940,7 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
             {"mul",4},{"div",6},{"idiv",7},{"neg",3},{"not",2}
         };
         int e = -1;
-        for (int i = 0; i < 5; i++) if (strcmp(base, un[i].name) == 0) e = un[i].ext;
+        for (int i = 0; i < 5; i++) if (strcmp(mn, un[i].name) == 0 || strcmp(base, un[i].name) == 0) e = un[i].ext;
         if (e >= 0) {
             if (w) I.rex_w = 1;
             if (sz16) i_pre(&I, 0x66);
@@ -1086,6 +1103,26 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
+    if (strcmp(mn, "fxch") == 0) {
+        int r = (n > 0 && o[0].kind == OP_REG) ? o[0].reg : 1;
+        i_b(&I, 0xD9); i_b(&I, (unsigned)(0xC8 + r)); i_emit(&I, sec, sizing); return;
+    }
+    if (strcmp(mn, "fnclex") == 0) { i_b(&I, 0xDB); i_b(&I, 0xE2); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "stmxcsr") == 0) { i_b(&I, 0x0F); i_b(&I, 0xAE); i_rm(&I, 3, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "ldmxcsr") == 0) { i_b(&I, 0x0F); i_b(&I, 0xAE); i_rm(&I, 2, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fistl") == 0) { i_b(&I, 0xDB); i_rm(&I, 2, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fists") == 0) { i_b(&I, 0xDF); i_rm(&I, 2, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fildl") == 0) { i_b(&I, 0xDB); i_rm(&I, 0, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "filds") == 0) { i_b(&I, 0xDF); i_rm(&I, 0, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fyl2xp1") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF9); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fchs") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE0); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fabs") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE1); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fstcw") == 0) { i_b(&I, 0xD9); i_rm(&I, 7, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fsts") == 0) { i_b(&I, 0xD9); i_rm(&I, 2, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
+    if ((strcmp(mn, "popq") == 0 || strcmp(mn, "pop") == 0) && n == 1 && o[0].kind != OP_REG) {
+        i_b(&I, 0x8F); i_rm(&I, 0, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return;
+    }
+
     // --- x87 (生のニーモニックでサイズを決める) ---
     if (strcmp(mn, "fld") == 0) {
         if (n > 0 && o[0].kind == OP_REG) { i_b(&I, 0xD9); i_b(&I, (unsigned)(0xC0 + o[0].reg)); }
@@ -1098,6 +1135,13 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(mn, "fldt") == 0) { i_b(&I, 0xDB); i_rm(&I, 5, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "fldz") == 0) { i_b(&I, 0xD9); i_b(&I, 0xEE); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "fld1") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE8); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldpi") == 0) { i_b(&I, 0xD9); i_b(&I, 0xEB); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldl2e") == 0) { i_b(&I, 0xD9); i_b(&I, 0xEA); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldl2t") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE9); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldlg2") == 0) { i_b(&I, 0xD9); i_b(&I, 0xEC); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fldln2") == 0) { i_b(&I, 0xD9); i_b(&I, 0xED); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fxam") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE5); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "ftst") == 0) { i_b(&I, 0xD9); i_b(&I, 0xE4); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "fstp") == 0) {
         if (n > 0 && o[0].kind == OP_REG) { i_b(&I, 0xDD); i_b(&I, (unsigned)(0xD8 + o[0].reg)); }
         else { i_b(&I, 0xDD); i_rm(&I, 3, &o[0], line, sec, sizing); }
@@ -1323,6 +1367,55 @@ static void parse_directive(char* text, int line) {
     if (!g_quiet && strcmp(name, "string") != 0 && strcmp(name, "ascii") != 0 &&
         strcmp(name, "asciz") != 0 && strcmp(name, "comm") != 0 && strcmp(name, "note") != 0)
         as_err(line, "unsupported directive");
+}
+
+// GNU as の数値ローカルラベル (1:, 1f, 1b) を一意な名前に書き換える。
+static void rewrite_numeric_labels(char** lines, int nlines) {
+    int total[10] = {0};
+    for (int i = 0; i < nlines; i++) {
+        const char* t = lines[i];
+        while (*t == ' ' || *t == '\t') t++;
+        if (*t >= '0' && *t <= '9') {
+            int d = *t - '0';
+            const char* q = t + 1;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == ':' && total[d] < 1000) total[d]++;
+        }
+    }
+    int assigned[10] = {0};
+    for (int i = 0; i < nlines; i++) {
+        char buf[1024];
+        int o = 0;
+        const char* t = lines[i];
+        while (*t == ' ' || *t == '\t') t++;
+        if (*t >= '0' && *t <= '9') {
+            int d = *t - '0';
+            const char* q = t + 1;
+            while (*q == ' ' || *q == '\t') q++;
+            if (*q == ':') {
+                assigned[d]++;
+                // ラベルの後ろに同じ行の命令があれば残す
+                snprintf(buf, sizeof(buf), ".Lnum%d_%d:%s", d, assigned[d], q + 1);
+                lines[i] = strdup(buf);
+                continue;
+            }
+        }
+        for (const char* q = lines[i]; *q && o < (int)sizeof(buf) - 32; ) {
+            if (*q >= '0' && *q <= '9' && (q == lines[i] || !isalnum((unsigned char)q[-1])) &&
+                (q[1] == 'f' || q[1] == 'b') && !isalnum((unsigned char)q[2]) && q[2] != '_') {
+                int d = *q - '0';
+                int k = (q[1] == 'f') ? assigned[d] + 1 : assigned[d];
+                if (k < 1) k = 1;
+                if (total[d] > 0 && k > total[d]) k = total[d];
+                o += snprintf(buf + o, sizeof(buf) - (size_t)o, ".Lnum%d_%d", d, k);
+                q += 2;
+                continue;
+            }
+            buf[o++] = *q++;
+        }
+        buf[o] = '\0';
+        lines[i] = strdup(buf);
+    }
 }
 
 static void parse_line(char* line, int lineno) {
@@ -1638,6 +1731,11 @@ int assemble_file(const char* asm_path, const char* obj_path) {
         p = e + 1;
     }
 
+    rewrite_numeric_labels(lines, nlines);
+    if (getenv("AS23_DEBUG")) {
+        for (int i = 0; i < nlines; i++) fprintf(stderr, "ASM %d: %s\n", i + 1, lines[i]);
+    }
+
     // パス1: サイズとラベル位置
     g_pass = 1; g_quiet = 1;
     for (int i = 0; i < nlines; i++) {
@@ -1676,12 +1774,25 @@ int assemble_file(const char* asm_path, const char* obj_path) {
             seg[si++] = *q;
         }
     }
+    rewrite_numeric_labels(lines, nlines);
+
     // パス2: 出力 (行バッファを作り直す)
     for (int s = 0; s < SEC_COUNT; s++) { free(g_sec[s].buf); buf_init(&g_sec[s]); }
     g_n_relocs = 0;
     free(work);
     work = xmalloc(got + 1);
     memcpy(work, text, got + 1);
+    for (size_t ci = 0; ci + 1 < got; ci++) {
+        if (work[ci] == '/' && work[ci+1] == '*') {
+            work[ci] = ' '; work[ci+1] = ' ';
+            ci += 2;
+            while (ci + 1 < got && !(work[ci] == '*' && work[ci+1] == '/')) {
+                if (work[ci] != '\n') work[ci] = ' ';
+                ci++;
+            }
+            if (ci + 1 < got) { work[ci] = ' '; work[ci+1] = ' '; ci++; }
+        }
+    }
     nlines = 0;
     p = work;
     while (*p) {
