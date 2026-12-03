@@ -1315,7 +1315,29 @@ static void gen_addr(Expr* e);
 static void gen_expr(Expr* e);      // 整数→%rax / 浮動→%xmm0 (型を見て分岐)
 static void gen_expr_int(Expr* e);
 
-// ---- インラインアセンブリ (最小サブセット) ----
+// ---- インラインアセンブリ ----
+// 64bit レジスタ名 → 指定サイズの名前
+static const char* sized_reg(const char* r64, int sz, char* buf) {
+    static const struct { const char* q; const char* d; const char* w; const char* b; } tab[] = {
+        {"rax","eax","ax","al"}, {"rcx","ecx","cx","cl"}, {"rdx","edx","dx","dl"},
+        {"rbx","ebx","bx","bl"}, {"rsp","esp","sp","spl"}, {"rbp","ebp","bp","bpl"},
+        {"rsi","esi","si","sil"}, {"rdi","edi","di","dil"},
+        {"r8","r8d","r8w","r8b"}, {"r9","r9d","r9w","r9b"},
+        {"r10","r10d","r10w","r10b"}, {"r11","r11d","r11w","r11b"},
+        {"r12","r12d","r12w","r12b"}, {"r13","r13d","r13w","r13b"},
+        {"r14","r14d","r14w","r14b"}, {"r15","r15d","r15w","r15b"},
+    };
+    for (int i = 0; i < 16; i++) {
+        if (strcmp(tab[i].q, r64) != 0) continue;
+        const char* n = (sz == 1) ? tab[i].b : (sz == 2) ? tab[i].w : (sz == 4) ? tab[i].d : tab[i].q;
+        snprintf(buf, 8, "%s", n);
+        return buf;
+    }
+    snprintf(buf, 8, "%s", r64);
+    return buf;
+}
+
+
 static const char* asm_constraint_reg(const char* cons, int idx, char* buf) {
     const char* c = cons;
     while (*c == '=' || *c == '+') c++;
@@ -1412,10 +1434,22 @@ static void gen_asm(Expr* e) {
         if (!r) r = "r15";
         snprintf(reg[i], 8, "%s", r);
     }
+    // オペランドの C 型からレジスタ幅を決める
+    int esz[12] = {0};
+    char sreg[12][8];
+    for (int i = 0; i < n; i++) {
+        int z = 8;
+        if (!is_mem[i] && e->u.asm_e.ops[i] && e->u.asm_e.ops[i]->ty) {
+            z = ty_size(e->u.asm_e.ops[i]->ty);
+            if (z != 1 && z != 2 && z != 4) z = 8;
+        }
+        esz[i] = z;
+        if (!is_mem[i]) sized_reg(reg[i], z, sreg[i]);
+    }
     // 置換テキスト
     for (int i = 0; i < n; i++) {
         if (is_mem[i]) snprintf(sub[i], sizeof(sub[i]), "(%%%s)", reg[i]);
-        else snprintf(sub[i], sizeof(sub[i]), "%%%s", reg[i]);
+        else snprintf(sub[i], sizeof(sub[i]), "%%%s", sreg[i]);
     }
     // アドレスを先に素材化 (入力で %rax を使うため)
     for (int i = 0; i < n; i++) {
@@ -1429,7 +1463,12 @@ static void gen_asm(Expr* e) {
     for (int i = nout; i < n; i++) {
         if (is_mem[i]) continue;
         gen_expr_int(e->u.asm_e.ops[i]);
-        if (strcmp(reg[i], "rax") != 0) emit("\tmovq\t%%rax, %%%s", reg[i]);
+        if (strcmp(reg[i], "rax") != 0) {
+            char src[8];
+            sized_reg("rax", esz[i], src);
+            emit(esz[i] == 4 ? "\tmovl\t%%%s, %%%s" : esz[i] == 2 ? "\tmovw\t%%%s, %%%s"
+                 : esz[i] == 1 ? "\tmovb\t%%%s, %%%s" : "\tmovq\t%%%s, %%%s", src, sreg[i]);
+        }
     }
     // テンプレート
     char out[1024];
@@ -1456,14 +1495,19 @@ static void gen_asm(Expr* e) {
         Expr* op = e->u.asm_e.ops[i];
         if (!op) continue;
         int done = 0;
+        char src[8];
         if (strcmp(reg[i], "rax") != 0 && gen_addr_into(op, "rcx")) {
-            emit("\tmovq\t%%%s, (%%rcx)", reg[i]);
+            sized_reg(reg[i], esz[i], src);
+            emit(esz[i] == 4 ? "\tmovl\t%%%s, (%%rcx)" : esz[i] == 2 ? "\tmovw\t%%%s, (%%rcx)"
+                 : esz[i] == 1 ? "\tmovb\t%%%s, (%%rcx)" : "\tmovq\t%%%s, (%%rcx)", src);
             done = 1;
         } else if (gen_addr_into(op, "rcx")) {
-            emit("\tmovq\t%%rax, (%%rcx)");
+            sized_reg("rax", esz[i], src);
+            emit(esz[i] == 4 ? "\tmovl\t%%%s, (%%rcx)" : esz[i] == 2 ? "\tmovw\t%%%s, (%%rcx)"
+                 : esz[i] == 1 ? "\tmovb\t%%%s, (%%rcx)" : "\tmovq\t%%%s, (%%rcx)", src);
             done = 1;
         }
-        if (!done) { gen_addr(op); emit("\tmovq\t%%%s, (%%rax)", reg[i]); }
+        if (!done) { sized_reg("rax", esz[i], src); gen_addr(op); emit("\tmovq\t%%%s, (%%rax)", src); }
     }
 }
 static void gen_expr_i128(Expr* e); // 128bit 整数→%rax(下位)/%rdx(上位)
@@ -2770,6 +2814,25 @@ static void gen_expr_int(Expr* e) {
         return;
     }
     case NK_ASM: gen_asm(e); return;
+    case NK_BUILTIN1: {
+        gen_expr_int(e->u.builtin1.arg);
+        int code = e->u.builtin1.code;
+        switch (code) {
+        case 0: emit("\tbswapl\t%%eax"); emit("\tshrl\t$16, %%eax"); break;   // bswap16
+        case 1: emit("\tbswapl\t%%eax"); break;
+        case 2: emit("\tbswapq\t%%rax"); break;
+        case 10: emit("\tbsrl\t%%eax, %%ecx"); emit("\tmovl\t$31, %%eax"); emit("\tsubl\t%%ecx, %%eax"); break;  // clz32
+        case 11: emit("\tbsrq\t%%rax, %%rcx"); emit("\tmovl\t$63, %%eax"); emit("\tsubq\t%%rcx, %%rax"); break;  // clz64
+        case 12: emit("\tbsrl\t%%eax, %%ecx"); emit("\tmovl\t$31, %%eax"); emit("\tsubl\t%%ecx, %%eax"); break;  // clzl
+        case 13: emit("\tbsrq\t%%rax, %%rcx"); emit("\tmovl\t$63, %%eax"); emit("\tsubq\t%%rcx, %%rax"); break;  // clzll
+        case 20: case 22: emit("\tbsfl\t%%eax, %%eax"); break;   // ctz32/l
+        case 21: case 23: emit("\tbsfq\t%%rax, %%rax"); break;   // ctz64/ll
+        case 30: case 32: emit("\tpopcntl\t%%eax, %%eax"); break;
+        case 31: case 33: emit("\tpopcntq\t%%rax, %%rax"); break;
+        default: break;
+        }
+        return;
+    }
     case NK_VA_START: {
         gen_expr_int(e->u.va.ap);   // rax = &va_list
         emit("\tmovl\t$%d, (%%rax)", g_va_named_gp * 8);

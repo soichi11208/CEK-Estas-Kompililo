@@ -989,6 +989,24 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
+    // --- bswap / bsr / bsf / popcnt ---
+    if (strncmp(base, "bswap", 5) == 0) {
+        if (w) I.rex_w = 1;
+        if (o[0].reg >= 8) I.rex_b = 1;
+        i_b(&I, 0x0F); i_b(&I, (unsigned)(0xC8 + (o[0].reg & 7)));
+        i_emit(&I, sec, sizing);
+        return;
+    }
+    if (strncmp(base, "bsr", 3) == 0 || strncmp(base, "bsf", 3) == 0 || strncmp(base, "popcnt", 6) == 0) {
+        if (w) I.rex_w = 1;
+        if (sz16) i_pre(&I, 0x66);
+        if (strncmp(base, "popcnt", 6) == 0) { i_pre(&I, 0xF3); i_b(&I, 0x0F); i_b(&I, 0xB8); }
+        else { i_b(&I, 0x0F); i_b(&I, base[2] == 'r' ? 0xBD : 0xBC); }
+        i_rm(&I, o[1].reg, &o[0], line, sec, sizing);
+        i_emit(&I, sec, sizing);
+        return;
+    }
+
     // --- x87 (生のニーモニックでサイズを決める) ---
     if (strcmp(mn, "fld") == 0) {
         if (n > 0 && o[0].kind == OP_REG) { i_b(&I, 0xD9); i_b(&I, (unsigned)(0xC0 + o[0].reg)); }

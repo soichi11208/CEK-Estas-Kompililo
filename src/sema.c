@@ -979,6 +979,9 @@ static Type* infer(Expr* e) {
         e->ty = is_complex_type(t) ? (t->elem ? t->elem : ty_double()) : ty_double();
         return e->ty;
     }
+    case NK_BUILTIN1:
+        infer(e->u.builtin1.arg);
+        return e->ty = ty_ulong();
     case NK_ASM:
         for (int i = 0; i < e->u.asm_e.n_ops; i++) {
             if (e->u.asm_e.ops[i]) infer(e->u.asm_e.ops[i]);

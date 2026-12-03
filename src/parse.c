@@ -2399,6 +2399,63 @@ static Expr* parse_primary(void) {
         }
         return literal;
     }
+    // --- GCC 互換の組み込み関数 ---
+    if (check_kw("__builtin_trap")) {
+        next_token(); expect_punct("("); expect_punct(")");
+        Expr* e = xcalloc(1, sizeof(Expr));
+        e->kind = NK_ASM; e->line = line; e->col = col;
+        e->u.asm_e.tmpl = strdup("ud2");
+        return e;
+    }
+    if (check_kw("__builtin_prefetch")) {
+        next_token(); expect_punct("(");
+        while (!check_punct(")") && g_cur.kind != TK_EOF) {
+            parse_assignment();
+            if (check_punct(",")) next_token();
+        }
+        expect_punct(")");
+        Expr* e = xcalloc(1, sizeof(Expr));
+        e->kind = NK_INT; e->u.int_v = 0; e->line = line; e->col = col;
+        return e;
+    }
+    {
+        int bcode = -1;
+        if (check_kw("__builtin_bswap16")) bcode = 0;
+        else if (check_kw("__builtin_bswap32")) bcode = 1;
+        else if (check_kw("__builtin_bswap64")) bcode = 2;
+        if (bcode >= 0) {
+            next_token(); expect_punct("(");
+            Expr* arg = parse_assignment();
+            expect_punct(")");
+            Expr* e = xcalloc(1, sizeof(Expr));
+            e->kind = NK_BUILTIN1; e->line = line; e->col = col;
+            e->u.builtin1.code = bcode; e->u.builtin1.arg = arg;
+            return e;
+        }
+    }
+    {
+        // __builtin_clz[l|ll] / __builtin_ctz[l|ll] / __builtin_popcount[l|ll]
+        int kind = -1, wide = 0;
+        if (check_kw("__builtin_clz")) { kind = 0; next_token(); if (check_kw("ll")) { wide = 2; next_token(); } else if (check_kw("l")) { wide = 1; next_token(); } }
+        else if (check_kw("__builtin_ctz")) { kind = 1; next_token(); if (check_kw("ll")) { wide = 2; next_token(); } else if (check_kw("l")) { wide = 1; next_token(); } }
+        else if (check_kw("__builtin_popcount")) { kind = 2; next_token(); if (check_kw("ll")) { wide = 2; next_token(); } else if (check_kw("l")) { wide = 1; next_token(); } }
+        if (kind >= 0) {
+            expect_punct("(");
+            Expr* arg = parse_assignment();
+            expect_punct(")");
+            Expr* e = xcalloc(1, sizeof(Expr));
+            e->kind = NK_BUILTIN1; e->line = line; e->col = col;
+            e->u.builtin1.code = 10 + kind * 10 + (wide ? 1 : 0); e->u.builtin1.arg = arg;
+            return e;
+        }
+    }
+    if (check_kw("__builtin_assume_aligned")) {
+        next_token(); expect_punct("(");
+        Expr* arg = parse_assignment();
+        while (accept_punct(",")) parse_assignment();
+        expect_punct(")");
+        return arg;
+    }
     if (check_kw("__builtin_expect")) {
         next_token();
         expect_punct("(");
