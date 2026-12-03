@@ -759,6 +759,10 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         } else if (o[0].kind == OP_IMM) {
             i_b(&I, 0x68);
             i_d32(&I, (uint32_t)o[0].imm);
+        } else if (o[0].kind != OP_NONE) {
+            // メモリ形式: push m64 = FF /6, pop m64 = 8F /0
+            if (is_push) { i_b(&I, 0xFF); i_rm(&I, 6, &o[0], line, sec, sizing); }
+            else { i_b(&I, 0x8F); i_rm(&I, 0, &o[0], line, sec, sizing); }
         } else {
             as_err(line, "unsupported push/pop operand");
             i_emit(&I, sec, sizing);
