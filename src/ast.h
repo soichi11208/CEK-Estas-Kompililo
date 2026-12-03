@@ -159,6 +159,7 @@ struct FuncDef {
     int n_params;
     bool variadic;
     bool has_prototype_array_star;
+    bool no_prototype;   // () 宣言: 引数情報なし
     Stmt* body; // NULL = プロトタイプ
     bool is_definition;
     bool is_static;   // 内部結合: .globl を出力しない

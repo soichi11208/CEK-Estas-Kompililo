@@ -3476,6 +3476,7 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
     int variables_at_entry = g_n_ptvars;
     FuncDef* fd = xcalloc(1, sizeof(FuncDef));
     fd->ret_ty = ret_ty; fd->name = name; fd->line = line; fd->col = col;
+    if (check_punct(")")) fd->no_prototype = true;   // () は引数情報なし
     if (!check_punct(")")) {
         for (;;) {
             skip_attributes();   // 仮数部につく C23/GNU 属性
@@ -3647,30 +3648,29 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
                 alias_register(fd->name);
                 fd->body = NULL;
             } else if (check_punct(",")) {
-                // 同じ宣言内で次の宣言子が続く: long f(int), g(int);
+                // 同じ宣言内で次の宣言子が続く: long f(int), g(int), h();
                 next_token();
                 fd->is_definition = false;
                 alias_register(fd->name);
                 fd->body = NULL;
                 g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
                 g_program.functions[g_program.n_functions++] = fd;
-                if (g_cur.kind == TK_IDENT) {
+                while (g_cur.kind == TK_IDENT) {
                     char* nm2 = strndup(tok_text(&g_cur), g_cur.len);
                     next_token();
-                    if (check_punct("(")) {
-                        next_token();
-                        FuncDef* fd2 = parse_params_after_lparen(cur, nm2, g_cur.line, g_cur.col);
-                        fd2->is_static = is_static;
-                        skip_attributes();
-                        if (check_punct(";")) next_token();
-                        else if (check_punct(",")) { next_token(); }
-                        fd2->is_definition = false;
-                        fd2->body = NULL;
-                        alias_register(fd2->name);
-                        g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
-                        g_program.functions[g_program.n_functions++] = fd2;
-                        return true;
-                    }
+                    if (!check_punct("(")) break;
+                    next_token();
+                    FuncDef* fd2 = parse_params_after_lparen(cur, nm2, g_cur.line, g_cur.col);
+                    fd2->is_static = is_static;
+                    skip_attributes();
+                    fd2->is_definition = false;
+                    fd2->body = NULL;
+                    alias_register(fd2->name);
+                    g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+                    g_program.functions[g_program.n_functions++] = fd2;
+                    if (check_punct(",")) { next_token(); continue; }
+                    if (check_punct(";")) next_token();
+                    break;
                 }
                 return true;
             } else if (check_punct("{")) {

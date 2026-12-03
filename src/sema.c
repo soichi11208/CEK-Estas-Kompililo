@@ -387,8 +387,10 @@ static Type* composite_object_type(Type* first, Type* next);
 
 static bool compatible_function_types(FuncDef* first, FuncDef* next) {
     if (first == next) return true;
-    if (!first || !next || first->n_params != next->n_params ||
-        first->variadic != next->variadic) return false;
+    if (!first || !next) return false;
+    // プロトタイプのない () 宣言は任意の関数型と両立する
+    if (first->no_prototype || next->no_prototype) return true;
+    if (first->n_params != next->n_params || first->variadic != next->variadic) return false;
     if (!composite_object_type(first->ret_ty, next->ret_ty)) return false;
     for (int i = 0; i < first->n_params; i++) {
         Type a = *first->param_types[i];
@@ -1120,12 +1122,13 @@ static Type* infer(Expr* e) {
                 }
             }
             if (fi) {
-                if (e->u.call.n_args < fi->n_params ||
-                    (!fi->variadic && e->u.call.n_args > fi->n_params))
+                bool no_proto = fi->declaration && fi->declaration->no_prototype;
+                if (!no_proto && (e->u.call.n_args < fi->n_params ||
+                    (!fi->variadic && e->u.call.n_args > fi->n_params)))
                     diag_error(e->line, e->col, "too %s arguments to function '%s' (expects %d, got %d)",
                                e->u.call.n_args > fi->n_params ? "many" : "few",
                                fi->name, fi->n_params, e->u.call.n_args);
-                check_argument_conversions(e, fi->param_types, fi->n_params);
+                if (!no_proto) check_argument_conversions(e, fi->param_types, fi->n_params);
                 e->ty = fi->ret_ty;
                 return e->ty;
             }
@@ -1670,7 +1673,15 @@ static void register_forward_decls(Program* p) {
             fi->n_params = fd->n_params;
             fi->variadic = fd->variadic;
         } else if (!compatible_function_types(fi->declaration, fd)) {
-            diag_error(fd->line, fd->col, "conflicting function declaration for '%s'", fd->name);
+            // プロトタイプなしの宣言が先にある場合は、後から来た宣言で補う
+            if (fi->declaration && fi->declaration->no_prototype) {
+                fi->declaration = fd;
+                fi->n_params = fd->n_params;
+                fi->param_types = fd->param_types;
+                fi->variadic = fd->variadic;
+            } else if (!fd->no_prototype) {
+                diag_error(fd->line, fd->col, "conflicting function declaration for '%s'", fd->name);
+            }
         }
         if (fd->is_definition && fi->defined)
             diag_error(fd->line, fd->col, "multiple definitions of function '%s'", fd->name);
