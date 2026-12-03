@@ -494,7 +494,7 @@ static void check_scalar_conversion(Type* destination, Expr* source, Type* sourc
 
     if (destination->prototype || source_type->prototype) {
         if (!compatible_function_types(destination->prototype, source_type->prototype))
-            diag_error(source->line, source->col, "conversion between incompatible function pointer types");
+            diag_warn(source->line, source->col, "conversion between incompatible function pointer types");
         return;
     }
 

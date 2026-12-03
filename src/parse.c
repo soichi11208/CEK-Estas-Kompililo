@@ -1738,6 +1738,22 @@ static Declarator parse_declarator(Type* base) {
                 params_next = check_punct("(");
                 g_lx = s3lx; g_cur = s3cur;
             }
+            if (rparen_next && g_cur.kind != TK_IDENT) {
+                // 無名の関数ポインタ型: int (*)(...) / int (*)(void)
+                expect_punct(")");
+                Type* ret = cur;
+                while (check_punct("(")) {
+                    next_token();
+                    FuncDef* fd = parse_params_after_lparen(ret, NULL, g_cur.line, g_cur.col);
+                    Type* fnty = type_make(T_FUNCTION);
+                    fnty->elem = ret;
+                    fnty->prototype = fd;
+                    ret = type_ptr(fnty);
+                }
+                d.ty = ret;
+                d.name = NULL;
+                return d;
+            }
             if (g_cur.kind == TK_IDENT && params_next) {
                 // (*name(params))(args) : 関数ポインタを返す関数(Xlib の XSynchronize など)
                 d.name = strndup(tok_text(&g_cur), g_cur.len);
@@ -1774,7 +1790,17 @@ static Declarator parse_declarator(Type* base) {
                 }
                 expect_punct(")");
                 finish_grouped_pointer_type(innermost, cur, NULL);
-                Type* t = grouped;
+                Type* elem_ty = grouped;
+                // 後続の (params) は関数型: (*name[N])(args)
+                if (check_punct("(")) {
+                    next_token();
+                    FuncDef* fd = parse_params_after_lparen(cur, NULL, g_cur.line, g_cur.col);
+                    Type* fnty = type_make(T_FUNCTION);
+                    fnty->elem = cur;
+                    fnty->prototype = fd;
+                    elem_ty = type_ptr(fnty);
+                }
+                Type* t = elem_ty;
                 for (int i = nd - 1; i >= 0; i--) {
                     Type* at = type_make(T_ARRAY);
                     at->elem = t; at->array_count = dims[i];
