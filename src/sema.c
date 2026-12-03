@@ -493,8 +493,13 @@ static void check_scalar_conversion(Type* destination, Expr* source, Type* sourc
     if (!source_type->elem) return;
 
     if (destination->prototype || source_type->prototype) {
-        if (!compatible_function_types(destination->prototype, source_type->prototype))
-            diag_warn(source->line, source->col, "conversion between incompatible function pointer types");
+        if (!compatible_function_types(destination->prototype, source_type->prototype)) {
+            // 明示的なキャストは GCC 同様に許可し、暗黙変換は診断する
+            if (source->kind == NK_CAST)
+                diag_warn(source->line, source->col, "conversion between incompatible function pointer types");
+            else
+                diag_error(source->line, source->col, "conversion between incompatible function pointer types");
+        }
         return;
     }
 
