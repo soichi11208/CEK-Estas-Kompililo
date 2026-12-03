@@ -843,10 +843,37 @@ static Type* parse_struct_body(TypeKind kind, char* name) {
                     Type* grouped = parse_grouped_pointer_chain(&innermost);
                     if (g_cur.kind == TK_IDENT) {
                         accept_ident_name(fname, sizeof(fname));
+                        // (*name[N])(args) — 関数ポインタの配列
+                        int fdims[8]; int fnd = 0;
+                        while (check_punct("[")) {
+                            next_token();
+                            long c = 0;
+                            if (!check_punct("]")) {
+                                Expr* e2 = parse_ternary();
+                                long long cv = 0;
+                                if (e2 && eval_const_int(e2, &cv)) c = (long)cv;
+                            }
+                            expect_punct("]");
+                            if (fnd < 8) fdims[fnd++] = (int)c;
+                        }
                         if (check_punct(")")) {
                             next_token();
                             finish_grouped_pointer_type(innermost, fty, NULL);
-                            fty = grouped;
+                            Type* mt = grouped;
+                            if (check_punct("(")) {
+                                next_token();
+                                FuncDef* mfd = parse_params_after_lparen(fty, NULL, g_cur.line, g_cur.col);
+                                Type* fnty = type_make(T_FUNCTION);
+                                fnty->elem = fty;
+                                fnty->prototype = mfd;
+                                mt = type_ptr(fnty);
+                            }
+                            for (int di = fnd - 1; di >= 0; di--) {
+                                Type* at = type_make(T_ARRAY);
+                                at->elem = mt; at->array_count = fdims[di];
+                                mt = at;
+                            }
+                            fty = mt;
                             fnptr_done = true;
                         }
                     }
