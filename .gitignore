@@ -1,0 +1,9 @@
+# ビルド生成物
+/build/
+/build-meson/
+/buildDir/
+
+# エディタ / IDE
+.idea/workspace.xml
+*.swp
+*~
