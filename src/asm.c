@@ -1127,6 +1127,10 @@ static void parse_directive(char* text, int line) {
     if (strcmp(name, "popsection") == 0) { return; }
     if (strcmp(name, "file") == 0 || strcmp(name, "ident") == 0 || strcmp(name, "loc") == 0 ||
         strcmp(name, "cfi_startproc") == 0 || strcmp(name, "cfi_endproc") == 0) return;
+    if (strcmp(name, "hidden") == 0 || strcmp(name, "protected") == 0 ||
+        strcmp(name, "internal") == 0) {
+        return;   // 可視性は静的リンクでは影響しない
+    }
     if (strcmp(name, "weak") == 0) {   // 弱いシンボルはグローバルとして扱う
         char* name2 = trim(p);
         int si = add_sym(name2);
@@ -1537,6 +1541,18 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     char** lines = xmalloc(sizeof(char*) * (size_t)cap);
     char* work = xmalloc(got + 1);
     memcpy(work, text, got + 1);
+    // /* ... */ コメントを空白に置き換える (改行は残す)
+    for (size_t i = 0; i + 1 < got; i++) {
+        if (work[i] == '/' && work[i+1] == '*') {
+            work[i] = ' '; work[i+1] = ' ';
+            i += 2;
+            while (i + 1 < got && !(work[i] == '*' && work[i+1] == '/')) {
+                if (work[i] != '\n') work[i] = ' ';
+                i++;
+            }
+            if (i + 1 < got) { work[i] = ' '; work[i+1] = ' '; i++; }
+        }
+    }
     char* p = work;
     while (*p) {
         char* e = strchr(p, '\n');
