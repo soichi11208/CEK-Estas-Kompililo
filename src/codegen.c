@@ -1387,16 +1387,16 @@ static void gen_asm(Expr* e) {
         while (*c == '=' || *c == '+') c++;
         if (strchr(c, 'm') && !strchr(c, 'r')) { is_mem[i] = 1; reg[i][0] = 0; continue; }
         const char* r = NULL;
-        if (!strcmp(c, "a\"")) r = "rax";
-        else if (!strcmp(c, "d\"")) r = "rdx";
-        else if (!strcmp(c, "S\"")) r = "rsi";
-        else if (!strcmp(c, "D\"")) r = "rdi";
-        else if (!strcmp(c, "c\"")) r = "rcx";
-        else if (!strcmp(c, "b\"")) r = "rbx";
-        else if (!strcmp(c, "r10\"")) r = "r10";
-        else if (!strcmp(c, "r8\"")) r = "r8";
-        else if (!strcmp(c, "r9\"")) r = "r9";
-        else if (!strcmp(c, "r11\"")) r = "r11";
+        if (!strcmp(c, "a") || !strcmp(c, "al") || !strcmp(c, "ax") || !strcmp(c, "eax")) r = "rax";
+        else if (!strcmp(c, "d") || !strcmp(c, "edx")) r = "rdx";
+        else if (!strcmp(c, "S") || !strcmp(c, "esi")) r = "rsi";
+        else if (!strcmp(c, "D") || !strcmp(c, "edi")) r = "rdi";
+        else if (!strcmp(c, "c") || !strcmp(c, "ecx")) r = "rcx";
+        else if (!strcmp(c, "b") || !strcmp(c, "ebx")) r = "rbx";
+        else if (!strcmp(c, "r10")) r = "r10";
+        else if (!strcmp(c, "r8")) r = "r8";
+        else if (!strcmp(c, "r9")) r = "r9";
+        else if (!strcmp(c, "r11")) r = "r11";
         if (!r) {
             // "r" など: プールから未使用のものを選ぶ
             while (pool_used < 9) {
@@ -1459,15 +1459,19 @@ static void gen_asm(Expr* e) {
             emit("\tmovq\t%%rax, %%%s", reg[i]);
         }
     }
-    // 入力値をレジスタへ
-    for (int i = nout; i < n; i++) {
-        if (is_mem[i]) continue;
-        gen_expr_int(e->u.asm_e.ops[i]);
-        if (strcmp(reg[i], "rax") != 0) {
-            char src[8];
-            sized_reg("rax", esz[i], src);
-            emit(esz[i] == 4 ? "\tmovl\t%%%s, %%%s" : esz[i] == 2 ? "\tmovw\t%%%s, %%%s"
-                 : esz[i] == 1 ? "\tmovb\t%%%s, %%%s" : "\tmovq\t%%%s, %%%s", src, sreg[i]);
+    // 入力値をレジスタへ。%rax 行きは最後にロードする (他が %rax を壊すため)
+    for (int pass = 0; pass < 2; pass++) {
+        for (int i = nout; i < n; i++) {
+            if (is_mem[i]) continue;
+            int to_rax = (strcmp(reg[i], "rax") == 0);
+            if ((pass == 0) == to_rax) continue;
+            gen_expr_int(e->u.asm_e.ops[i]);
+            if (!to_rax) {
+                char src[8];
+                sized_reg("rax", esz[i], src);
+                emit(esz[i] == 4 ? "\tmovl\t%%%s, %%%s" : esz[i] == 2 ? "\tmovw\t%%%s, %%%s"
+                     : esz[i] == 1 ? "\tmovb\t%%%s, %%%s" : "\tmovq\t%%%s, %%%s", src, sreg[i]);
+            }
         }
     }
     // テンプレート

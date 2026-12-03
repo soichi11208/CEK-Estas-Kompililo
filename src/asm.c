@@ -665,7 +665,25 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(base, "mfence") == 0) { i_b(&I, 0x0F); i_b(&I, 0xAE); i_b(&I, 0xF0); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "lfence") == 0) { i_b(&I, 0x0F); i_b(&I, 0xAE); i_b(&I, 0xE8); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "sfence") == 0) { i_b(&I, 0x0F); i_b(&I, 0xAE); i_b(&I, 0xF8); i_emit(&I, sec, sizing); return; }
-    if (strcmp(base, "syscall") == 0) { i_b(&I, 0x0F); i_b(&I, 0x05); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "syscall") == 0) { i_b(&I, 0x0F); i_b(&I, 0x05); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "hlt") == 0) { i_b(&I, 0xF4); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "int3") == 0) { i_b(&I, 0xCC); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "cli") == 0) { i_b(&I, 0xFA); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "sti") == 0) { i_b(&I, 0xFB); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "rdtsc") == 0) { i_b(&I, 0x0F); i_b(&I, 0x31); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "cpuid") == 0) { i_b(&I, 0x0F); i_b(&I, 0xA2); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "outb") == 0) {
+        // outb %al, %dx  (AT&T) / outb %al, $imm
+        if (n >= 2 && o[1].kind == OP_REG) { i_b(&I, 0xEE); }
+        else if (n >= 2 && o[1].kind == OP_IMM) { i_b(&I, 0xE7); i_b(&I, (unsigned)(o[1].imm & 0xff)); }
+        else { i_b(&I, 0xEE); }
+        i_emit(&I, sec, sizing); return;
+    }
+    if (strcmp(mn, "inb") == 0) {
+        if (n >= 1 && o[0].kind == OP_IMM) { i_b(&I, 0xE5); i_b(&I, (unsigned)(o[0].imm & 0xff)); }
+        else { i_b(&I, 0xEC); }
+        i_emit(&I, sec, sizing); return;
+    }
     if (strcmp(mn, "stosb") == 0) { i_b(&I, 0xAA); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "stosw") == 0) { i_pre(&I, 0x66); i_b(&I, 0xAB); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "stosl") == 0) { i_b(&I, 0xAB); i_emit(&I, sec, sizing); return; }

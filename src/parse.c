@@ -3033,7 +3033,9 @@ static Expr* parse_asm_expr(void) {
     int line = g_cur.line, col = g_cur.col;
     next_token();   // asm / __asm__ / __asm
     int is_vol = 0;
-    while (check_kw("volatile") || check_kw("__volatile__") || check_kw("inline") || check_kw("goto")) {
+    while (check_kw("volatile") || check_kw("__volatile__") || check_kw("__volatile") ||
+           check_kw("inline") || check_kw("__inline__") || check_kw("__inline") ||
+           check_kw("goto")) {
         if (!check_kw("inline") && !check_kw("goto")) is_vol = 1;
         next_token();
     }
