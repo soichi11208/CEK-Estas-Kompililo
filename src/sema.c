@@ -979,6 +979,11 @@ static Type* infer(Expr* e) {
         e->ty = is_complex_type(t) ? (t->elem ? t->elem : ty_double()) : ty_double();
         return e->ty;
     }
+    case NK_ASM:
+        for (int i = 0; i < e->u.asm_e.n_ops; i++) {
+            if (e->u.asm_e.ops[i]) infer(e->u.asm_e.ops[i]);
+        }
+        return e->ty = ty_void();
     case NK_VA_START:
         infer(e->u.va.ap);
         if (!g_current_function_variadic)

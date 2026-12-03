@@ -1504,7 +1504,42 @@ int assemble_file(const char* asm_path, const char* obj_path) {
 
     // パス1: サイズとラベル位置
     g_pass = 1; g_quiet = 1;
-    for (int i = 0; i < nlines; i++) parse_line(lines[i], i + 1);
+    for (int i = 0; i < nlines; i++) {
+        // ';' は文の区切り (GNU as 互換)
+        char* ln = lines[i];
+        if (!strchr(ln, ';')) { parse_line(ln, i + 1); continue; }
+        char seg[1024];
+        int si = 0;
+        char pend[32] = {0};
+        for (const char* q = ln;; q++) {
+            if (*q == ';' || *q == '\0' || si >= (int)sizeof(seg) - 2) {
+                seg[si] = '\0';
+                const char* t2 = seg;
+                while (*t2 == ' ' || *t2 == '\t') t2++;
+                size_t tl = strlen(t2);
+                while (tl > 0 && (t2[tl-1] == ' ' || t2[tl-1] == '\t')) tl--;
+                int is_pfx = (tl > 0) && (
+                    (tl == 4 && strncmp(t2, "lock", 4) == 0) ||
+                    (tl == 3 && strncmp(t2, "rep", 3) == 0) ||
+                    (tl == 4 && strncmp(t2, "repz", 4) == 0) ||
+                    (tl == 5 && strncmp(t2, "repnz", 5) == 0) ||
+                    (tl == 6 && strncmp(t2, "data16", 6) == 0) ||
+                    (tl == 7 && strncmp(t2, "notrack", 7) == 0));
+                if (is_pfx) {
+                    snprintf(pend, sizeof(pend), "%.*s", (int)tl, t2);
+                } else if (tl > 0) {
+                    char joined[1088];
+                    snprintf(joined, sizeof(joined), "%s%s%s", pend, pend[0] ? " " : "", t2);
+                    parse_line(joined, i + 1);
+                    pend[0] = '\0';
+                }
+                si = 0;
+                if (*q == '\0') break;
+                continue;
+            }
+            seg[si++] = *q;
+        }
+    }
     // パス2: 出力 (行バッファを作り直す)
     for (int s = 0; s < SEC_COUNT; s++) { free(g_sec[s].buf); buf_init(&g_sec[s]); }
     g_n_relocs = 0;
@@ -1522,7 +1557,42 @@ int assemble_file(const char* asm_path, const char* obj_path) {
         p = e + 1;
     }
     g_pass = 2; g_quiet = 0;
-    for (int i = 0; i < nlines; i++) parse_line(lines[i], i + 1);
+    for (int i = 0; i < nlines; i++) {
+        // ';' は文の区切り (GNU as 互換)
+        char* ln = lines[i];
+        if (!strchr(ln, ';')) { parse_line(ln, i + 1); continue; }
+        char seg[1024];
+        int si = 0;
+        char pend[32] = {0};
+        for (const char* q = ln;; q++) {
+            if (*q == ';' || *q == '\0' || si >= (int)sizeof(seg) - 2) {
+                seg[si] = '\0';
+                const char* t2 = seg;
+                while (*t2 == ' ' || *t2 == '\t') t2++;
+                size_t tl = strlen(t2);
+                while (tl > 0 && (t2[tl-1] == ' ' || t2[tl-1] == '\t')) tl--;
+                int is_pfx = (tl > 0) && (
+                    (tl == 4 && strncmp(t2, "lock", 4) == 0) ||
+                    (tl == 3 && strncmp(t2, "rep", 3) == 0) ||
+                    (tl == 4 && strncmp(t2, "repz", 4) == 0) ||
+                    (tl == 5 && strncmp(t2, "repnz", 5) == 0) ||
+                    (tl == 6 && strncmp(t2, "data16", 6) == 0) ||
+                    (tl == 7 && strncmp(t2, "notrack", 7) == 0));
+                if (is_pfx) {
+                    snprintf(pend, sizeof(pend), "%.*s", (int)tl, t2);
+                } else if (tl > 0) {
+                    char joined[1088];
+                    snprintf(joined, sizeof(joined), "%s%s%s", pend, pend[0] ? " " : "", t2);
+                    parse_line(joined, i + 1);
+                    pend[0] = '\0';
+                }
+                si = 0;
+                if (*q == '\0') break;
+                continue;
+            }
+            seg[si++] = *q;
+        }
+    }
     g_pass = 0;
     free(work);
 

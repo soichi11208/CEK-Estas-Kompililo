@@ -2929,6 +2929,14 @@ static Stmt* parse_substatement(void) {
     return sequence;
 }
 
+// 文字列トークンから引用符を除いた中身を buf に格納する
+static void asm_str_content(const char* src, char* buf, size_t cap) {
+    size_t n = 0;
+    if (*src == '"') src++;
+    while (*src && *src != '"' && n + 1 < cap) buf[n++] = *src++;
+    buf[n] = '\0';
+}
+
 // __asm__ [volatile] ( "template" [ : outputs [ : inputs [ : clobbers ] ] ] )
 static Expr* parse_asm_expr(void) {
     int line = g_cur.line, col = g_cur.col;
@@ -2950,7 +2958,10 @@ static Expr* parse_asm_expr(void) {
         while (g_cur.kind == TK_STR) {
             size_t used = strlen(buf);
             size_t len = (size_t)tok_len(&g_cur);
-            if (used + len < sizeof(buf)) memcpy(buf + used, tok_text(&g_cur), len);
+            char piece[512];
+            asm_str_content(tok_text(&g_cur), piece, sizeof(piece));
+            size_t plen = strlen(piece);
+            if (used + plen < sizeof(buf)) memcpy(buf + used, piece, plen);
             next_token();
         }
         e->u.asm_e.tmpl = strdup(buf);
@@ -2970,7 +2981,7 @@ static Expr* parse_asm_expr(void) {
             // 制約文字列
             char cons[32] = {0};
             if (g_cur.kind == TK_STR) {
-                snprintf(cons, sizeof(cons), "%s", tok_text(&g_cur));
+                asm_str_content(tok_text(&g_cur), cons, sizeof(cons));
                 next_token();
             }
             Expr* op = NULL;

@@ -1349,16 +1349,89 @@ static int gen_addr_into(Expr* e, const char* reg) {
 static void gen_asm(Expr* e) {
     int n = e->u.asm_e.n_ops;
     int nout = e->u.asm_e.n_out;
-    const char* regs[16];
-    char bufs[16][8];
-    if (n > 16) n = 16;
-    for (int i = 0; i < n; i++) regs[i] = asm_constraint_reg(e->u.asm_e.cons[i], i, bufs[i]);
+    if (n > 12) n = 12;
+    char sub[12][32];      // テンプレート置換テキスト
+    char reg[12][8];       // レジスタ名
+    int is_mem[12] = {0};
+    int used[16] = {0};    // 使用済み GP レジスタ番号
+    static const char* pool[] = { "r11", "r10", "r8", "r9", "rbx", "r12", "r13", "r14", "r15" };
+    int pool_used = 0;
+    static const char* fixed_names[] = { "rax","rcx","rdx","rbx","rsp","rbp","rsi","rdi",
+                                         "r8","r9","r10","r11","r12","r13","r14","r15" };
+    // 制約 → レジスタ (pass 1)
+    for (int i = 0; i < n; i++) {
+        const char* c = e->u.asm_e.cons[i];
+        if (*c == '"') c++;                 // 文字列トークンの引用符
+        while (*c == '=' || *c == '+') c++;
+        if (strchr(c, 'm') && !strchr(c, 'r')) { is_mem[i] = 1; reg[i][0] = 0; continue; }
+        const char* r = NULL;
+        if (!strcmp(c, "a\"")) r = "rax";
+        else if (!strcmp(c, "d\"")) r = "rdx";
+        else if (!strcmp(c, "S\"")) r = "rsi";
+        else if (!strcmp(c, "D\"")) r = "rdi";
+        else if (!strcmp(c, "c\"")) r = "rcx";
+        else if (!strcmp(c, "b\"")) r = "rbx";
+        else if (!strcmp(c, "r10\"")) r = "r10";
+        else if (!strcmp(c, "r8\"")) r = "r8";
+        else if (!strcmp(c, "r9\"")) r = "r9";
+        else if (!strcmp(c, "r11\"")) r = "r11";
+        if (!r) {
+            // "r" など: プールから未使用のものを選ぶ
+            while (pool_used < 9) {
+                r = pool[pool_used++];
+                int k = 0;
+                for (int q = 0; q < 16; q++) if (!strcmp(fixed_names[q], r)) { k = q; break; }
+                if (!used[k]) { used[k] = 1; break; }
+                r = NULL;
+            }
+            if (!r) r = "r15";
+        }
+        snprintf(reg[i], 8, "%s", r);
+    }
+    // マッチング制約 "0".."9" (pass 1.5)
+    for (int i = 0; i < n; i++) {
+        const char* c = e->u.asm_e.cons[i];
+        if (*c == '"') c++;
+        if (is_mem[i]) continue;
+        if (c[0] >= '0' && c[0] <= '9') {
+            int m = c[0] - '0';
+            if (m < n && !is_mem[m]) snprintf(reg[i], 8, "%s", reg[m]);
+        }
+    }
+    // メモリオペランド用のスクラッチ (pass 2)
+    for (int i = 0; i < n; i++) {
+        if (!is_mem[i]) continue;
+        const char* r = NULL;
+        while (pool_used < 9) {
+            r = pool[pool_used++];
+            int k = 0;
+            for (int q = 0; q < 16; q++) if (!strcmp(fixed_names[q], r)) { k = q; break; }
+            if (!used[k]) { used[k] = 1; break; }
+            r = NULL;
+        }
+        if (!r) r = "r15";
+        snprintf(reg[i], 8, "%s", r);
+    }
+    // 置換テキスト
+    for (int i = 0; i < n; i++) {
+        if (is_mem[i]) snprintf(sub[i], sizeof(sub[i]), "(%%%s)", reg[i]);
+        else snprintf(sub[i], sizeof(sub[i]), "%%%s", reg[i]);
+    }
+    // アドレスを先に素材化 (入力で %rax を使うため)
+    for (int i = 0; i < n; i++) {
+        if (!is_mem[i]) continue;
+        if (!gen_addr_into(e->u.asm_e.ops[i], reg[i])) {
+            gen_addr(e->u.asm_e.ops[i]);
+            emit("\tmovq\t%%rax, %%%s", reg[i]);
+        }
+    }
     // 入力値をレジスタへ
     for (int i = nout; i < n; i++) {
+        if (is_mem[i]) continue;
         gen_expr_int(e->u.asm_e.ops[i]);
-        if (strcmp(regs[i], "rax") != 0) emit("\tmovq\t%%rax, %%%s", regs[i]);
+        if (strcmp(reg[i], "rax") != 0) emit("\tmovq\t%%rax, %%%s", reg[i]);
     }
-    // テンプレート出力 (%0..%9 -> レジスタ, %% -> %)
+    // テンプレート
     char out[1024];
     int o = 0;
     const char* t = e->u.asm_e.tmpl ? e->u.asm_e.tmpl : "";
@@ -1367,7 +1440,8 @@ static void gen_asm(Expr* e) {
             if (p[1] == '%') { out[o++] = '%'; p += 2; continue; }
             if (p[1] >= '0' && p[1] <= '9') {
                 int d = p[1] - '0';
-                o += snprintf(out + o, sizeof(out) - (size_t)o, "%%%s", d < n ? regs[d] : "rax");
+                o += snprintf(out + o, sizeof(out) - (size_t)o, "%s",
+                              d < n ? sub[d] : "%rax");
                 p += 2;
                 continue;
             }
@@ -1376,19 +1450,20 @@ static void gen_asm(Expr* e) {
     }
     out[o] = '\0';
     emit("\t%s", out);
-    // 出力を書き戻す
+    // 出力 (レジスタ) を書き戻す
     for (int i = 0; i < nout; i++) {
+        if (is_mem[i]) continue;      // メモリ出力は asm が直接書いている
         Expr* op = e->u.asm_e.ops[i];
         if (!op) continue;
         int done = 0;
-        if (strcmp(regs[i], "rax") != 0 && gen_addr_into(op, "rcx")) {
-            emit("\tmovq\t%%%s, (%%rcx)", regs[i]);
+        if (strcmp(reg[i], "rax") != 0 && gen_addr_into(op, "rcx")) {
+            emit("\tmovq\t%%%s, (%%rcx)", reg[i]);
             done = 1;
         } else if (gen_addr_into(op, "rcx")) {
             emit("\tmovq\t%%rax, (%%rcx)");
             done = 1;
         }
-        if (!done) { gen_addr(op); emit("\tmovq\t%%%s, (%%rax)", regs[i]); }
+        if (!done) { gen_addr(op); emit("\tmovq\t%%%s, (%%rax)", reg[i]); }
     }
 }
 static void gen_expr_i128(Expr* e); // 128bit 整数→%rax(下位)/%rdx(上位)
