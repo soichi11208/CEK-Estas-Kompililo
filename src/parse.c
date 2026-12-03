@@ -1544,6 +1544,16 @@ static Type* parse_type_inner(bool allow_void) {
         if (e && e->kind == NK_IDENT) {
             Type* v = ptvar_lookup(e->u.ident.name, (int)strlen(e->u.ident.name));
             if (v) return unqual ? unqualified_type(v) : v;
+            // 関数名の typeof: 既知の関数定義から関数型を作る
+            for (int i = g_program.n_functions - 1; i >= 0; i--) {
+                FuncDef* fd = g_program.functions[i];
+                if (!fd->name || strcmp(fd->name, e->u.ident.name) != 0) continue;
+                Type* fty = type_make(T_FUNCTION);
+                fty->elem = fd->ret_ty;
+                fty->array_count = fd->n_params;
+                fty->prototype = fd;
+                return unqual ? unqualified_type(fty) : fty;
+            }
         }
         if (e && e->ty) return unqual ? unqualified_type(e->ty) : e->ty;
         if (e) {
@@ -1586,6 +1596,33 @@ static Expr* parse_initializer(void) {
             long long index = -1;
             if (accept_punct(".")) {
                 member = eat_ident();
+                // 連鎖指定子 .a.b.c は入れ子の初期化リストに変換する
+                if (check_punct(".")) {
+                    char* path[16];
+                    int np = 0;
+                    while (check_punct(".") && np < 16) {
+                        next_token();
+                        path[np++] = eat_ident();
+                    }
+                    accept_punct("=");
+                    Expr* val = parse_initializer();
+                    for (int pi = np - 1; pi >= 0; pi--) {
+                        Expr* wrap = mk_init_list(line, col);
+                        wrap->u.init.items = xmalloc(sizeof(InitItem));
+                        wrap->u.init.items[0].member = path[pi];
+                        wrap->u.init.items[0].index = -1;
+                        wrap->u.init.items[0].value = val;
+                        wrap->u.init.n = 1;
+                        val = wrap;
+                    }
+                    e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (e->u.init.n + 1));
+                    e->u.init.items[e->u.init.n].member = member;
+                    e->u.init.items[e->u.init.n].index = -1;
+                    e->u.init.items[e->u.init.n].value = val;
+                    e->u.init.n++;
+                    if (!accept_punct(",")) break;
+                    continue;
+                }
             } else if (accept_punct("[")) {
                 Expr* idx = parse_ternary();
                 if (idx && idx->kind == NK_INT) index = idx->u.int_v;
@@ -3484,7 +3521,50 @@ static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, in
 }
 
 static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern, int line, int col, int alignment) {
-    (void)is_static; (void)line; (void)col;
+    skip_attributes();
+    // `double (cimag)(double complex z)` のような括弧付き関数名
+    if (check_punct("(")) {
+        Lexer s_lx = g_lx; Token s_cur = g_cur;
+        next_token();
+        if (g_cur.kind == TK_IDENT) {
+            char* nm = strndup(tok_text(&g_cur), g_cur.len);
+            next_token();
+            if (check_punct(")")) {
+                next_token();
+                if (check_punct("(")) {
+                    next_token();
+                    FuncDef* fd = parse_params_after_lparen(t, nm, s_cur.line, s_cur.col);
+                    fd->is_static = is_static;
+                    skip_attributes();
+                    if (check_punct("{")) {
+                        next_token();
+                        int variables_at_entry = g_n_ptvars;
+                        for (int i = 0; i < fd->n_params; i++)
+                            if (fd->param_names[i][0]) ptvar_add(fd->param_names[i], fd->param_types[i]);
+                        const char* prev = g_current_func_name;
+                        g_current_func_name = fd->name;
+                        fd->body = parse_block_body();
+                        g_current_func_name = prev;
+                        g_n_ptvars = variables_at_entry;
+                        fd->is_definition = true;
+                    } else if (check_punct(";")) {
+                        next_token();
+                        fd->is_definition = false;
+                        alias_register(fd->name);
+                        fd->body = NULL;
+                    } else {
+                        diag_error(g_cur.line, g_cur.col, "expected '{' or ';' after function signature");
+                        return false;
+                    }
+                    g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+                    g_program.functions[g_program.n_functions++] = fd;
+                    return true;
+                }
+            }
+            free(nm);
+        }
+        g_lx = s_lx; g_cur = s_cur;
+    }
     skip_attributes();
     if (t->kind != T_AUTO && check_punct(";")) {
         if (alignment) diag_error(line, col, "alignment requires an object declaration");
@@ -3611,6 +3691,34 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             break;
         }
         alias_register(d.name);
+        // 関数型の宣言子 (例: extern __typeof(f) g;) は関数宣言として扱う
+        if (d.ty && d.ty->kind == T_FUNCTION) {
+            FuncDef* fd = xcalloc(1, sizeof(FuncDef));
+            fd->name = d.name;
+            fd->ret_ty = d.ty->elem;
+            fd->is_definition = false;
+            fd->is_static = is_static;
+            fd->body = NULL;
+            if (d.ty->prototype) {
+                FuncDef* p0 = d.ty->prototype;
+                fd->n_params = p0->n_params;
+                fd->variadic = p0->variadic;
+                if (p0->n_params > 0) {
+                    fd->param_types = xmalloc(sizeof(Type*) * (size_t)p0->n_params);
+                    fd->param_names = xmalloc(sizeof(char*) * (size_t)p0->n_params);
+                    fd->param_slots = xcalloc((size_t)p0->n_params, sizeof(int));
+                    for (int i = 0; i < p0->n_params; i++) {
+                        fd->param_types[i] = p0->param_types ? p0->param_types[i] : type_make(T_INT);
+                        fd->param_names[i] = p0->param_names && p0->param_names[i] ? strdup(p0->param_names[i]) : strdup("");
+                    }
+                }
+            }
+            g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+            g_program.functions[g_program.n_functions++] = fd;
+            if (g_cur.kind != TK_EOF && t->kind != T_AUTO && !check_punct(";")) { /* 続く宣言子 */ }
+            if (accept_punct(",")) continue;
+            break;
+        }
         GlobalDecl gd = {0};
         gd.ty = d.ty;
         gd.name = d.name;

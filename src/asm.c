@@ -672,18 +672,34 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(mn, "sti") == 0) { i_b(&I, 0xFB); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "rdtsc") == 0) { i_b(&I, 0x0F); i_b(&I, 0x31); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "cpuid") == 0) { i_b(&I, 0x0F); i_b(&I, 0xA2); i_emit(&I, sec, sizing); return; }
-    if (strcmp(mn, "outb") == 0) {
-        // outb %al, %dx  (AT&T) / outb %al, $imm
-        if (n >= 2 && o[1].kind == OP_REG) { i_b(&I, 0xEE); }
-        else if (n >= 2 && o[1].kind == OP_IMM) { i_b(&I, 0xE7); i_b(&I, (unsigned)(o[1].imm & 0xff)); }
-        else { i_b(&I, 0xEE); }
+    if (strcmp(mn, "outb") == 0 || strcmp(mn, "outw") == 0 || strcmp(mn, "outl") == 0) {
+        int w2 = (mn[3] == 'w'), l2 = (mn[3] == 'l');
+        if (w2) i_pre(&I, 0x66);
+        if (n >= 2 && o[1].kind == OP_REG) { i_b(&I, (unsigned)(0xEF - (l2 ? 0 : w2 ? 1 : 2))); }
+        else if (n >= 2 && o[1].kind == OP_IMM) {
+            i_b(&I, (unsigned)(0xE7 - (l2 ? 0 : w2 ? 1 : 2)));
+            i_b(&I, (unsigned)(o[1].imm & 0xff));
+        } else { i_b(&I, (unsigned)(0xEF - (l2 ? 0 : w2 ? 1 : 2))); }
         i_emit(&I, sec, sizing); return;
     }
-    if (strcmp(mn, "inb") == 0) {
-        if (n >= 1 && o[0].kind == OP_IMM) { i_b(&I, 0xE5); i_b(&I, (unsigned)(o[0].imm & 0xff)); }
-        else { i_b(&I, 0xEC); }
+    if (strcmp(mn, "inb") == 0 || strcmp(mn, "inw") == 0 || strcmp(mn, "inl") == 0) {
+        int w2 = (mn[2] == 'w'), l2 = (mn[2] == 'l');
+        if (w2) i_pre(&I, 0x66);
+        if (n >= 1 && o[0].kind == OP_IMM) {
+            i_b(&I, (unsigned)(0xE5 - (l2 ? 0 : w2 ? 1 : 2)));
+            i_b(&I, (unsigned)(o[0].imm & 0xff));
+        } else { i_b(&I, (unsigned)(0xED - (l2 ? 0 : w2 ? 1 : 2))); }
         i_emit(&I, sec, sizing); return;
     }
+    if (strcmp(mn, "fprem") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF5); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fprem1") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF8); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fsqrt") == 0) { i_b(&I, 0xD9); i_b(&I, 0xFA); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "frndint") == 0) { i_b(&I, 0xD9); i_b(&I, 0xFC); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fscale") == 0) { i_b(&I, 0xD9); i_b(&I, 0xFD); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "f2xm1") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF0); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fyl2x") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF1); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fpatan") == 0) { i_b(&I, 0xD9); i_b(&I, 0xF3); i_emit(&I, sec, sizing); return; }
+    if (strcmp(mn, "fistpll") == 0) { i_b(&I, 0xDF); i_rm(&I, 7, &o[0], line, sec, sizing); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "stosb") == 0) { i_b(&I, 0xAA); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "stosw") == 0) { i_pre(&I, 0x66); i_b(&I, 0xAB); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "stosl") == 0) { i_b(&I, 0xAB); i_emit(&I, sec, sizing); return; }

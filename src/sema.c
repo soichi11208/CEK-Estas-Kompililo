@@ -519,7 +519,8 @@ static void check_argument_conversions(Expr* call, Type** parameter_types, int n
 }
 
 static Type* check_indirect_call(Expr* call, Type* callee) {
-    FuncDef* signature = callee && callee->kind == T_POINTER ? callee->prototype : NULL;
+    FuncDef* signature = callee && callee->kind == T_POINTER ? callee->prototype
+                      : (callee && callee->kind == T_FUNCTION ? callee->prototype : NULL);
     if (!signature) {
         diag_error(call->line, call->col, "called expression does not have function pointer type");
         return ty_int();
