@@ -31,6 +31,7 @@ static char* read_file(const char* path, long* out_len) {
 
 // cc を子プロセスで実行する。argv は NULL 終端。
 static int g_pie_default = 1;   // 既定は PIE
+static int g_shared_mode = 0;   // -shared: 共有ライブラリを作る
 
 static int run_cmd(char* const* argv) {
     pid_t pid = fork();
@@ -160,9 +161,16 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
         }
         link_set_default_libraries();
         link_set_pie(g_pie_default);
-        char* objs[1];
-        objs[0] = obj_path;
-        rc = link_executable(objs, 1, output);
+        link_set_shared(g_shared_mode);
+        // 追加の .o/.so 入力も渡す
+        char** objs = xmalloc(sizeof(char*) * (size_t)(n_link_extra + 1));
+        int nobjs = 0;
+        objs[nobjs++] = obj_path;
+        for (int i = 0; i < n_link_extra; i++) {
+            if (link_extra[i] && access(link_extra[i], R_OK) == 0) objs[nobjs++] = link_extra[i];
+        }
+        rc = link_executable(objs, nobjs, output);
+        free(objs);
         unlink(obj_path);
         if (rc != 0 || diag_errors() > 0) {
             fprintf(stderr, "cc23: error: linker failed\n");
@@ -200,6 +208,7 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
+        else if (strcmp(argv[i], "-shared") == 0) { g_shared_mode = 1; }
         else if (strcmp(argv[i], "-no-pie") == 0 || strcmp(argv[i], "-fno-pie") == 0) { g_pie_default = 0; }
         else if (strcmp(argv[i], "-pie") == 0 || strcmp(argv[i], "-fPIE") == 0) { g_pie_default = 1; }
         else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
@@ -224,7 +233,7 @@ int main(int argc, char** argv) {
         }
         else if (strcmp(argv[i], "--version") == 0) { printf("cc23 0.1.0 (self-made C compiler, target: x86-64 Linux)\n"); return 0; }
         else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] INPUT.c ... [LIBS]\n");
+            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] [-shared] INPUT.c ... [LIBS]\n");
             return 0;
         }
         else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
@@ -292,6 +301,7 @@ int main(int argc, char** argv) {
         else {
             link_set_default_libraries();
             link_set_pie(g_pie_default);
+        link_set_shared(g_shared_mode);
             rc = link_executable(passthru, n_pass, output);
         }
         if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
@@ -340,11 +350,20 @@ int main(int argc, char** argv) {
         rc = run_link(output, linkv, n_linkv);
     } else {
         const char* objs_only[MAX_SOURCES];
-        int n_objs = 0;
+        char* extra[MAX_PASSTHRU];
+        int n_objs = 0, n_extra = 0;
         for (int i = 0; i < n_sources; i++) objs_only[n_objs++] = objs[i];
+        for (int i = 0; i < n_pass; i++)
+            if (passthru[i] && access(passthru[i], R_OK) == 0) extra[n_extra++] = passthru[i];
         link_set_default_libraries();
         link_set_pie(g_pie_default);
-        rc = link_executable((char**)objs_only, n_objs, output);
+        link_set_shared(g_shared_mode);
+        char** all = xmalloc(sizeof(char*) * (size_t)(n_objs + n_extra));
+        int n_all = 0;
+        for (int i = 0; i < n_objs; i++) all[n_all++] = (char*)objs_only[i];
+        for (int i = 0; i < n_extra; i++) all[n_all++] = extra[i];
+        rc = link_executable(all, n_all, output);
+        free(all);
     }
     for (int i = 0; i < n_sources; i++) unlink(objs[i]);
     if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);

@@ -60,7 +60,14 @@ typedef struct {
 #define R_X86_64_PLT32 4
 #define R_X86_64_GOTPCREL 9
 #define R_X86_64_32S 11
+#define R_X86_64_TPOFF64 18
+#define R_X86_64_TLSGD 19
+#define R_X86_64_TLSLD 20
+#define R_X86_64_DTPOFF32 21
+#define R_X86_64_GOTTPOFF 22
 #define R_X86_64_TPOFF32 23
+#define R_X86_64_DTPOFF64 17
+#define R_X86_64_DTPMOD64 16
 
 // ---------------- セクション ----------------
 enum { SEC_UND, SEC_TEXT, SEC_DATA, SEC_RODATA, SEC_BSS, SEC_TDATA, SEC_TBSS, SEC_COUNT };
@@ -322,8 +329,15 @@ static void parse_operand(const char* text, Operand* o) {
         const char* q = p;
         while (*q && *q != ' ' && *q != '\t') { if (*q == '(') has_paren = 1; q++; }
         if (!has_paren) {
-            while (*p && *p != ' ' && *p != '\t') name[n++] = *p++;
+            while (*p && *p != ' ' && *p != '\t' && *p != '@' && n < MAX_IDENT - 1) name[n++] = *p++;
             name[n] = '\0';
+            if (*p == '@') {   // __tls_get_addr@PLT など
+                p++;
+                int mn = 0;
+                while (*p && (isalnum((unsigned char)*p) || *p == '_') && mn < 15) o->modifier[mn++] = *p++;
+                o->modifier[mn] = '\0';
+                while (*p == ' ' || *p == '\t') p++;
+            }
             o->kind = OP_LABEL;
             snprintf(o->sym, sizeof(o->sym), "%s", name);
             return;
@@ -426,6 +440,8 @@ static void i_d32(Inst* I, uint32_t v) { for (int i = 0; i < 4; i++) i_b(I, (v >
 static void i_d64(Inst* I, uint64_t v) { for (int i = 0; i < 8; i++) i_b(I, (v >> (8 * i)) & 0xff); }
 
 // ModRM/SIB/disp。reg_field は ModRM.reg (0..7 にマスクしない生の番号)。
+static int modifier_reloc(const char* mod);
+
 static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizing) {
     if (reg_field >= 8) I->rex_r = 1;
     if (m->kind == OP_REG) {
@@ -446,7 +462,10 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_d32(I, 0);
         if (!sizing) {
             int si = find_sym(m->sym);
-            if (m->modifier[0] && strcmp(m->modifier, "GOTPCREL") == 0) {
+            int mt = modifier_reloc(m->modifier);
+            if (mt) {
+                inst_reloc(I, pos, m->sym, mt, -4 + m->disp);
+            } else if (m->modifier[0] && strcmp(m->modifier, "GOTPCREL") == 0) {
                 inst_reloc(I, pos, m->sym, R_X86_64_GOTPCREL, -4 + m->disp);
             } else if (si >= 0 && g_syms[si].defined && g_syms[si].section == sec && g_pass == 2) {
                 inst_reloc(I, pos, m->sym, 0xFFFF, m->disp);   // 同一セクション内で直接解決
@@ -470,7 +489,8 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_d32(I, (uint32_t)m->disp);
         return;
     }
-    int is_tpoff = (m->modifier[0] && strcmp(m->modifier, "tpoff") == 0);
+    int tls_rel = modifier_reloc(m->modifier);
+    int is_tpoff = (tls_rel == R_X86_64_TPOFF32 || tls_rel == R_X86_64_DTPOFF32);
     int mod = 0;
     if (is_tpoff) mod = 2;   // disp32 に再配置を置く
     else if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5 && m->index < 0) mod = 0;
@@ -490,8 +510,19 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
     else if (mod == 2) {
         int pos = I->body.len;
         i_d32(I, (uint32_t)m->disp);
-        if (is_tpoff && !sizing) inst_reloc(I, pos, m->sym, R_X86_64_TPOFF32, m->disp);
+        if (is_tpoff && !sizing) inst_reloc(I, pos, m->sym, tls_rel, m->disp);
     }
+}
+
+// @tlsgd などのモディファイアを再配置型に変換する (0 = 対象外)
+static int modifier_reloc(const char* mod) {
+    if (!mod[0]) return 0;
+    if (strcmp(mod, "tlsgd") == 0) return R_X86_64_TLSGD;
+    if (strcmp(mod, "tlsld") == 0) return R_X86_64_TLSLD;
+    if (strcmp(mod, "gottpoff") == 0) return R_X86_64_GOTTPOFF;
+    if (strcmp(mod, "dtpoff") == 0 || strcmp(mod, "dtpoff32") == 0) return R_X86_64_DTPOFF32;
+    if (strcmp(mod, "tpoff") == 0) return R_X86_64_TPOFF32;
+    return 0;
 }
 
 static void i_emit(Inst* I, int sec, int sizing) {

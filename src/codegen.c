@@ -1126,21 +1126,26 @@ static void emit_globals(Program* p) {
             emit(gd->is_thread_local ? "\t.section\t.tbss,\"awT\",@nobits" : "\t.data");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
+            if (!gd->is_static) emit("\t.type\t%s, @object", gd->name);
             emit("%s:", gd->name);
             emit("\t.zero\t%d", sz);
+            if (!gd->is_static) emit("\t.size\t%s, %d", gd->name, sz);
         } else if (has_init) {
             emit(gd->is_thread_local ? "\t.section\t.tdata,\"awT\",@progbits" : "\t.data");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
+            if (!gd->is_static) emit("\t.type\t%s, @object", gd->name);
             emit("%s:", gd->name);
             if (gd->ty && (gd->ty->kind == T_ARRAY || gd->ty->kind == T_STRUCT || gd->ty->kind == T_UNION || is_cplx_ty(gd->ty))) {
                 emit_global_init(gd->ty, 0, gd->init);
                 gwrite_flush(sz);
+                if (!gd->is_static) emit("\t.size\t%s, %d", gd->name, sz);
                 continue;
             }
             if (is_integer_type(gd->ty) || is_flt_ty(gd->ty)) {
                 emit_global_init(gd->ty, 0, gd->init);
                 gwrite_flush(sz);
+                if (!gd->is_static) emit("\t.size\t%s, %d", gd->name, sz);
                 continue;
             }
             if (gd->init->kind == NK_STR) {
@@ -1176,8 +1181,10 @@ static void emit_globals(Program* p) {
             emit("\t.bss");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
+            if (!gd->is_static) emit("\t.type\t%s, @object", gd->name);
             emit("%s:", gd->name);
             emit("\t.zero\t%d", sz);
+            if (!gd->is_static) emit("\t.size\t%s, %d", gd->name, sz);
         }
     }
 }

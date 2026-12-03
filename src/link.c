@@ -63,6 +63,13 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define R_X86_64_32S 11
 #define R_X86_64_TPOFF32 23
 #define R_X86_64_RELATIVE 8
+#define R_X86_64_DTPMOD64 16
+#define R_X86_64_DTPOFF64 17
+#define R_X86_64_TPOFF64 18
+#define R_X86_64_TLSGD 19
+#define R_X86_64_TLSLD 20
+#define R_X86_64_DTPOFF32 21
+#define R_X86_64_GOTTPOFF 22
 #define DT_NULL 0
 #define DT_NEEDED 1
 #define DT_PLTRELSZ 2
@@ -140,6 +147,12 @@ static int g_nlib;
 static char* g_extra_libs[MAX_LIB];
 static int g_nextra;
 static int g_pie;   // 1: PIE (ET_DYN) として出力
+static int g_shared;   // 1: 共有ライブラリ (.so) を出力
+
+#define MAX_TLSREF 512
+typedef struct { int obj; int symi; int slot; } TlsRef;
+static TlsRef g_tlsgd[MAX_TLSREF];   int g_ntlsgd;
+static TlsRef g_gottp[MAX_TLSREF];   int g_ngottp;
 
 static void* rp(unsigned char* d, size_t sz, size_t off, size_t need) {
     if (off + need > sz) return NULL;
@@ -212,16 +225,55 @@ static int load_library(const char* path) {
             break;
         }
     }
-    if (!L->dynsym) { free(L->data); free(L->path); return -1; }
+    if (!L->dynsym) {
+        // セクションヘッダを持たない .so: PT_DYNAMIC から .dynsym を読む
+        Phdr* ph = rp(L->data, L->size, (size_t)eh->e_phoff, (size_t)eh->e_phnum * sizeof(Phdr));
+        if (!ph) { free(L->data); free(L->path); return -1; }
+        uint64_t base = 0; int have_base = 0;
+        long dyn_off = -1; long dyn_size = 0;
+        for (int i = 0; i < eh->e_phnum; i++) {
+            if (ph[i].p_type == PT_LOAD && !have_base) { base = ph[i].p_vaddr - ph[i].p_offset; have_base = 1; }
+            if (ph[i].p_type == PT_DYNAMIC) { dyn_off = (long)ph[i].p_offset; dyn_size = (long)ph[i].p_filesz; }
+        }
+        if (dyn_off < 0) { free(L->data); free(L->path); return -1; }
+        Dyn* d = (Dyn*)(L->data + dyn_off);
+        uint64_t symtab = 0, strtab = 0, hash = 0;
+        for (long i = 0; i < dyn_size / (long)sizeof(Dyn); i++) {
+            if (d[0].d_tag == DT_NULL) break;
+            if (d->d_tag == DT_SYMTAB) symtab = d->d_val;
+            else if (d->d_tag == DT_STRTAB) strtab = d->d_val;
+            else if (d->d_tag == 4 /*DT_HASH*/) hash = d->d_val;
+            d++;
+        }
+        if (!symtab || !strtab) { free(L->data); free(L->path); return -1; }
+        L->dynsym = (Sym*)(L->data + (symtab - base));
+        L->strs = (const char*)(L->data + (strtab - base));
+        L->ndyn = 0;
+        if (hash) {
+            uint32_t* h = (uint32_t*)(L->data + (hash - base));
+            L->ndyn = (int)h[1];   // nchain = シンボル数
+        }
+        if (L->ndyn <= 0) { free(L->data); free(L->path); return -1; }
+    }
     g_nlib++;
     return g_nlib - 1;
 }
+// ld.so が提供するシンボル (libc の .dynsym には載っていない)
+static int ldso_lookup(const char* name, int* is_func, long* size) {
+    if (strcmp(name, "__tls_get_addr") == 0) { *is_func = 1; *size = 0; return -2; }
+    return -1;
+}
+
 static int lib_lookup(const char* name, int* is_func, long* size) {
+    if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG lookup %s in %d libs\n", name, g_nlib);
     for (int i = 0; i < g_nlib; i++) {
+        if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG  lib %d %s ndyn=%d\n", i, g_lib[i].path, g_lib[i].ndyn);
         Lib* L = &g_lib[i];
         for (int k = 1; k < L->ndyn; k++) {
             Sym* s = &L->dynsym[k];
             if (s->st_shndx == SHN_UNDEF) continue;
+            if (getenv("LD23_DEBUG") && i == 0)
+                fprintf(stderr, "DBG   k=%d name_off=%u shndx=%u nm='%s'\n", k, s->st_name, s->st_shndx, L->strs + s->st_name);
             if (strcmp(L->strs + s->st_name, name) != 0) continue;
             { int t = s->st_info & 0xf;
               // STT_FUNC と STT_GNU_IFUNC(10): glibc の wcslen/strlen 等は IFUNC
@@ -251,6 +303,7 @@ static int load_named_library(const char* name) {
     return -1;
 }
 void link_set_pie(int on) { g_pie = on; }
+void link_set_shared(int on) { g_shared = on; }
 void link_set_default_libraries(void) {
     link_add_library("m");
     link_add_library("gcc_s");
@@ -292,11 +345,30 @@ static int dynstr_add(const char* s) {
 
 // ---------------- 本体 ----------------
 int link_executable(char** objs, int n_objs, const char* out_path) {
+    int shared = g_shared;   // 0: 実行ファイル / 1: 共有ライブラリ
     g_nobj = 0; g_nsym = 0; g_nlib = 0;
     g_dynstr_len = 0; g_dynstr_cap = 0; g_dynstr = NULL;
     g_nlgot = 0;
     if (n_objs > MAX_OBJ) { diag_error(0, 0, "too many object files"); return 1; }
     for (int i = 0; i < n_objs; i++) {
+        // ELF タイプを先読みして .so かどうか判定する
+        int et = -1;
+        {
+            FILE* f = fopen(objs[i], "rb");
+            if (f) {
+                unsigned char h[18];
+                if (fread(h, 1, 18, f) == 18 && memcmp(h, "\177ELF", 4) == 0)
+                    et = h[16] | (h[17] << 8);
+                fclose(f);
+            }
+        }
+        if (et == 3) {   // ET_DYN = 共有ライブラリ
+            if (load_library(objs[i]) < 0) {
+                diag_error(0, 0, "cannot load shared library '%s'", objs[i]);
+                return 1;
+            }
+            continue;
+        }
         if (load_object(objs[i], &g_obj[g_nobj]) != 0) return 1;
         g_nobj++;
     }
@@ -374,16 +446,17 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             if (bind != STB_GLOBAL && bind != STB_WEAK) continue;
             if (s->st_shndx != SHN_UNDEF) continue;
             Gsym* g = sym_get(o->strtab + s->st_name);
-            if (!g || g->defined || g->lib >= 0) continue;
+            if (!g || g->defined || g->lib != -1) continue;
             int is_func = 0; long sz = 0;
-            int li = lib_lookup(g->name, &is_func, &sz);
-            if (li >= 0) { g->lib = li; g->is_func = is_func; g->size = sz; }
+            int li = ldso_lookup(g->name, &is_func, &sz);
+            if (li != -1) { g->lib = li; g->is_func = is_func; g->size = sz; }
+            else if ((li = lib_lookup(g->name, &is_func, &sz)) >= 0) { g->lib = li; g->is_func = is_func; g->size = sz; }
         }
     }
     // _start が使う __libc_start_main を登録
     {
         Gsym* g = sym_get("__libc_start_main");
-        if (!g->defined && g->lib < 0) {
+        if (!g->defined && g->lib == -1) {
             int is_func = 0; long sz = 0;
             int li = lib_lookup("__libc_start_main", &is_func, &sz);
             if (li >= 0) { g->lib = li; g->is_func = 1; g->size = sz; }
@@ -408,6 +481,20 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 int type = (int)(rl[k].r_info & 0xffffffff);
                 if (symi <= 0 || symi >= o->nsyms) continue;
                 Gsym* g = sym_find(o->strtab + o->syms[symi].st_name);
+                if (type == R_X86_64_TLSGD || type == R_X86_64_TLSLD) {
+                    if (g_ntlsgd < MAX_TLSREF) {
+                        g_tlsgd[g_ntlsgd].obj = oi; g_tlsgd[g_ntlsgd].symi = symi;
+                        g_tlsgd[g_ntlsgd].slot = -1; g_ntlsgd++;
+                    }
+                    continue;
+                }
+                if (type == R_X86_64_GOTTPOFF) {
+                    if (g_ngottp < MAX_TLSREF) {
+                        g_gottp[g_ngottp].obj = oi; g_gottp[g_ngottp].symi = symi;
+                        g_gottp[g_ngottp].slot = -1; g_ngottp++;
+                    }
+                    continue;
+                }
                 if (!g && type == R_X86_64_GOTPCREL) {
                     // ローカルシンボルの GOTPCREL: 専用スロットを用意する
                     if (g_nlgot < 4096) {
@@ -423,15 +510,28 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                     if (count64 && type == R_X86_64_64) n_relative++;
                     continue;
                 }
-                if (g->lib < 0) {
+                if (g->lib == -1) {
+                    if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG unresolved at collect: %s (type=%d)\n", g->name, type);
                     diag_error(0, 0, "undefined reference to '%s'", g->name);
                     continue;
                 }
                 need_c = 1;
                 if (g->is_func && g->plt < 0) g->plt = 0;          // 後で採番
-                else if (!g->is_func && g->copy_off < 0) g->copy_off = 0;
+                else if (!g->is_func && g->copy_off < 0) {
+                    if (shared) {
+                        diag_error(0, 0,
+                            "shared library cannot reference external data '%s' directly "
+                            "(export it through a function)", g->name);
+                        continue;
+                    }
+                    g->copy_off = 0;
+                }
             }
         }
+    }
+    if (getenv("LD23_DEBUG")) {
+        for (int i = 0; i < g_nsym; i++)
+            fprintf(stderr, "DBG sym %s def=%d lib=%d func=%d\n", g_sym[i].name, g_sym[i].defined, g_sym[i].lib, g_sym[i].is_func);
     }
     for (int i = 0; i < g_nsym; i++) if (g_sym[i].defined && g_sym[i].got < 0) g_sym[i].got = -1;
     if (diag_errors()) return 1;
@@ -452,6 +552,9 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         if (g->got >= 0) g->got = ngot++;
     }
     for (int i = 0; i < g_nlgot; i++) g_lgot[i].slot = ngot++;
+    int ntlsgd = 0, ngottp = 0;
+    for (int i = 0; i < g_ntlsgd; i++) g_tlsgd[i].slot = ntlsgd++;
+    for (int i = 0; i < g_ngottp; i++) g_gottp[i].slot = ngottp++;
     bss_size = copy_bss;
     // _start 用の __libc_start_main が PLT を持っているか確認
     {
@@ -483,20 +586,38 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
         (void)needed_off;
     }
+    int soname_off = -1;
+    if (shared) {
+        const char* base = strrchr(out_path, '/');
+        base = base ? base + 1 : out_path;
+        soname_off = dynstr_add(base);
+    }
     int n_import = 0;
+    // 共有ライブラリでは定義済みグローバルも .dynsym に輸出する
+    int n_export = 0;
+    if (shared) {
+        for (int i = 0; i < g_nsym; i++) {
+            Gsym* g = &g_sym[i];
+            if (!g->defined) continue;
+            if (g->name[0] == '\0') continue;
+            dynstr_add(g->name);
+            g->dynidx = ++n_export;
+        }
+    }
     for (int i = 0; i < g_nsym; i++) {
         Gsym* g = &g_sym[i];
         if (g->defined) continue;
         if (g->plt >= 0 || g->copy_off >= 0 || g->got >= 0) {
             dynstr_add(g->name);
-            g->dynidx = ++n_import;
+            g->dynidx = n_export + (++n_import);
         }
     }
+    n_import += n_export;
 
     // ---- レイアウト ----
     const char* interp = "/lib64/ld-linux-x86-64.so.2";
     long interp_size = (long)strlen(interp) + 1;
-    long dynsym_count = 1 + n_import;
+    long dynsym_count = 1 + n_import;   // 未定義 + 輸出
     long dynsym_size = dynsym_count * 24;
     long relaplt_size = 0;   // JUMP_SLOT は使わず .rela.dyn の GLOB_DAT で解決する
     long reladyn_size = 24L * (ngot + (nplt - (ngot ? 0 : 0)) * 0);   // 下で再計算
@@ -508,7 +629,20 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         for (int i = 0; i < g_nsym; i++) if (g_sym[i].defined && g_sym[i].got >= 0) ngot_defined++;
         if (g_pie) n_relative += ngot_defined + g_nlgot;
     }
-    reladyn_size = 24L * (ngot + ncopy + (g_pie ? n_relative : 0));
+    int n_tls_dyn = 0;
+    for (int i = 0; i < g_ntlsgd; i++) {
+        Obj* o = &g_obj[g_tlsgd[i].obj];
+        Sym* ls = &o->syms[g_tlsgd[i].symi];
+        Gsym* g = sym_find(o->strtab + ls->st_name);
+        if (!g || !g->defined) n_tls_dyn += 2;   // DTPMOD64 + DTPOFF64
+    }
+    for (int i = 0; i < g_ngottp; i++) {
+        Obj* o = &g_obj[g_gottp[i].obj];
+        Sym* ls = &o->syms[g_gottp[i].symi];
+        Gsym* g = sym_find(o->strtab + ls->st_name);
+        if (!g || !g->defined) n_tls_dyn += 1;   // TPOFF64
+    }
+    reladyn_size = 24L * (ngot + ncopy + (g_pie ? n_relative : 0) + n_tls_dyn);
 
     long off = 64 + 7 * 56;
     long interp_off = off; off += interp_size;
@@ -522,19 +656,24 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     long plt_off = (long)align_up((uint64_t)off, 16);
     long plt_size = 16L * (nplt + 1);
     off = plt_off + plt_size;
-    long start_off = (long)align_up((uint64_t)off, 16);
-    long start_size = 48;   // _start の実サイズは 33 バイト
-    off = start_off + start_size;
+    long start_off = 0, start_size = 0;
+    if (!shared) {
+        start_off = (long)align_up((uint64_t)off, 16);
+        start_size = 48;   // _start の実サイズは 33 バイト
+        off = start_off + start_size;
+    }
     long text_off = (long)align_up((uint64_t)off, (uint64_t)max_at);
     off = text_off + text_size;
     long rodata_off = (long)align_up((uint64_t)off, (uint64_t)max_ar);
     long rx_end = rodata_off + rodata_size;
 
-    uint64_t RX = g_pie ? 0 : 0x400000;
+    uint64_t RX = (g_pie || shared) ? 0 : 0x400000;
     uint64_t rw_base = align_up(RX + (uint64_t)rx_end, 0x1000);
     long dynamic_size = 32 * 24;
     long got_off = dynamic_size;
-    long got_size = 8L * (3 + nplt + ngot);
+    long got_size = 8L * (3 + nplt + ngot) + 16L * ntlsgd + 8L * ngottp;
+    long tlsidx_off = 8L * (3 + nplt + ngot);
+    long gottp_off = tlsidx_off + 16L * ntlsgd;
     long data_off = (long)align_up((uint64_t)(got_off + got_size), (uint64_t)max_ad);
     long bss_off = (long)align_up((uint64_t)(data_off + data_size), (uint64_t)max_ab);
     long tdata_off = (long)align_up((uint64_t)(bss_off + bss_size), (uint64_t)max_atd);
@@ -603,7 +742,20 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         int idx = 1;
         for (int i = 0; i < g_nsym; i++) {
             Gsym* g = &g_sym[i];
-            if (g->defined || g->dynidx == 0) continue;
+            if (g->dynidx == 0) continue;
+            if (g->defined) {
+                Sym* s = &ds[g->dynidx];
+                int off2 = 0;
+                for (int q = 0; q < g_dynstr_len; q++) if (strcmp(g_dynstr + q, g->name) == 0) { off2 = q; break; }
+                s->st_name = (uint32_t)off2;
+                int t = g->is_func ? STT_FUNC : STT_OBJECT;
+                if (g->sec == SEC_TDATA || g->sec == SEC_TBSS) t = 6 /*STT_TLS*/;
+                s->st_info = (unsigned char)((STB_GLOBAL << 4) | t);
+                s->st_shndx = 1;          // SHN_UNDEF 以外 = 定義済み
+                s->st_value = g->vaddr;
+                s->st_size = (uint64_t)(g->size > 0 ? g->size : 0);
+                continue;
+            }
             Sym* s = &ds[g->dynidx];
             int nameoff = 0;   // 再計算
             (void)nameoff;
@@ -629,7 +781,12 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         for (int i = 0; i < g_nsym; i++) {
             Gsym* g = &g_sym[i];
             if (g->defined || g->dynidx == 0) continue;
-            if (g->copy_off >= 0) ds[g->dynidx].st_shndx = 0xfff1;   // SHN_ABS
+            if (g->copy_off >= 0) {
+                // COPY 先は実行ファイル内の .bss。SHN_ABS だとベースが加算されないので
+                // 非 UNDEF の適当なセクション番号にしておく (glibc は r_offset を使う)
+                ds[g->dynidx].st_shndx = 1;
+                ds[g->dynidx].st_value = v_bss + (uint64_t)g->copy_off;
+            }
         }
     }
 
@@ -655,6 +812,31 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 ra[k].r_addend = 0;
                 k++;
             }
+        }
+        // TLS 動的再配置 (tls_index / gottpoff の未定義シンボル)
+        for (int i = 0; i < g_ntlsgd; i++) {
+            Obj* o = &g_obj[g_tlsgd[i].obj];
+            Sym* ls = &o->syms[g_tlsgd[i].symi];
+            Gsym* g = sym_find(o->strtab + ls->st_name);
+            if (g && g->defined) continue;
+            uint64_t base = v_got + (uint64_t)tlsidx_off + (uint64_t)(16 * g_tlsgd[i].slot);
+            uint32_t dynidx = (g && g->dynidx) ? (uint32_t)g->dynidx : 0;
+            ra[k].r_offset = base;
+            ra[k].r_info = ((uint64_t)dynidx << 32) | R_X86_64_DTPMOD64;
+            ra[k].r_addend = 0; k++;
+            ra[k].r_offset = base + 8;
+            ra[k].r_info = ((uint64_t)dynidx << 32) | R_X86_64_DTPOFF64;
+            ra[k].r_addend = 0; k++;
+        }
+        for (int i = 0; i < g_ngottp; i++) {
+            Obj* o = &g_obj[g_gottp[i].obj];
+            Sym* ls = &o->syms[g_gottp[i].symi];
+            Gsym* g = sym_find(o->strtab + ls->st_name);
+            if (g && g->defined) continue;
+            uint32_t dynidx = (g && g->dynidx) ? (uint32_t)g->dynidx : 0;
+            ra[k].r_offset = v_got + (uint64_t)gottp_off + (uint64_t)(8 * g_gottp[i].slot);
+            ra[k].r_info = ((uint64_t)dynidx << 32) | R_X86_64_TPOFF64;
+            ra[k].r_addend = 0; k++;
         }
         if (g_pie) {
             // 定義済み GOT スロットの RELATIVE
@@ -762,8 +944,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    // _start
-    {
+    // _start (共有ライブラリでは不要)
+    if (!shared) {
         unsigned char* p = rx + start_off;
         int k = 0;
         p[k++] = 0x31; p[k++] = 0xED;                   // xorl %ebp,%ebp
@@ -821,6 +1003,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         for (int q = 0; q < g_dynstr_len; q++) if (strcmp(g_dynstr + q, base) == 0) { off2 = q; break; }
         dyn[dynn].d_tag = DT_NEEDED; dyn[dynn].d_val = (uint64_t)off2; dynn++;
     }
+    if (soname_off >= 0) { dyn[dynn].d_tag = 14 /*DT_SONAME*/; dyn[dynn].d_val = (uint64_t)soname_off; dynn++; }
     dyn[dynn].d_tag = 4 /*DT_HASH*/; dyn[dynn].d_val = v_hash; dynn++;
     dyn[dynn].d_tag = DT_STRTAB; dyn[dynn].d_val = v_dynstr; dynn++;
     dyn[dynn].d_tag = DT_SYMTAB; dyn[dynn].d_val = v_dynsym; dynn++;
@@ -848,7 +1031,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
     dyn[dynn].d_tag = DT_FLAGS; dyn[dynn].d_val = DF_BIND_NOW; dynn++;
-    dyn[dynn].d_tag = DT_FLAGS_1; dyn[dynn].d_val = DF_1_NOW | (g_pie ? DF_1_PIE : 0); dynn++;
+    dyn[dynn].d_tag = DT_FLAGS_1; dyn[dynn].d_val = DF_1_NOW | ((g_pie && !shared) ? DF_1_PIE : 0); dynn++;
     dyn[dynn].d_tag = DT_NULL; dyn[dynn].d_val = 0; dynn++;
 
     // GOT
@@ -857,6 +1040,40 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         got[0] = v_dynamic;
         got[1] = 0;
         got[2] = 0;
+        // TLS: tls_index と gottpoff スロット
+        for (int i = 0; i < g_ntlsgd; i++) {
+            Obj* o = &g_obj[g_tlsgd[i].obj];
+            Sym* ls = &o->syms[g_tlsgd[i].symi];
+            Gsym* g = sym_find(o->strtab + ls->st_name);
+            uint64_t* ti = (uint64_t*)((unsigned char*)got + tlsidx_off + 16 * g_tlsgd[i].slot);
+            int64_t symoff = 0;
+            if (g && g->defined) {
+                symoff = (g->sec == SEC_TDATA) ? g->sec_off
+                       : (g->sec == SEC_TBSS) ? (long)(tdata_size + g->sec_off) : 0;
+                ti[0] = 1;                      // main executable のモジュールID
+                ti[1] = (uint64_t)symoff;
+            } else {
+                // 未定義: 16 = DTPMOD64, 17 = DTPOFF64 を .rela.dyn で解決
+                ti[0] = 0; ti[1] = 0;
+            }
+            (void)symoff;
+        }
+        for (int i = 0; i < g_ngottp; i++) {
+            Obj* o = &g_obj[g_gottp[i].obj];
+            Sym* ls = &o->syms[g_gottp[i].symi];
+            Gsym* g = sym_find(o->strtab + ls->st_name);
+            uint64_t* slot = (uint64_t*)((unsigned char*)got + gottp_off + 8 * g_gottp[i].slot);
+            int64_t symoff = 0;
+            if (g && g->defined) {
+                symoff = (g->sec == SEC_TDATA) ? g->sec_off
+                       : (g->sec == SEC_TBSS) ? (long)(tdata_size + g->sec_off) : 0;
+                *slot = (uint64_t)(symoff - (int64_t)tls_blocksize);
+            } else {
+                *slot = 0;   // TPOFF64 で解決
+            }
+            (void)symoff;
+        }
+
         // 定義済みシンボルの GOT スロットはリンク時に直接埋める (非 PIE なので可能)
         if (!g_pie)
             for (int i = 0; i < g_nsym; i++)
@@ -941,6 +1158,46 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 } else if (type == R_X86_64_32S) {
                     uint32_t v = (uint32_t)(S + (uint64_t)A);
                     memcpy(p, &v, 4);
+                } else if (type == R_X86_64_TLSGD || type == R_X86_64_TLSLD) {
+                    int slot = -1;
+                    for (int q = 0; q < g_ntlsgd; q++)
+                        if (g_tlsgd[q].obj == oi && g_tlsgd[q].symi == symi) { slot = g_tlsgd[q].slot; break; }
+                    if (slot < 0) { diag_error(0, 0, "cannot resolve TLSGD '%s'", nm); continue; }
+                    S = v_got + (uint64_t)tlsidx_off + (uint64_t)(16 * slot);
+                    { int64_t v = (int64_t)(S + (uint64_t)A) - (int64_t)P;
+                      int32_t v32 = (int32_t)v; memcpy(p, &v32, 4); }
+                    continue;
+                } else if (type == R_X86_64_GOTTPOFF) {
+                    int slot = -1;
+                    for (int q = 0; q < g_ngottp; q++)
+                        if (g_gottp[q].obj == oi && g_gottp[q].symi == symi) { slot = g_gottp[q].slot; break; }
+                    if (slot < 0) { diag_error(0, 0, "cannot resolve GOTTPOFF '%s'", nm); continue; }
+                    S = v_got + (uint64_t)gottp_off + (uint64_t)(8 * slot);
+                    { int64_t v = (int64_t)(S + (uint64_t)A) - (int64_t)P;
+                      int32_t v32 = (int32_t)v; memcpy(p, &v32, 4); }
+                    continue;
+                } else if (type == R_X86_64_DTPOFF32 || type == R_X86_64_DTPOFF64) {
+                    // モジュール内 TLS ブロック先頭からのオフセット
+                    int64_t off = 0;
+                    if (g && g->defined) {
+                        if (g->sec == SEC_TDATA) off = g->sec_off;
+                        else if (g->sec == SEC_TBSS) off = (int64_t)tdata_size + g->sec_off;
+                    } else {
+                        Sym* ls = &o->syms[symi];
+                        if (ls->st_shndx != SHN_UNDEF && ls->st_shndx < o->nsh) {
+                            const char* sn = o->shstr + o->sh[ls->st_shndx].sh_name;
+                            if (strcmp(sn, ".tdata") == 0) off = o->out_tdata + (long)ls->st_value;
+                            else if (strcmp(sn, ".tbss") == 0) off = (int64_t)tdata_size + o->out_tbss + (long)ls->st_value;
+                        }
+                    }
+                    if (type == R_X86_64_DTPOFF32) {
+                        int32_t v32 = (int32_t)(off + A);
+                        memcpy(p, &v32, 4);
+                    } else {
+                        int64_t v64 = off + A;
+                        memcpy(p, &v64, 8);
+                    }
+                    continue;
                 } else if (type == R_X86_64_TPOFF32) {
                     if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG TPOFF %s sec=%d sec_off=%ld tdata_size=%ld blocksize=%lld\n",
                         nm, g ? g->sec : -1, g ? g->sec_off : -1, tdata_size, (long long)tls_blocksize);
@@ -979,10 +1236,10 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     Ehdr* eh = (Ehdr*)img;
     unsigned char ident[16] = { 0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     memcpy(eh->e_ident, ident, 16);
-    eh->e_type = g_pie ? 3 : 2;   // ET_DYN(PIE) / ET_EXEC
+    eh->e_type = (g_pie || shared) ? 3 : 2;   // ET_DYN(PIE/.so) / ET_EXEC
     eh->e_machine = 62;
     eh->e_version = 1;
-    eh->e_entry = v_start;
+    eh->e_entry = shared ? 0 : v_start;
     eh->e_phoff = 64;
     eh->e_shoff = (uint64_t)sh_off;
     eh->e_flags = 0;
@@ -999,10 +1256,12 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     ph[nph].p_offset = 64; ph[nph].p_vaddr = RX + 64; ph[nph].p_paddr = RX + 64;
     ph[nph].p_filesz = (uint64_t)(7 * 56); ph[nph].p_memsz = (uint64_t)(7 * 56); ph[nph].p_align = 8;
     nph++;
+    if (!shared) {
     ph[nph].p_type = PT_INTERP; ph[nph].p_flags = PF_R;
     ph[nph].p_offset = (uint64_t)interp_off; ph[nph].p_vaddr = v_interp; ph[nph].p_paddr = v_interp;
     ph[nph].p_filesz = (uint64_t)interp_size; ph[nph].p_memsz = (uint64_t)interp_size; ph[nph].p_align = 1;
     nph++;
+    }
     ph[nph].p_type = PT_LOAD; ph[nph].p_flags = PF_R | PF_X;
     ph[nph].p_offset = 0; ph[nph].p_vaddr = RX; ph[nph].p_paddr = RX;
     ph[nph].p_filesz = (uint64_t)rx_end; ph[nph].p_memsz = (uint64_t)rx_end; ph[nph].p_align = 0x1000;
