@@ -1015,8 +1015,11 @@ static Type* infer(Expr* e) {
     case NK_VA_ARG: {
         infer(e->u.va.ap);
         Type* t = e->cast_ty;
-        if (t && (t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_ARRAY))
-            diag_error(e->line, e->col, "va_arg of aggregate types is not supported");
+        if (t && (t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_ARRAY)) {
+            // 8 バイト以下の集約型はレジスタ 1 個分として読み出せる
+            if (field_size_public(t) > 8)
+                diag_warn(e->line, e->col, "va_arg of large aggregate types is not fully supported");
+        }
         e->ty = t ? t : ty_int();
         return e->ty;
     }
