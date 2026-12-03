@@ -47,10 +47,12 @@ typedef struct {
 #define SHF_WRITE 1
 #define SHF_ALLOC 2
 #define SHF_EXECINSTR 4
+#define SHF_TLS 0x400
 #define STB_LOCAL 0
 #define STB_GLOBAL 1
 #define STT_NOTYPE 0
 #define STT_OBJECT 1
+#define STT_TLS 6
 #define STT_FUNC 2
 #define STT_SECTION 3
 #define R_X86_64_64 1
@@ -58,9 +60,10 @@ typedef struct {
 #define R_X86_64_PLT32 4
 #define R_X86_64_GOTPCREL 9
 #define R_X86_64_32S 11
+#define R_X86_64_TPOFF32 23
 
 // ---------------- セクション ----------------
-enum { SEC_UND, SEC_TEXT, SEC_DATA, SEC_RODATA, SEC_BSS, SEC_COUNT };
+enum { SEC_UND, SEC_TEXT, SEC_DATA, SEC_RODATA, SEC_BSS, SEC_TDATA, SEC_TBSS, SEC_COUNT };
 
 typedef struct { char* buf; int len, cap; } Buf;
 static void buf_init(Buf* b) { b->buf = NULL; b->len = 0; b->cap = 0; }
@@ -164,6 +167,7 @@ typedef struct {
     int disp;
     char sym[MAX_IDENT];      // シンボル (即値 / rip 相対 / ラベル)
     char modifier[16];        // @GOTPCREL / @PLT など
+    int seg;                  // セグメントプレフィックス
     int rip;                  // RIP 相対
     int indirect;             // *%reg / *mem
 } Operand;
@@ -258,6 +262,17 @@ static void parse_operand(const char* text, Operand* o) {
 
     if (*p == '*') { o->indirect = 1; p++; }
 
+    if (p[0] == '%' && (p[1] == 'f' || p[1] == 'g') && p[2] == 's' && p[3] == ':') {
+        o->seg = (p[1] == 'f') ? 0x64 : 0x65;
+        p += 4;
+        while (*p == ' ') p++;
+        int ok = 0;
+        long long disp = parse_imm_str(p, &ok);
+        o->kind = OP_MEM;
+        o->base = -1; o->index = -1; o->scale = 1;
+        o->disp = ok ? (int)disp : 0;
+        return;
+    }
     if (*p == '%') {
         char name[32];
         int n = 0;
@@ -388,12 +403,14 @@ typedef struct {
     int rex_w, rex_r, rex_x, rex_b, force_rex;
     PendingReloc prel[4];
     int n_prel;
+    int seg;
 } Inst;
 
 static void inst_init(Inst* I) {
     buf_init(&I->pre); buf_init(&I->body);
     I->rex_w = I->rex_r = I->rex_x = I->rex_b = I->force_rex = 0;
     I->n_prel = 0;
+    I->seg = 0;
 }
 static void inst_reloc(Inst* I, int body_off, const char* sym, int type, long long addend) {
     if (I->n_prel >= 4) return;
@@ -439,7 +456,7 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         }
         return;
     }
-    if (m->sym[0]) {   // 絶対アドレス (base なし)
+    if (m->sym[0] && m->base < 0 && m->index < 0) {   // 絶対アドレス (base/index なし)
         i_b(I, (unsigned)(((reg_field & 7) << 3) | 4));
         i_b(I, 0x25);
         int pos = I->body.len;
@@ -453,8 +470,10 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_d32(I, (uint32_t)m->disp);
         return;
     }
+    int is_tpoff = (m->modifier[0] && strcmp(m->modifier, "tpoff") == 0);
     int mod = 0;
-    if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5 && m->index < 0) mod = 0;
+    if (is_tpoff) mod = 2;   // disp32 に再配置を置く
+    else if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5 && m->index < 0) mod = 0;
     else if (m->disp >= -128 && m->disp <= 127) mod = 1;
     else mod = 2;
     int need_sib = (m->index >= 0) || (m->base < 0) || ((m->base & 7) == 4);
@@ -468,12 +487,17 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_b(I, (unsigned)((ss << 6) | (idx << 3) | bs));
     }
     if (mod == 1) i_b(I, (unsigned)(m->disp & 0xff));
-    else if (mod == 2) i_d32(I, (uint32_t)m->disp);
+    else if (mod == 2) {
+        int pos = I->body.len;
+        i_d32(I, (uint32_t)m->disp);
+        if (is_tpoff && !sizing) inst_reloc(I, pos, m->sym, R_X86_64_TPOFF32, m->disp);
+    }
 }
 
 static void i_emit(Inst* I, int sec, int sizing) {
     Buf* out = &g_sec[sec];
     int base = out->len;
+    if (I->seg) buf_u8(out, (unsigned)I->seg);
     if (I->pre.len) buf_bytes(out, I->pre.buf, I->pre.len);
     int rex_len = (I->rex_w || I->rex_r || I->rex_x || I->rex_b || I->force_rex) ? 1 : 0;
     if (rex_len)
@@ -526,6 +550,7 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     else if (strcmp(mnalias, "retq") == 0) snprintf(mnalias, sizeof(mnalias), "ret");
     else if (strcmp(mnalias, "push") == 0 || strcmp(mnalias, "pop") == 0) { }
     mn = mnalias;
+    for (int i = 0; i < n; i++) if (o[i].seg) I.seg = o[i].seg;
 
     // --- jcc / setcc (生の名前で判定) ---
     if (mn[0] == 'j' && strcmp(mn, "jmp") != 0) {
@@ -1029,6 +1054,8 @@ static void parse_directive(char* text, int line) {
     if (strcmp(name, "text") == 0) { g_cur_sec = SEC_TEXT; return; }
     if (strcmp(name, "data") == 0) { g_cur_sec = SEC_DATA; return; }
     if (strcmp(name, "bss") == 0) { g_cur_sec = SEC_BSS; return; }
+    if (strcmp(name, "tdata") == 0) { g_cur_sec = SEC_TDATA; return; }
+    if (strcmp(name, "tbss") == 0) { g_cur_sec = SEC_TBSS; return; }
     if (strcmp(name, "section") == 0 || strcmp(name, "pushsection") == 0) {
         char sec[64]; int k = 0;
         while (*p && *p != ',' && *p != ' ' && *p != '\t' && k < 63) sec[k++] = *p++;
@@ -1037,6 +1064,9 @@ static void parse_directive(char* text, int line) {
         else if (strcmp(sec, ".data") == 0) g_cur_sec = SEC_DATA;
         else if (strcmp(sec, ".rodata") == 0) g_cur_sec = SEC_RODATA;
         else if (strcmp(sec, ".bss") == 0) g_cur_sec = SEC_BSS;
+        else if (strcmp(sec, ".tdata") == 0) g_cur_sec = SEC_TDATA;
+        else if (strcmp(sec, ".tbss") == 0) g_cur_sec = SEC_TBSS;
+        else if (strcmp(sec, ".init_array") == 0 || strcmp(sec, ".fini_array") == 0) g_cur_sec = SEC_DATA;
         else if (sec[0] == '.') g_cur_sec = SEC_RODATA;   // 未知の読み取り専用セクション
         else g_cur_sec = SEC_DATA;
         return;
@@ -1223,13 +1253,13 @@ static int write_object(const char* path) {
         if (g_syms[i].defined && !g_syms[i].is_global) n_local++;
         else n_global++;
     }
-    int total = 1 + 4 + n_local + n_global;
+    int total = 1 + 6 + n_local + n_global;
     Elf64_Sym* syms = xcalloc((size_t)total, sizeof(Elf64_Sym));
     int* symidx = xcalloc((size_t)(g_n_syms > 0 ? g_n_syms : 1), sizeof(int));
     int idx = 1;
     // セクションシンボル
-    static const char* secnames[5] = { "", ".text", ".data", ".rodata", ".bss" };
-    for (int s = 1; s <= 4; s++) {
+    static const char* secnames[7] = { "", ".text", ".data", ".rodata", ".bss", ".tdata", ".tbss" };
+    for (int s = 1; s <= 6; s++) {
         syms[idx].st_name = (uint32_t)st_add(&strtab, secnames[s]);
         syms[idx].st_info = (unsigned char)((STB_LOCAL << 4) | STT_SECTION);
         syms[idx].st_shndx = (uint16_t)s;
@@ -1244,6 +1274,7 @@ static int write_object(const char* path) {
             syms[idx].st_name = (uint32_t)st_add(&strtab, g_syms[i].name);
             int bind = is_local ? STB_LOCAL : STB_GLOBAL;
             int type = g_syms[i].is_func ? STT_FUNC : (g_syms[i].defined ? STT_OBJECT : STT_NOTYPE);
+            if (g_syms[i].section == SEC_TDATA || g_syms[i].section == SEC_TBSS) type = STT_TLS;
             if (strncmp(g_syms[i].name, ".L", 2) == 0) type = STT_NOTYPE;
             syms[idx].st_info = (unsigned char)((bind << 4) | type);
             syms[idx].st_shndx = g_syms[i].defined ? (uint16_t)g_syms[i].section : 0;
@@ -1254,9 +1285,9 @@ static int write_object(const char* path) {
     }
 
     // --- 再配置セクション ---
-    Buf rela[5];
-    for (int s = 0; s < 5; s++) buf_init(&rela[s]);
-    for (int s = 1; s <= 3; s++) {
+    Buf rela[7];
+    for (int s = 0; s < 7; s++) buf_init(&rela[s]);
+    for (int s = 1; s <= SEC_TBSS; s++) {
         for (int i = 0; i < g_n_relocs; i++) {
             Reloc* r = &g_relocs[i];
             if (r->section != s) continue;
@@ -1278,6 +1309,10 @@ static int write_object(const char* path) {
     int name_data = st_add(&shstr, ".data");
     int name_rodata = st_add(&shstr, ".rodata");
     int name_bss = st_add(&shstr, ".bss");
+    int name_tdata = st_add(&shstr, ".tdata");
+    int name_tbss = st_add(&shstr, ".tbss");
+    int name_rtd = st_add(&shstr, ".rela.tdata");
+    int name_rtb = st_add(&shstr, ".rela.tbss");
     int name_rt = st_add(&shstr, ".rela.text");
     int name_rd = st_add(&shstr, ".rela.data");
     int name_rr = st_add(&shstr, ".rela.rodata");
@@ -1285,7 +1320,7 @@ static int write_object(const char* path) {
     int name_str = st_add(&shstr, ".strtab");
     int name_shstr = st_add(&shstr, ".shstrtab");
 
-    int n_sec = 11;   // null,text,data,rodata,bss,rela.text,rela.data,rela.rodata,symtab,strtab,shstrtab
+    int n_sec = 15;   // null,text,data,rodata,bss,tdata,tbss,rela.*(5),symtab,strtab,shstrtab
     Elf64_Shdr* sh = xcalloc((size_t)n_sec, sizeof(Elf64_Shdr));
 
     Buf out; buf_init(&out);
@@ -1304,8 +1339,12 @@ static int write_object(const char* path) {
     uint64_t off_rodata = (uint64_t)out.len;
     if (g_sec[SEC_RODATA].len) buf_bytes(&out, g_sec[SEC_RODATA].buf, g_sec[SEC_RODATA].len);
     while (out.len % 8) buf_u8(&out, 0);
-    uint64_t off_rela[5] = {0};
-    for (int s = 1; s <= 3; s++) {
+    uint64_t off_tdata = (uint64_t)out.len;
+    if (g_sec[SEC_TDATA].len) buf_bytes(&out, g_sec[SEC_TDATA].buf, g_sec[SEC_TDATA].len);
+    while (out.len % 8) buf_u8(&out, 0);
+    uint64_t off_tbss = off_tdata;   // NOBITS はファイル内容を持たない
+    uint64_t off_rela[7] = {0};
+    for (int s = 1; s <= SEC_TBSS; s++) {
         off_rela[s] = (uint64_t)out.len;
         if (rela[s].len) buf_bytes(&out, rela[s].buf, rela[s].len);
     }
@@ -1319,16 +1358,19 @@ static int write_object(const char* path) {
     uint64_t off_sh = (uint64_t)out.len;
 
     // セクションヘッダ
-    int ri = 5;
-    struct { int sec; int name; } rela_map[3] = { {SEC_TEXT, name_rt}, {SEC_DATA, name_rd}, {SEC_RODATA, name_rr} };
-    for (int i = 0; i < 3; i++) {
+    int ri = 7;
+    struct { int sec; int name; } rela_map[5] = {
+        {SEC_TEXT, name_rt}, {SEC_DATA, name_rd}, {SEC_RODATA, name_rr},
+        {SEC_TDATA, name_rtd}, {SEC_TBSS, name_rtb}
+    };
+    for (int i = 0; i < 5; i++) {
         int s = rela_map[i].sec;
         sh[ri].sh_name = (uint32_t)rela_map[i].name;
         sh[ri].sh_type = SHT_RELA;
         sh[ri].sh_flags = 0;
         sh[ri].sh_offset = off_rela[s];
         sh[ri].sh_size = (uint64_t)rela[s].len;
-        sh[ri].sh_link = 8;     // .symtab
+        sh[ri].sh_link = 12;     // .symtab
         sh[ri].sh_info = (uint32_t)s;
         sh[ri].sh_addralign = 8;
         sh[ri].sh_entsize = sizeof(Elf64_Rela);
@@ -1350,14 +1392,22 @@ static int write_object(const char* path) {
     sh[4].sh_flags = SHF_ALLOC | SHF_WRITE; sh[4].sh_offset = off_rodata;
     sh[4].sh_size = (uint64_t)g_sec[SEC_BSS].len;
     sh[4].sh_addralign = (uint64_t)(g_sec_align[SEC_BSS] > 8 ? g_sec_align[SEC_BSS] : 8);
-    sh[8].sh_name = (uint32_t)name_sym; sh[8].sh_type = SHT_SYMTAB;
-    sh[8].sh_offset = off_sym; sh[8].sh_size = (uint64_t)(total * (int)sizeof(Elf64_Sym));
-    sh[8].sh_link = 9; sh[8].sh_info = (uint32_t)first_global;
-    sh[8].sh_addralign = 8; sh[8].sh_entsize = sizeof(Elf64_Sym);
-    sh[9].sh_name = (uint32_t)name_str; sh[9].sh_type = SHT_STRTAB;
-    sh[9].sh_offset = off_str; sh[9].sh_size = (uint64_t)strtab.len; sh[9].sh_addralign = 1;
-    sh[10].sh_name = (uint32_t)name_shstr; sh[10].sh_type = SHT_STRTAB;
-    sh[10].sh_offset = off_shstr; sh[10].sh_size = (uint64_t)shstr.len; sh[10].sh_addralign = 1;
+    sh[5].sh_name = (uint32_t)name_tdata; sh[5].sh_type = SHT_PROGBITS;
+    sh[5].sh_flags = SHF_ALLOC | SHF_WRITE | SHF_TLS; sh[5].sh_offset = off_tdata;
+    sh[5].sh_size = (uint64_t)g_sec[SEC_TDATA].len;
+    sh[5].sh_addralign = (uint64_t)(g_sec_align[SEC_TDATA] > 8 ? g_sec_align[SEC_TDATA] : 8);
+    sh[6].sh_name = (uint32_t)name_tbss; sh[6].sh_type = SHT_NOBITS;
+    sh[6].sh_flags = SHF_ALLOC | SHF_WRITE | SHF_TLS; sh[6].sh_offset = off_tbss;
+    sh[6].sh_size = (uint64_t)g_sec[SEC_TBSS].len;
+    sh[6].sh_addralign = (uint64_t)(g_sec_align[SEC_TBSS] > 8 ? g_sec_align[SEC_TBSS] : 8);
+    sh[12].sh_name = (uint32_t)name_sym; sh[12].sh_type = SHT_SYMTAB;
+    sh[12].sh_offset = off_sym; sh[12].sh_size = (uint64_t)(total * (int)sizeof(Elf64_Sym));
+    sh[12].sh_link = 13; sh[12].sh_info = (uint32_t)first_global;
+    sh[12].sh_addralign = 8; sh[12].sh_entsize = sizeof(Elf64_Sym);
+    sh[13].sh_name = (uint32_t)name_str; sh[13].sh_type = SHT_STRTAB;
+    sh[13].sh_offset = off_str; sh[13].sh_size = (uint64_t)strtab.len; sh[13].sh_addralign = 1;
+    sh[14].sh_name = (uint32_t)name_shstr; sh[14].sh_type = SHT_STRTAB;
+    sh[14].sh_offset = off_shstr; sh[14].sh_size = (uint64_t)shstr.len; sh[14].sh_addralign = 1;
 
     buf_bytes(&out, sh, n_sec * (int)sizeof(Elf64_Shdr));
 
@@ -1376,7 +1426,7 @@ static int write_object(const char* path) {
     eh.e_phnum = 0;
     eh.e_shentsize = (uint16_t)sizeof(Elf64_Shdr);
     eh.e_shnum = (uint16_t)n_sec;
-    eh.e_shstrndx = 10;
+    eh.e_shstrndx = 14;
     memcpy(out.buf, &eh, sizeof(eh));
 
     FILE* f = fopen(path, "wb");
@@ -1386,7 +1436,7 @@ static int write_object(const char* path) {
 
     free(syms); free(symidx); free(sh);
     free(strtab.data); free(shstr.data); free(out.buf);
-    for (int s = 0; s < 5; s++) free(rela[s].buf);
+    for (int s = 0; s < 7; s++) free(rela[s].buf);
     return 0;
 }
 

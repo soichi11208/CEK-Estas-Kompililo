@@ -85,6 +85,13 @@ static VarInfo* var_add_local(char* name, Type* ty, int alignment) {
 }
 
 // static ローカル: スコープはローカル、実体は静的領域(シンボル参照)
+// g_all にコピー済みの VarInfo を最新化する (codegen は g_all を参照する)
+static void sema_sync_all(VarInfo* v) {
+    for (int i = 0; i < g_n_all; i++) {
+        if (g_all[i].slot_id == v->slot_id) { g_all[i] = *v; return; }
+    }
+}
+
 static VarInfo* var_add_static(char* name, Type* ty, char* asm_name) {
     if (g_n_vars >= MAX_VARS) { diag_error(0, 0, "too many variables"); return NULL; }
     VarInfo* v = &g_vars[g_n_vars++];
@@ -1732,10 +1739,15 @@ int sema_program(Program* p) {
         VarInfo* var = sema_find_var(gd->name);
         if (var) {
             merge_global(var, gd);
+            if (gd->is_thread_local) { var->is_thread_local = true; sema_sync_all(var); }
         } else {
             p->globals[n_objects] = declaration;
             var = var_add_global(gd->name, gd->ty);
-            if (var) var->global_decl = &p->globals[n_objects];
+            if (var) {
+                var->global_decl = &p->globals[n_objects];
+                var->is_thread_local = gd->is_thread_local;
+                sema_sync_all(var);
+            }
             n_objects++;
         }
         if (var) record_file_object_type(var, gd->line, gd->col);

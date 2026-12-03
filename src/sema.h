@@ -20,6 +20,7 @@ typedef struct {
     int offset; // ローカルは %rbp オフセット(負)
     int slot_id; // 全関数を通じた一意なスロット番号(コード生成用)
     bool is_global;
+    bool is_thread_local;
     char* asm_name; // static ローカルの実シンボル名(NULL なら name を使う)
 } VarInfo;
 

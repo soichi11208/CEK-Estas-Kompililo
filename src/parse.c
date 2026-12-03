@@ -926,10 +926,35 @@ static void skip_balanced_parens(void) {
     }
 }
 
+static int g_attr_ctor, g_attr_dtor;
+static int g_saw_thread_local;
+
+// __attribute__((...)) の中に constructor / destructor があるか調べる
+static void scan_attribute_names(void) {
+    // skip_balanced_parens の直前にトークンを走査するための簡易版:
+    // 呼び出し側で保存した位置から読むのでここでは使わない
+}
+
 static void skip_attributes(void) {
     for (;;) {
         if (check_kw("__attribute__") || check_kw("__attribute")) {
             next_token();
+            // 括弧内を走査して constructor / destructor を検出する
+            if (check_punct("(")) {
+                Lexer save_lx = g_lx; Token save_cur = g_cur;
+                next_token();
+                int depth = 1;
+                while (g_cur.kind != TK_EOF && depth > 0) {
+                    if (check_punct("(")) depth++;
+                    else if (check_punct(")")) depth--;
+                    if (depth > 0 && g_cur.kind == TK_IDENT) {
+                        if (check_kw("constructor")) g_attr_ctor = 1;
+                        else if (check_kw("destructor")) g_attr_dtor = 1;
+                    }
+                    next_token();
+                }
+                g_lx = save_lx; g_cur = save_cur;
+            }
             skip_balanced_parens();
             continue;
         }
@@ -3323,10 +3348,19 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
                 g_current_func_name = prev_func_name;
                 g_n_ptvars = variables_at_entry;
                 fd->is_definition = true;
+                if (g_attr_ctor) {
+                    g_program.ctors = xrealloc(g_program.ctors, sizeof(FuncDef*) * (g_program.n_ctors + 1));
+                    g_program.ctors[g_program.n_ctors++] = fd;
+                }
+                if (g_attr_dtor) {
+                    g_program.dtors = xrealloc(g_program.dtors, sizeof(FuncDef*) * (g_program.n_dtors + 1));
+                    g_program.dtors[g_program.n_dtors++] = fd;
+                }
             } else {
                 diag_error(g_cur.line, g_cur.col, "expected '{' or ';' after function signature");
                 return false;
             }
+            g_attr_ctor = g_attr_dtor = 0;
             g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
             g_program.functions[g_program.n_functions++] = fd;
             return true;
@@ -3373,6 +3407,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         gd.init = d.init;
         gd.is_constexpr = g_constexpr_mode;
         gd.is_extern = is_extern;
+        gd.is_thread_local = g_saw_thread_local != 0;
         // C23 12.2p3: constexpr は暗黙に内部連結(static)。
         // ヘッダ経由で複数翻訳単位に現れても重複定義にならない。
         gd.is_static = is_static || gd.is_constexpr;
@@ -3384,6 +3419,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         break;
     }
     expect_punct(";");
+    g_saw_thread_local = 0;
     return true;
 }
 
@@ -3404,7 +3440,8 @@ static bool parse_top_level(void) {
         if (accept_kw("constexpr")) { is_constexpr = true; continue; }
         if (accept_kw("static")) { is_static = true; continue; }
         if (accept_kw("extern")) { is_extern = true; continue; }
-        if (check_kw("_Thread_local") || check_kw("inline") || check_kw("_Noreturn") ||
+        if (check_kw("_Thread_local")) { g_saw_thread_local = 1; next_token(); continue; }
+        if (check_kw("inline") || check_kw("_Noreturn") ||
             check_kw("__inline") || check_kw("__inline__") || check_kw("__forceinline")) { next_token(); continue; }
         break;
     }

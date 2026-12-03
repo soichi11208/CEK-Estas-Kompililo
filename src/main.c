@@ -30,6 +30,8 @@ static char* read_file(const char* path, long* out_len) {
 }
 
 // cc を子プロセスで実行する。argv は NULL 終端。
+static int g_pie_default = 1;   // 既定は PIE
+
 static int run_cmd(char* const* argv) {
     pid_t pid = fork();
     if (pid < 0) return 1;
@@ -157,6 +159,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
             return 1;
         }
         link_set_default_libraries();
+        link_set_pie(g_pie_default);
         char* objs[1];
         objs[0] = obj_path;
         rc = link_executable(objs, 1, output);
@@ -197,6 +200,8 @@ int main(int argc, char** argv) {
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-o") == 0 && i + 1 < argc) { output = argv[++i]; }
+        else if (strcmp(argv[i], "-no-pie") == 0 || strcmp(argv[i], "-fno-pie") == 0) { g_pie_default = 0; }
+        else if (strcmp(argv[i], "-pie") == 0 || strcmp(argv[i], "-fPIE") == 0) { g_pie_default = 1; }
         else if (strcmp(argv[i], "-S") == 0) { only_asm = true; }
         else if (strcmp(argv[i], "-c") == 0) { only_obj = true; }
         else if (strcmp(argv[i], "-E") == 0) { only_pp = true; }
@@ -219,7 +224,7 @@ int main(int argc, char** argv) {
         }
         else if (strcmp(argv[i], "--version") == 0) { printf("cc23 0.1.0 (self-made C compiler, target: x86-64 Linux)\n"); return 0; }
         else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] INPUT.c ... [LIBS]\n");
+            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] INPUT.c ... [LIBS]\n");
             return 0;
         }
         else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
@@ -286,6 +291,7 @@ int main(int argc, char** argv) {
         if (getenv("CC23_SYSTEM_TOOLS")) rc = run_link(output, passthru, n_pass);
         else {
             link_set_default_libraries();
+            link_set_pie(g_pie_default);
             rc = link_executable(passthru, n_pass, output);
         }
         if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
@@ -337,6 +343,7 @@ int main(int argc, char** argv) {
         int n_objs = 0;
         for (int i = 0; i < n_sources; i++) objs_only[n_objs++] = objs[i];
         link_set_default_libraries();
+        link_set_pie(g_pie_default);
         rc = link_executable((char**)objs_only, n_objs, output);
     }
     for (int i = 0; i < n_sources; i++) unlink(objs[i]);

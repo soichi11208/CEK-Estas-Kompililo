@@ -37,6 +37,7 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define PT_DYNAMIC 2
 #define PT_INTERP 3
 #define PT_GNU_STACK 0x6474e551
+#define PT_TLS 7
 #define PF_X 1
 #define PF_W 2
 #define PF_R 4
@@ -60,6 +61,8 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define R_X86_64_JUMP_SLOT 7
 #define R_X86_64_GOTPCREL 9
 #define R_X86_64_32S 11
+#define R_X86_64_TPOFF32 23
+#define R_X86_64_RELATIVE 8
 #define DT_NULL 0
 #define DT_NEEDED 1
 #define DT_PLTRELSZ 2
@@ -73,13 +76,20 @@ typedef struct { int64_t d_tag; uint64_t d_val; } Dyn;
 #define DT_SYMENT 11
 #define DT_JMPREL 23
 #define DT_PLTREL 20
+#define DT_INIT 12
+#define DT_FINI 13
+#define DT_INIT_ARRAY 25
+#define DT_INIT_ARRAYSZ 27
+#define DT_FINI_ARRAY 26
+#define DT_FINI_ARRAYSZ 28
 #define DT_FLAGS 30
 #define DT_FLAGS_1 0x6ffffffb
 #define DF_BIND_NOW 8
 #define DF_1_NOW 1
+#define DF_1_PIE 0x08000000
 
 // ---------------- 入力 ----------------
-enum { SEC_NONE, SEC_TEXT, SEC_RODATA, SEC_DATA, SEC_BSS };
+enum { SEC_NONE, SEC_TEXT, SEC_RODATA, SEC_DATA, SEC_BSS, SEC_TDATA, SEC_TBSS };
 
 typedef struct {
     char* path;
@@ -91,9 +101,9 @@ typedef struct {
     Sym* syms;
     int nsyms;
     const char* strtab;
-    long out_text, out_rodata, out_data, out_bss;   // セクション内オフセット
-    long size_text, size_rodata, size_data, size_bss;
-    long align_text, align_rodata, align_data, align_bss;
+    long out_text, out_rodata, out_data, out_bss, out_tdata, out_tbss;   // セクション内オフセット
+    long size_text, size_rodata, size_data, size_bss, size_tdata, size_tbss;
+    long align_text, align_rodata, align_data, align_bss, align_tdata, align_tbss;
 } Obj;
 
 #define MAX_OBJ 64
@@ -129,6 +139,7 @@ static Lib g_lib[MAX_LIB];
 static int g_nlib;
 static char* g_extra_libs[MAX_LIB];
 static int g_nextra;
+static int g_pie;   // 1: PIE (ET_DYN) として出力
 
 static void* rp(unsigned char* d, size_t sz, size_t off, size_t need) {
     if (off + need > sz) return NULL;
@@ -175,6 +186,8 @@ static int load_object(const char* path, Obj* o) {
         else if (strcmp(nm, ".rodata") == 0) { o->size_rodata = (long)s->sh_size; if (al > o->align_rodata) o->align_rodata = al; }
         else if (strcmp(nm, ".data") == 0) { o->size_data = (long)s->sh_size; if (al > o->align_data) o->align_data = al; }
         else if (strcmp(nm, ".bss") == 0) { o->size_bss = (long)s->sh_size; if (al > o->align_bss) o->align_bss = al; }
+        else if (strcmp(nm, ".tdata") == 0) { o->size_tdata = (long)s->sh_size; if (al > o->align_tdata) o->align_tdata = al; }
+        else if (strcmp(nm, ".tbss") == 0) { o->size_tbss = (long)s->sh_size; if (al > o->align_tbss) o->align_tbss = al; }
     }
     return 0;
 }
@@ -237,6 +250,7 @@ static int load_named_library(const char* name) {
     }
     return -1;
 }
+void link_set_pie(int on) { g_pie = on; }
 void link_set_default_libraries(void) {
     link_add_library("m");
     link_add_library("gcc_s");
@@ -302,12 +316,27 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         if (ar > max_ar) max_ar = ar;
         if (ad > max_ad) max_ad = ad;
         if (ab > max_ab) max_ab = ab;
+        long atd = o->align_tdata > 0 ? o->align_tdata : 1;
+        long atb = o->align_tbss > 0 ? o->align_tbss : 1;
+        long td = 0, tb = 0;
+        (void)atd; (void)atb; (void)td; (void)tb;
         t = (long)align_up((uint64_t)t, (uint64_t)at); o->out_text = t; t += o->size_text;
         r = (long)align_up((uint64_t)r, (uint64_t)ar); o->out_rodata = r; r += o->size_rodata;
         d = (long)align_up((uint64_t)d, (uint64_t)ad); o->out_data = d; d += o->size_data;
         b = (long)align_up((uint64_t)b, (uint64_t)ab); o->out_bss = b; b += o->size_bss;
     }
     long text_size = t, rodata_size = r, data_size = d, bss_size = b;
+    long td_size = 0, tb_size = 0, max_atd = 1, max_atb = 1;
+    for (int oi = 0; oi < g_nobj; oi++) {
+        Obj* o = &g_obj[oi];
+        long atd = o->align_tdata > 0 ? o->align_tdata : 1;
+        long atb = o->align_tbss > 0 ? o->align_tbss : 1;
+        if (atd > max_atd) max_atd = atd;
+        if (atb > max_atb) max_atb = atb;
+        td_size = (long)align_up((uint64_t)td_size, (uint64_t)atd); o->out_tdata = td_size; td_size += o->size_tdata;
+        tb_size = (long)align_up((uint64_t)tb_size, (uint64_t)atb); o->out_tbss = tb_size; tb_size += o->size_tbss;
+    }
+    long tdata_size = td_size, tbss_size = tb_size;
 
     // ---- シンボル定義の収集 ----
     for (int oi = 0; oi < g_nobj; oi++) {
@@ -326,6 +355,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             else if (strcmp(sn, ".rodata") == 0) { sec = SEC_RODATA; base = o->out_rodata; }
             else if (strcmp(sn, ".data") == 0) { sec = SEC_DATA; base = o->out_data; }
             else if (strcmp(sn, ".bss") == 0) { sec = SEC_BSS; base = o->out_bss; }
+            else if (strcmp(sn, ".tdata") == 0) { sec = SEC_TDATA; base = o->out_tdata; }
+            else if (strcmp(sn, ".tbss") == 0) { sec = SEC_TBSS; base = o->out_tbss; }
             else { sec = SEC_RODATA; base = o->out_rodata; }
             g->defined = 1;
             g->sec = sec;
@@ -361,6 +392,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
 
     // ---- 参照の収集 (PLT/COPY/GOT) ----
     int need_c = 0;
+    int n_relative = 0;
     for (int oi = 0; oi < g_nobj; oi++) {
         Obj* o = &g_obj[oi];
         for (int si = 1; si < o->nsh; si++) {
@@ -369,6 +401,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             Rela* rl = rp(o->data, o->size, (size_t)rs->sh_offset, (size_t)rs->sh_size);
             if (!rl) continue;
             int n = (int)(rs->sh_size / sizeof(Rela));
+            const char* tsn = o->shstr + o->sh[rs->sh_info].sh_name;
+            int count64 = g_pie && (strcmp(tsn, ".data") == 0 || strcmp(tsn, ".rodata") == 0);
             for (int k = 0; k < n; k++) {
                 int symi = (int)(rl[k].r_info >> 32);
                 int type = (int)(rl[k].r_info & 0xffffffff);
@@ -386,6 +420,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 }
                 if (!g || g->defined) {
                     if (g && g->defined && type == R_X86_64_GOTPCREL && g->got < 0) g->got = 0;  // 後で採番
+                    if (count64 && type == R_X86_64_64) n_relative++;
                     continue;
                 }
                 if (g->lib < 0) {
@@ -468,9 +503,14 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     // .rela.dyn: GOT (GLOB_DAT) + COPY
     int ncopy = 0;
     for (int i = 0; i < g_nsym; i++) if (!g_sym[i].defined && g_sym[i].copy_off >= 0) ncopy++;
-    reladyn_size = 24L * (ngot + ncopy);
+    {
+        int ngot_defined = 0;
+        for (int i = 0; i < g_nsym; i++) if (g_sym[i].defined && g_sym[i].got >= 0) ngot_defined++;
+        if (g_pie) n_relative += ngot_defined + g_nlgot;
+    }
+    reladyn_size = 24L * (ngot + ncopy + (g_pie ? n_relative : 0));
 
-    long off = 64 + 6 * 56;
+    long off = 64 + 7 * 56;
     long interp_off = off; off += interp_size;
     long dynstr_off = off; off += g_dynstr_len;
     long dynsym_off = (long)align_up((uint64_t)off, 8); off = dynsym_off + dynsym_size;
@@ -490,15 +530,17 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     long rodata_off = (long)align_up((uint64_t)off, (uint64_t)max_ar);
     long rx_end = rodata_off + rodata_size;
 
-    uint64_t RX = 0x400000;
+    uint64_t RX = g_pie ? 0 : 0x400000;
     uint64_t rw_base = align_up(RX + (uint64_t)rx_end, 0x1000);
     long dynamic_size = 32 * 24;
     long got_off = dynamic_size;
     long got_size = 8L * (3 + nplt + ngot);
     long data_off = (long)align_up((uint64_t)(got_off + got_size), (uint64_t)max_ad);
     long bss_off = (long)align_up((uint64_t)(data_off + data_size), (uint64_t)max_ab);
-    long rw_filesz = data_off + data_size;
-    long rw_memsz = bss_off + bss_size;
+    long tdata_off = (long)align_up((uint64_t)(bss_off + bss_size), (uint64_t)max_atd);
+    long tbss_off = (long)align_up((uint64_t)(tdata_off + tdata_size), (uint64_t)max_atb);
+    long rw_filesz = tdata_off + tdata_size;
+    long rw_memsz = tbss_off + tbss_size;
 
     uint64_t v_interp = RX + (uint64_t)interp_off;
     uint64_t v_dynstr = RX + (uint64_t)dynstr_off;
@@ -514,6 +556,13 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     uint64_t v_got = rw_base + (uint64_t)got_off;
     uint64_t v_data = rw_base + (uint64_t)data_off;
     uint64_t v_bss = rw_base + (uint64_t)bss_off;
+    uint64_t v_tdata = rw_base + (uint64_t)tdata_off;
+    uint64_t v_tbss = rw_base + (uint64_t)tbss_off;
+    uint64_t tls_memsz = (uint64_t)(tdata_size + tbss_size);
+    uint64_t tls_align = (uint64_t)(max_atd > max_atb ? max_atd : max_atb);
+    if (tls_align < 1) tls_align = 1;
+    // glibc は TLS ブロックを p_align で丸めたサイズで確保する
+    uint64_t tls_blocksize = align_up(tls_memsz, tls_align);
 
     // 定義済みシンボルの絶対アドレス
     for (int i = 0; i < g_nsym; i++) {
@@ -524,6 +573,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         case SEC_RODATA: g->vaddr = v_rodata + (uint64_t)g->sec_off; break;
         case SEC_DATA: g->vaddr = v_data + (uint64_t)g->sec_off; break;
         case SEC_BSS: g->vaddr = v_bss + (uint64_t)g->sec_off; break;
+        case SEC_TDATA: g->vaddr = v_tdata + (uint64_t)g->sec_off; break;
+        case SEC_TBSS: g->vaddr = v_tbss + (uint64_t)g->sec_off; break;
         default: g->vaddr = v_rodata + (uint64_t)g->sec_off; break;
         }
     }
@@ -540,6 +591,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             if (strcmp(nm, ".text") == 0) memcpy(rx + text_off + o->out_text, o->data + sc->sh_offset, (size_t)sc->sh_size);
             else if (strcmp(nm, ".rodata") == 0) memcpy(rx + rodata_off + o->out_rodata, o->data + sc->sh_offset, (size_t)sc->sh_size);
             else if (strcmp(nm, ".data") == 0) memcpy(rw + data_off + o->out_data, o->data + sc->sh_offset, (size_t)sc->sh_size);
+            else if (strcmp(nm, ".tdata") == 0) memcpy(rw + tdata_off + o->out_tdata, o->data + sc->sh_offset, (size_t)sc->sh_size);
         }
     }
     memcpy(rx + interp_off, interp, (size_t)interp_size);
@@ -602,6 +654,73 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 ra[k].r_info = ((uint64_t)(uint32_t)g->dynidx << 32) | R_X86_64_COPY;
                 ra[k].r_addend = 0;
                 k++;
+            }
+        }
+        if (g_pie) {
+            // 定義済み GOT スロットの RELATIVE
+            for (int i = 0; i < g_nsym; i++) {
+                Gsym* g = &g_sym[i];
+                if (!g->defined || g->got < 0) continue;
+                ra[k].r_offset = v_got + (uint64_t)(8 * (3 + g->got));
+                ra[k].r_info = R_X86_64_RELATIVE;
+                ra[k].r_addend = (int64_t)g->vaddr;
+                k++;
+            }
+            // ローカルシンボル GOT の RELATIVE
+            for (int i = 0; i < g_nlgot; i++) {
+                Obj* o = &g_obj[g_lgot[i].obj];
+                Sym* ls = &o->syms[g_lgot[i].sym];
+                if (ls->st_shndx == SHN_UNDEF || ls->st_shndx >= o->nsh) continue;
+                const char* sn = o->shstr + o->sh[ls->st_shndx].sh_name;
+                uint64_t va;
+                if (strcmp(sn, ".text") == 0) va = v_text + (uint64_t)(o->out_text + (long)ls->st_value);
+                else if (strcmp(sn, ".rodata") == 0) va = v_rodata + (uint64_t)(o->out_rodata + (long)ls->st_value);
+                else if (strcmp(sn, ".data") == 0) va = v_data + (uint64_t)(o->out_data + (long)ls->st_value);
+                else va = v_rodata;
+                ra[k].r_offset = v_got + (uint64_t)(8 * (3 + g_lgot[i].slot));
+                ra[k].r_info = R_X86_64_RELATIVE;
+                ra[k].r_addend = (int64_t)va;
+                k++;
+            }
+            // .data/.rodata 内の絶対アドレス (R_X86_64_64) の RELATIVE
+            for (int oi = 0; oi < g_nobj; oi++) {
+                Obj* o = &g_obj[oi];
+                for (int si = 1; si < o->nsh; si++) {
+                    Shdr* rs = &o->sh[si];
+                    if (rs->sh_type != SHT_RELA) continue;
+                    Rela* rl2 = rp(o->data, o->size, (size_t)rs->sh_offset, (size_t)rs->sh_size);
+                    if (!rl2) continue;
+                    Shdr* tgt = &o->sh[rs->sh_info];
+                    const char* tname = o->shstr + tgt->sh_name;
+                    long base_off2; uint64_t base_va2;
+                    if (strcmp(tname, ".data") == 0) { base_off2 = data_off + o->out_data; base_va2 = v_data + (uint64_t)o->out_data; }
+                    else if (strcmp(tname, ".rodata") == 0) { base_off2 = rodata_off + o->out_rodata; base_va2 = v_rodata + (uint64_t)o->out_rodata; }
+                    else continue;
+                    int n2 = (int)(rs->sh_size / sizeof(Rela));
+                    for (int q = 0; q < n2; q++) {
+                        int symi2 = (int)(rl2[q].r_info >> 32);
+                        int type2 = (int)(rl2[q].r_info & 0xffffffff);
+                        if (type2 != R_X86_64_64) continue;
+                        const char* nm2 = o->strtab + o->syms[symi2].st_name;
+                        Gsym* g2 = sym_find(nm2);
+                        int64_t target = 0;
+                        if (g2 && g2->defined) target = (int64_t)g2->vaddr;
+                        else {
+                            Sym* ls2 = &o->syms[symi2];
+                            if (ls2->st_shndx == SHN_UNDEF || ls2->st_shndx >= o->nsh) continue;
+                            const char* sn2 = o->shstr + o->sh[ls2->st_shndx].sh_name;
+                            if (strcmp(sn2, ".text") == 0) target = (int64_t)(v_text + (uint64_t)(o->out_text + (long)ls2->st_value));
+                            else if (strcmp(sn2, ".rodata") == 0) target = (int64_t)(v_rodata + (uint64_t)(o->out_rodata + (long)ls2->st_value));
+                            else if (strcmp(sn2, ".data") == 0) target = (int64_t)(v_data + (uint64_t)(o->out_data + (long)ls2->st_value));
+                            else continue;
+                        }
+                        ra[k].r_offset = base_va2 + rl2[q].r_offset;
+                        ra[k].r_info = R_X86_64_RELATIVE;
+                        ra[k].r_addend = target + rl2[q].r_addend;
+                        k++;
+                        (void)base_off2;
+                    }
+                }
             }
         }
     }
@@ -714,8 +833,22 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     dyn[dynn].d_tag = DT_JMPREL; dyn[dynn].d_val = v_relaplt; dynn++;
     dyn[dynn].d_tag = DT_PLTRELSZ; dyn[dynn].d_val = (uint64_t)relaplt_size; dynn++;
     dyn[dynn].d_tag = DT_PLTREL; dyn[dynn].d_val = 7; dynn++;
+    {
+        Gsym* ia = sym_find("__cc23_init_array_start");
+        Gsym* ib = sym_find("__cc23_init_array_end");
+        if (ia && ib && ia->defined && ib->defined) {
+            dyn[dynn].d_tag = DT_INIT_ARRAY; dyn[dynn].d_val = ia->vaddr; dynn++;
+            dyn[dynn].d_tag = DT_INIT_ARRAYSZ; dyn[dynn].d_val = ib->vaddr - ia->vaddr; dynn++;
+        }
+        Gsym* fa = sym_find("__cc23_fini_array_start");
+        Gsym* fb = sym_find("__cc23_fini_array_end");
+        if (fa && fb && fa->defined && fb->defined) {
+            dyn[dynn].d_tag = DT_FINI_ARRAY; dyn[dynn].d_val = fa->vaddr; dynn++;
+            dyn[dynn].d_tag = DT_FINI_ARRAYSZ; dyn[dynn].d_val = fb->vaddr - fa->vaddr; dynn++;
+        }
+    }
     dyn[dynn].d_tag = DT_FLAGS; dyn[dynn].d_val = DF_BIND_NOW; dynn++;
-    dyn[dynn].d_tag = DT_FLAGS_1; dyn[dynn].d_val = DF_1_NOW; dynn++;
+    dyn[dynn].d_tag = DT_FLAGS_1; dyn[dynn].d_val = DF_1_NOW | (g_pie ? DF_1_PIE : 0); dynn++;
     dyn[dynn].d_tag = DT_NULL; dyn[dynn].d_val = 0; dynn++;
 
     // GOT
@@ -725,9 +858,10 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         got[1] = 0;
         got[2] = 0;
         // 定義済みシンボルの GOT スロットはリンク時に直接埋める (非 PIE なので可能)
-        for (int i = 0; i < g_nsym; i++)
-            if (g_sym[i].defined && g_sym[i].got >= 0)
-                got[3 + g_sym[i].got] = g_sym[i].vaddr;
+        if (!g_pie)
+            for (int i = 0; i < g_nsym; i++)
+                if (g_sym[i].defined && g_sym[i].got >= 0)
+                    got[3 + g_sym[i].got] = g_sym[i].vaddr;
         for (int i = 0; i < g_nlgot; i++) {
             Obj* o = &g_obj[g_lgot[i].obj];
             Sym* ls = &o->syms[g_lgot[i].sym];
@@ -739,7 +873,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             else if (strcmp(sn, ".data") == 0) va = v_data + (uint64_t)(o->out_data + (long)ls->st_value);
             else if (strcmp(sn, ".bss") == 0) va = v_bss + (uint64_t)(o->out_bss + (long)ls->st_value);
             else va = v_rodata;
-            got[3 + g_lgot[i].slot] = va;
+            if (!g_pie) got[3 + g_lgot[i].slot] = va;
         }
         (void)got;
     }
@@ -758,6 +892,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             if (strcmp(tname, ".text") == 0) { buf = rx; base_off = text_off + o->out_text; base_va = v_text + (uint64_t)o->out_text; }
             else if (strcmp(tname, ".rodata") == 0) { buf = rx; base_off = rodata_off + o->out_rodata; base_va = v_rodata + (uint64_t)o->out_rodata; }
             else if (strcmp(tname, ".data") == 0) { buf = rw; base_off = data_off + o->out_data; base_va = v_data + (uint64_t)o->out_data; }
+            else if (strcmp(tname, ".tdata") == 0) { buf = rw; base_off = tdata_off + o->out_tdata; base_va = v_tdata + (uint64_t)o->out_tdata; }
             else continue;
             int n = (int)(rs->sh_size / sizeof(Rela));
             for (int k = 0; k < n; k++) {
@@ -769,9 +904,9 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 uint64_t P = base_va + (uint64_t)where;
                 int64_t A = rl[k].r_addend;
                 uint64_t S;
-                if (g && g->defined) S = g->vaddr;
-                else if (g && type == R_X86_64_PLT32 && g->plt >= 0) S = v_plt + (uint64_t)(16 * (g->plt + 1));
-                else if (g && type == R_X86_64_GOTPCREL && g->got >= 0) S = v_got + (uint64_t)(8 * (3 + g->got));
+                if (type == R_X86_64_GOTPCREL && g && g->got >= 0) S = v_got + (uint64_t)(8 * (3 + g->got));
+                else if (type == R_X86_64_PLT32 && g && g->plt >= 0) S = v_plt + (uint64_t)(16 * (g->plt + 1));
+                else if (g && g->defined) S = g->vaddr;
                 else if (g && g->copy_off >= 0) S = v_bss + (uint64_t)g->copy_off;
                 else if (type == R_X86_64_GOTPCREL) {
                     int slot = -1;
@@ -792,11 +927,13 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                     else if (strcmp(sn, ".rodata") == 0) S = v_rodata + (uint64_t)(o->out_rodata + (long)ls->st_value);
                     else if (strcmp(sn, ".data") == 0) S = v_data + (uint64_t)(o->out_data + (long)ls->st_value);
                     else if (strcmp(sn, ".bss") == 0) S = v_bss + (uint64_t)(o->out_bss + (long)ls->st_value);
+                    else if (strcmp(sn, ".tdata") == 0) S = v_tdata + (uint64_t)(o->out_tdata + (long)ls->st_value);
+                    else if (strcmp(sn, ".tbss") == 0) S = v_tbss + (uint64_t)(o->out_tbss + (long)ls->st_value);
                     else S = v_rodata + (uint64_t)(o->out_rodata + (long)ls->st_value);
                 }
                 else { diag_error(0, 0, "cannot resolve '%s'", nm); continue; }
                 unsigned char* p = buf + base_off + where;
-                if (type == R_X86_64_64) { uint64_t v = S + (uint64_t)A; memcpy(p, &v, 8); }
+                if (type == R_X86_64_64) { if (g_pie) continue; uint64_t v = S + (uint64_t)A; memcpy(p, &v, 8); }
                 else if (type == R_X86_64_PC32 || type == R_X86_64_PLT32 || type == R_X86_64_GOTPCREL) {
                     int64_t v = (int64_t)(S + (uint64_t)A) - (int64_t)P;
                     int32_t v32 = (int32_t)v;
@@ -804,6 +941,26 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 } else if (type == R_X86_64_32S) {
                     uint32_t v = (uint32_t)(S + (uint64_t)A);
                     memcpy(p, &v, 4);
+                } else if (type == R_X86_64_TPOFF32) {
+                    if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG TPOFF %s sec=%d sec_off=%ld tdata_size=%ld blocksize=%lld\n",
+                        nm, g ? g->sec : -1, g ? g->sec_off : -1, tdata_size, (long long)tls_blocksize);
+                    // ローカル実行モデル: TPOFF = ブロック内オフセット - ブロックサイズ
+                    int64_t off = 0;
+                    if (g && g->defined) {
+                        if (g->sec == SEC_TDATA) off = g->sec_off;
+                        else if (g->sec == SEC_TBSS) off = tdata_size + g->sec_off;
+                    } else {
+                        // ローカル TLS シンボル (static _Thread_local など)
+                        Sym* ls = &o->syms[symi];
+                        if (ls->st_shndx != SHN_UNDEF && ls->st_shndx < o->nsh) {
+                            const char* sn = o->shstr + o->sh[ls->st_shndx].sh_name;
+                            if (strcmp(sn, ".tdata") == 0) off = o->out_tdata + (long)ls->st_value;
+                            else if (strcmp(sn, ".tbss") == 0) off = tdata_size + o->out_tbss + (long)ls->st_value;
+                        }
+                    }
+                    int64_t v = off - (int64_t)tls_blocksize + A;
+                    int32_t v32 = (int32_t)v;
+                    memcpy(p, &v32, 4);
                 }
             }
         }
@@ -822,7 +979,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     Ehdr* eh = (Ehdr*)img;
     unsigned char ident[16] = { 0x7f, 'E', 'L', 'F', 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
     memcpy(eh->e_ident, ident, 16);
-    eh->e_type = 2;          // ET_EXEC
+    eh->e_type = g_pie ? 3 : 2;   // ET_DYN(PIE) / ET_EXEC
     eh->e_machine = 62;
     eh->e_version = 1;
     eh->e_entry = v_start;
@@ -831,24 +988,46 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     eh->e_flags = 0;
     eh->e_ehsize = (uint16_t)sizeof(Ehdr);
     eh->e_phentsize = (uint16_t)sizeof(Phdr);
-    eh->e_phnum = 4;
     eh->e_shentsize = 64;
     eh->e_shnum = 1;
     eh->e_shstrndx = 0;
 
     Phdr* ph = (Phdr*)(img + 64);
-    ph[0].p_type = PT_INTERP; ph[0].p_flags = PF_R;
-    ph[0].p_offset = (uint64_t)interp_off; ph[0].p_vaddr = v_interp; ph[0].p_paddr = v_interp;
-    ph[0].p_filesz = (uint64_t)interp_size; ph[0].p_memsz = (uint64_t)interp_size; ph[0].p_align = 1;
-    ph[1].p_type = PT_LOAD; ph[1].p_flags = PF_R | PF_X;
-    ph[1].p_offset = 0; ph[1].p_vaddr = RX; ph[1].p_paddr = RX;
-    ph[1].p_filesz = (uint64_t)rx_end; ph[1].p_memsz = (uint64_t)rx_end; ph[1].p_align = 0x1000;
-    ph[2].p_type = PT_LOAD; ph[2].p_flags = PF_R | PF_W;
-    ph[2].p_offset = rw_base - RX; ph[2].p_vaddr = rw_base; ph[2].p_paddr = rw_base;
-    ph[2].p_filesz = (uint64_t)rw_filesz; ph[2].p_memsz = (uint64_t)rw_memsz; ph[2].p_align = 0x1000;
-    ph[3].p_type = PT_DYNAMIC; ph[3].p_flags = PF_R | PF_W;
-    ph[3].p_offset = rw_base - RX; ph[3].p_vaddr = v_dynamic; ph[3].p_paddr = v_dynamic;
-    ph[3].p_filesz = (uint64_t)(dynn * 16); ph[3].p_memsz = (uint64_t)(dynn * 16); ph[3].p_align = 8;
+    int nph = 0;
+    // PT_PHDR: プログラムヘッダ自身の位置 (ld.so が phdr を見つけるため)
+    ph[nph].p_type = 6 /*PT_PHDR*/; ph[nph].p_flags = PF_R;
+    ph[nph].p_offset = 64; ph[nph].p_vaddr = RX + 64; ph[nph].p_paddr = RX + 64;
+    ph[nph].p_filesz = (uint64_t)(7 * 56); ph[nph].p_memsz = (uint64_t)(7 * 56); ph[nph].p_align = 8;
+    nph++;
+    ph[nph].p_type = PT_INTERP; ph[nph].p_flags = PF_R;
+    ph[nph].p_offset = (uint64_t)interp_off; ph[nph].p_vaddr = v_interp; ph[nph].p_paddr = v_interp;
+    ph[nph].p_filesz = (uint64_t)interp_size; ph[nph].p_memsz = (uint64_t)interp_size; ph[nph].p_align = 1;
+    nph++;
+    ph[nph].p_type = PT_LOAD; ph[nph].p_flags = PF_R | PF_X;
+    ph[nph].p_offset = 0; ph[nph].p_vaddr = RX; ph[nph].p_paddr = RX;
+    ph[nph].p_filesz = (uint64_t)rx_end; ph[nph].p_memsz = (uint64_t)rx_end; ph[nph].p_align = 0x1000;
+    nph++;
+    ph[nph].p_type = PT_LOAD; ph[nph].p_flags = PF_R | PF_W;
+    ph[nph].p_offset = rw_base - RX; ph[nph].p_vaddr = rw_base; ph[nph].p_paddr = rw_base;
+    ph[nph].p_filesz = (uint64_t)rw_filesz; ph[nph].p_memsz = (uint64_t)rw_memsz; ph[nph].p_align = 0x1000;
+    nph++;
+    ph[nph].p_type = PT_DYNAMIC; ph[nph].p_flags = PF_R | PF_W;
+    ph[nph].p_offset = rw_base - RX; ph[nph].p_vaddr = v_dynamic; ph[nph].p_paddr = v_dynamic;
+    ph[nph].p_filesz = (uint64_t)(dynn * 16); ph[nph].p_memsz = (uint64_t)(dynn * 16); ph[nph].p_align = 8;
+    nph++;
+    if (tls_memsz) {
+        ph[nph].p_type = PT_TLS; ph[nph].p_flags = PF_R;
+        ph[nph].p_offset = (uint64_t)(rw_base - RX + tdata_off);
+        ph[nph].p_vaddr = v_tdata; ph[nph].p_paddr = v_tdata;
+        ph[nph].p_filesz = (uint64_t)tdata_size; ph[nph].p_memsz = tls_memsz;
+        ph[nph].p_align = tls_align;
+        nph++;
+    }
+    ph[nph].p_type = PT_GNU_STACK; ph[nph].p_flags = PF_R | PF_W;
+    ph[nph].p_offset = 0; ph[nph].p_vaddr = 0; ph[nph].p_paddr = 0;
+    ph[nph].p_filesz = 0; ph[nph].p_memsz = 0; ph[nph].p_align = 16;
+    nph++;
+    eh->e_phnum = (uint16_t)nph;
 
     FILE* f = fopen(out_path, "wb");
     if (!f) { diag_error(0, 0, "cannot open '%s'", out_path); return 1; }

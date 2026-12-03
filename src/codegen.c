@@ -1123,13 +1123,13 @@ static void emit_globals(Program* p) {
         if (gd->init && gd->init->kind == NK_FLOAT) has_init = true;
         is_zero_scalar = (gd->init == NULL) || (gd->init->kind == NK_INT && ival == 0);
         if (is_zero_scalar) {
-            emit("\t.data");
+            emit(gd->is_thread_local ? "\t.section\t.tbss,\"awT\",@nobits" : "\t.data");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
             emit("%s:", gd->name);
             emit("\t.zero\t%d", sz);
         } else if (has_init) {
-            emit("\t.data");
+            emit(gd->is_thread_local ? "\t.section\t.tdata,\"awT\",@progbits" : "\t.data");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
             emit("%s:", gd->name);
@@ -1203,6 +1203,10 @@ static void gen_addr_slot(const char* name, int slot) {
         emit("\tmovq\t%s@GOTPCREL(%%rip), %%rax", name);
     } else if (v->vla_object_type) {
         emit("\tmovq\t%d(%%rbp), %%rax", v->offset);
+    } else if (v->is_global && v->is_thread_local) {
+        // ローカル実行モデル TLS: %fs:0 + tpoff
+        emit("\tmovq\t%%fs:0, %%rax");
+        emit("\tleaq\t%s@tpoff(%%rax), %%rax", sym_of(v, name));
     } else if (v->is_global) {
         emit("\tleaq\t%s(%%rip), %%rax", sym_of(v, name));
     } else {
@@ -1235,6 +1239,18 @@ static void gen_val_ident(Expr* e) {
         return;
     }
     bool sgn = ty_is_signed(t);   // 32bit 符号付きは符号拡張(movl は上位をゼロ埋めする)
+    if (v->is_thread_local) {
+        // TLS: %fs:0 + tpoff でアドレスを取ってからロードする
+        gen_addr_slot(name, e->var_slot);
+        switch (ty_size(t)) {
+        case 1: emit(sgn ? "\tmovsbq\t(%%rax), %%rax" : "\tmovzbl\t(%%rax), %%eax"); break;
+        case 2: emit(sgn ? "\tmovswq\t(%%rax), %%rax" : "\tmovzwl\t(%%rax), %%eax"); break;
+        case 4: emit(sgn ? "\tmovslq\t(%%rax), %%rax" : "\tmovl\t(%%rax), %%eax"); break;
+        default: emit("\tmovq\t(%%rax), %%rax"); break;
+        }
+        normalize_bitint(t, "rax");
+        return;
+    }
     if (v->is_global) {
         const char* sym = sym_of(v, name);
         switch (ty_size(t)) {
@@ -5089,6 +5105,29 @@ int codegen_emit(Program* p, const char* asm_path) {
     g_func_no = 0;
     emit("\t.file\t\"cc23\"");
     emit_globals(p);
+    // __attribute__((constructor)) / ((destructor)) → .init_array / .fini_array
+    // コンストラクタ/デストラクタは .data 内の配列に置き、リンカが
+    // 開始/終了シンボルから DT_INIT_ARRAY / DT_FINI_ARRAY を作る。
+    if (p->n_ctors > 0) {
+        emit("\t.data");
+        emit("\t.balign\t8");
+        emit("\t.globl\t__cc23_init_array_start");
+        emit("__cc23_init_array_start:");
+        for (int i = 0; i < p->n_ctors; i++)
+            emit("\t.quad\t%s", p->ctors[i]->name);
+        emit("\t.globl\t__cc23_init_array_end");
+        emit("__cc23_init_array_end:");
+    }
+    if (p->n_dtors > 0) {
+        emit("\t.data");
+        emit("\t.balign\t8");
+        emit("\t.globl\t__cc23_fini_array_start");
+        emit("__cc23_fini_array_start:");
+        for (int i = 0; i < p->n_dtors; i++)
+            emit("\t.quad\t%s", p->dtors[i]->name);
+        emit("\t.globl\t__cc23_fini_array_end");
+        emit("__cc23_fini_array_end:");
+    }
     emit("\t.section .rodata");
     emit("\t.balign\t8");
     emit(".LCneg:");

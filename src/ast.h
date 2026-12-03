@@ -122,7 +122,7 @@ struct Stmt {
     bool decl_group;   // 複数宣言子をまとめたブロック(スコープを作らない)
     union {
         struct { Expr* expr; } expr;
-        struct { Type* ty; char* name; Expr* init; FuncDef* fn; int var_slot; bool is_static; bool is_extern; bool is_constexpr; char* asm_name; int vla_stack_slot; bool variably_modified; int alignment; } decl;
+        struct { Type* ty; char* name; Expr* init; FuncDef* fn; int var_slot; bool is_static; bool is_extern; bool is_constexpr; bool is_thread_local; char* asm_name; int vla_stack_slot; bool variably_modified; int alignment; } decl;
         struct { struct Stmt** stmts; int n; } block;
         struct { Expr* cond; Stmt* then; Stmt* else_; } if_;
         struct { Expr* cond; Stmt* body; } while_;
@@ -161,6 +161,7 @@ typedef struct {
     bool is_constexpr;
     int alignment;
     bool is_extern;
+    bool is_thread_local;   // _Thread_local
     bool is_static;
     bool is_static_local;   // ブロックスコープ static の実体(初期式は関数側で検査)
     bool aligned_definition;
@@ -188,6 +189,10 @@ typedef struct {
     int n_static_assertions;
     TypeDef* type_defs;
     int n_type_defs;
+    FuncDef** ctors;      // __attribute__((constructor))
+    int n_ctors;
+    FuncDef** dtors;      // __attribute__((destructor))
+    int n_dtors;
 } Program;
 
 extern Program g_program;
