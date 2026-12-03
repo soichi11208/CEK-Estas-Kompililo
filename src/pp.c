@@ -116,6 +116,27 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
     strlcpy(m->name, name, sizeof(m->name));
     m->is_function = is_function;
     m->args = args;
+    // オブジェクト風の自己参照マクロ (#define si_pid ...si_pid) は、
+    // 定義時に自分自身を展開禁止の目印付きにする (painted blue の簡易版)。
+    if (!is_function && body) {
+        size_t nlen = strlen(name);
+        Buf nb; buf_init(&nb);
+        const char* q = body;
+        while (*q) {
+            int word_start = (isalpha((unsigned char)*q) || *q == '_') &&
+                             (q == body || !(isalnum((unsigned char)q[-1]) || q[-1] == '_'));
+            if (word_start && strncmp(q, name, nlen) == 0 &&
+                !(isalnum((unsigned char)q[nlen]) || q[nlen] == '_')) {
+                buf_putc(&nb, '\x01');
+                buf_putn(&nb, q, nlen);
+                q += nlen;
+                continue;
+            }
+            buf_putc(&nb, *q++);
+        }
+        if (nb.text && strchr(nb.text, '\x01')) { free(body); body = nb.text; }
+        else free(nb.text);
+    }
     m->body = body;
     m->line = line;
 }
@@ -508,8 +529,9 @@ static void expand_into(Buf* out, const char* src, int depth, ExpansionTail* tai
             p = copy_literal(out, quote);
             continue;
         }
-        if (isalpha((unsigned char)*p) || *p == '_') {
+        if (isalpha((unsigned char)*p) || *p == '_' || *p == '\x01') {
             const char* s = p;
+            if (*p == '\x01') p++;
             while (isalnum((unsigned char)*p) || *p == '_') p++;
             size_t len = (size_t)(p - s);
             if (len == 8 && memcmp(s, "__LINE__", 8) == 0) {
@@ -2128,6 +2150,11 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     free((char*)main_dir);
 
     if (errs_out) *errs_out = errs;
+    if (out.text) {
+        char* w = out.text, *r = out.text;
+        while (*r) { if (*r != '\x01') *w++ = *r; r++; }
+        *w = '\0';
+    }
     return out.text ? out.text : strdup("");
 }
 
