@@ -31,3 +31,5 @@ void pp_add_include_dir(const char* dir);
 void pp_add_define(const char* s);
 // -U NAME: 既定マクロ(または -D)を無効化する。
 void pp_undefine(const char* name);
+void pp_add_system_include_dir(const char* dir);
+void pp_set_nostdinc(int on);

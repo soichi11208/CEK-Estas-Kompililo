@@ -113,8 +113,17 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
     parse_set_std(strcmp(std_version, "202311L") == 0);
     codegen_set_pic(g_shared_mode || g_pic_mode);
     diag_init(input, expanded);
+    // コンパイラ組み込みの型定義 (GCC 互換)。
+    // 改行を入れないことで以降の行番号をずらさない。
+    static const char* kBuiltinPreamble =
+        "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
+        " void *__overflow_arg_area; void *__reg_save_area; } __cc23_builtin_va_tag;"
+        " typedef __cc23_builtin_va_tag __builtin_va_list[1];";
+    char* pre_src = xmalloc(strlen(kBuiltinPreamble) + strlen(expanded) + 1);
+    strcpy(pre_src, kBuiltinPreamble);
+    strcat(pre_src, expanded);
     int parse_errs = 0;
-    Program* prog = parse_program(input, expanded, &parse_errs);
+    Program* prog = parse_program(input, pre_src, &parse_errs);
     if (parse_errs > 0 || diag_errors() > 0) {
         fprintf(stderr, "%d error%s generated.\n", diag_errors(), diag_errors() == 1 ? "" : "s");
         free(expanded);
@@ -242,6 +251,8 @@ int main(int argc, char** argv) {
             printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] [-shared] INPUT.c ... [LIBS]\n");
             return 0;
         }
+        else if (strcmp(argv[i], "-nostdinc") == 0) { pp_set_nostdinc(1); }
+        else if (strcmp(argv[i], "-isystem") == 0 && i + 1 < argc) { pp_add_system_include_dir(argv[++i]); }
         else if (strcmp(argv[i], "-I") == 0 && i + 1 < argc) { pp_add_include_dir(argv[++i]); }
         else if (strncmp(argv[i], "-I", 2) == 0 && argv[i][2] != '\0') { pp_add_include_dir(argv[i] + 2); }
         else if (strcmp(argv[i], "-D") == 0 && i + 1 < argc) { pp_add_define(argv[++i]); }

@@ -1144,6 +1144,19 @@ static char* exe_dir(void) {
     return strdup(buf);
 }
 
+// -isystem で追加されたシステムインクルードディレクトリ
+static char** g_isystem_dirs;
+static int g_n_isystem_dirs;
+void pp_add_system_include_dir(const char* dir) {
+    if (!dir) return;
+    g_isystem_dirs = xrealloc(g_isystem_dirs, sizeof(char*) * (g_n_isystem_dirs + 1));
+    g_isystem_dirs[g_n_isystem_dirs++] = strdup(dir);
+}
+
+// -nostdinc: 既定のシステムディレクトリを検索しない
+static int g_nostdinc;
+void pp_set_nostdinc(int on) { g_nostdinc = on; }
+
 // -I で追加されたユーザ指定インクルードディレクトリ(preprocess ごとに消えない)
 static char** g_user_dirs;
 static int g_n_user_dirs;
@@ -1194,6 +1207,11 @@ static void init_include_dirs(void) {
         g_builtin_dirs = xrealloc(g_builtin_dirs, sizeof(char*) * (g_n_builtin_dirs + 1));
         g_builtin_dirs[g_n_builtin_dirs++] = strdup(local);
     }
+    for (int i = 0; i < g_n_isystem_dirs; i++) {
+        g_system_dirs = xrealloc(g_system_dirs, sizeof(char*) * (g_n_system_dirs + 1));
+        g_system_dirs[g_n_system_dirs++] = strdup(g_isystem_dirs[i]);
+    }
+    if (g_nostdinc) return;
     static const char* sys_dirs[] = { "/usr/include", "/usr/local/include", "/usr/include/x86_64-linux-gnu" };
     for (size_t i = 0; i < sizeof(sys_dirs) / sizeof(sys_dirs[0]); i++) {
         if (file_exists(sys_dirs[i])) {

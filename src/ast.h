@@ -57,7 +57,8 @@ typedef enum {
     NK_VA_START, NK_VA_ARG,
     NK_CPLX, NK_CREAL, NK_CIMAG,
     NK_WSTR,
-    NK_ATOMICRMW, NK_ATOMIC_FENCE, NK_ATOMIC_IS_LOCK_FREE
+    NK_ATOMICRMW, NK_ATOMIC_FENCE, NK_ATOMIC_IS_LOCK_FREE,
+    NK_ASM
 } NKKind;
 
 typedef struct Expr Expr;
@@ -99,6 +100,15 @@ struct Expr {
         struct { Expr* ctrl; Type** tys; Expr** exprs; int n; int def; int chosen; } generic;
         struct { Expr* init; } compound;
         struct { Expr* ap; } va;         // NK_VA_START / NK_VA_ARG (型は cast_ty)
+        struct {                          // NK_ASM (インラインアセンブリ)
+            char* tmpl;                   // テンプレート文字列
+            Expr** ops;                   // オペランド (出力が先)
+            char** cons;                  // 各オペランドの制約文字列
+            int n_ops;
+            int n_out;                    // 先頭 n_out 個が出力
+            char* clobbers;
+            int is_volatile;
+        } asm_e;
         struct { double re, im; } cplx; // NK_CPLX 定数
         struct { unsigned int* cps; int n; } wstr;   // NK_WSTR UTF-16 or UTF-32 code units
         struct { Expr* addr; Expr* val; Expr* expected; Op fetch_op; bool exchange; } armw;   // NK_ATOMICRMW
