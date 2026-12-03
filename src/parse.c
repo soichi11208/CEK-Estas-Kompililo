@@ -1499,7 +1499,12 @@ static Type* parse_type_inner(bool allow_void) {
         return type_bitint(128, uns, g_cur.line, g_cur.col);
     }
     if (accept_kw("int")) return type_make(T_INT);
-    if (accept_kw("char")) return type_make(T_CHAR);
+    if (accept_kw("char")) {
+        // `char unsigned` / `char signed` の語順も受ける
+        if (accept_kw("unsigned")) return type_make(T_UCHAR);
+        if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) return type_make(T_SCHAR);
+        return type_make(T_CHAR);
+    }
     if (accept_kw("_Float16")) return type_make(T_HALF);
     if (accept_kw("_Float32")) return type_make(T_FLOAT);
     if (accept_kw("_Float64")) return type_make(T_DOUBLE);
@@ -3737,6 +3742,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             }
             g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
             g_program.functions[g_program.n_functions++] = d.fn;
+            if (d.fn->is_definition) return true;   // 本体まで読んだので ';' は不要
             if (t->kind != T_AUTO && accept_punct(",")) continue;
             break;
         }
