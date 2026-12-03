@@ -928,6 +928,7 @@ static void skip_balanced_parens(void) {
 
 static int g_attr_ctor, g_attr_dtor;
 static int g_saw_thread_local;
+static int g_stmt_asm_ok;
 
 // __attribute__((...)) の中に constructor / destructor があるか調べる
 static void scan_attribute_names(void) {
@@ -978,9 +979,9 @@ static void skip_attributes(void) {
         }
         // GNU のアセンブララベル指定: extern int foo(...) __asm__("foo64");
         // インラインアセンブリは非対応なので宣言子末尾の指定だけを無視する。
-        if (check_kw("__asm__") || check_kw("__asm")) {
+        if ((check_kw("__asm__") || check_kw("__asm")) && !g_stmt_asm_ok) {
             next_token();
-            skip_balanced_parens();
+            if (check_punct("(")) skip_balanced_parens();
             continue;
         }
         if (check_kw("__declspec")) {
@@ -1789,6 +1790,7 @@ declarator_suffix:
         }
     }
     if (g_constexpr_mode) d.ty = type_add_qualifiers(d.ty, QUAL_CONST);
+    skip_attributes();   // register long r10 __asm__("r10") = a4; の asm ラベル
     ptvar_add(d.name, d.ty);
     int binding = g_n_ptvars - 1;
     if (accept_punct("=")) {
@@ -2485,6 +2487,10 @@ static Expr* parse_primary(void) {
         next_token();
         expect_punct("(");
         Expr* ap = parse_assignment();
+        if (accept_punct(",")) {   // GCC 互換: __builtin_va_start(ap, last)
+            Expr* last = parse_assignment();
+            (void)last;
+        }
         expect_punct(")");
         Expr* e = xcalloc(1, sizeof(Expr));
         e->kind = NK_VA_START; e->line = line; e->col = col;
@@ -2923,9 +2929,80 @@ static Stmt* parse_substatement(void) {
     return sequence;
 }
 
+// __asm__ [volatile] ( "template" [ : outputs [ : inputs [ : clobbers ] ] ] )
+static Expr* parse_asm_expr(void) {
+    int line = g_cur.line, col = g_cur.col;
+    next_token();   // asm / __asm__ / __asm
+    int is_vol = 0;
+    while (check_kw("volatile") || check_kw("__volatile__") || check_kw("inline") || check_kw("goto")) {
+        if (!check_kw("inline") && !check_kw("goto")) is_vol = 1;
+        next_token();
+    }
+    if (!check_punct("(")) { diag_error(line, col, "expected '(' after asm"); return NULL; }
+    next_token();
+    Expr* e = xcalloc(1, sizeof(Expr));
+    e->kind = NK_ASM; e->line = line; e->col = col;
+    e->u.asm_e.is_volatile = is_vol;
+    // テンプレート文字列
+    if (g_cur.kind == TK_STR) {
+        // 隣接する文字列リテラルを連結する
+        char buf[1024] = {0};
+        while (g_cur.kind == TK_STR) {
+            size_t used = strlen(buf);
+            size_t len = (size_t)tok_len(&g_cur);
+            if (used + len < sizeof(buf)) memcpy(buf + used, tok_text(&g_cur), len);
+            next_token();
+        }
+        e->u.asm_e.tmpl = strdup(buf);
+    } else {
+        diag_error(g_cur.line, g_cur.col, "expected string literal in asm");
+        e->u.asm_e.tmpl = strdup("");
+    }
+    // : outputs : inputs : clobbers
+    for (int sec = 0; sec < 3 && check_punct(":"); sec++) {
+        next_token();
+        while (!check_punct(":") && !check_punct(")") && g_cur.kind != TK_EOF) {
+            if (sec == 2) {   // clobbers: 文字列のみ
+                next_token();
+                if (check_punct(",")) { next_token(); continue; }
+                break;
+            }
+            // 制約文字列
+            char cons[32] = {0};
+            if (g_cur.kind == TK_STR) {
+                snprintf(cons, sizeof(cons), "%s", tok_text(&g_cur));
+                next_token();
+            }
+            Expr* op = NULL;
+            if (accept_punct("(")) { op = parse_assignment(); expect_punct(")"); }
+            else if (check_punct("*")) { op = parse_assignment(); }
+            else op = parse_assignment();
+            int n = e->u.asm_e.n_ops;
+            e->u.asm_e.ops = xrealloc(e->u.asm_e.ops, sizeof(Expr*) * (n + 1));
+            e->u.asm_e.cons = xrealloc(e->u.asm_e.cons, sizeof(char*) * (n + 1));
+            e->u.asm_e.ops[n] = op;
+            e->u.asm_e.cons[n] = strdup(cons);
+            e->u.asm_e.n_ops = n + 1;
+            if (sec == 0) e->u.asm_e.n_out++;
+            if (check_punct(",")) { next_token(); continue; }
+            break;
+        }
+    }
+    expect_punct(")");
+    return e;
+}
+
 static Stmt* parse_stmt(void) {
     int line = g_cur.line, col = g_cur.col;
-    skip_attributes();   // [[fallthrough]]; など文の先頭に付く属性
+
+    if (check_kw("__asm__") || check_kw("asm")) {   // 属性処理より先に判定する
+        Expr* ae = parse_asm_expr();
+        if (check_punct(";")) next_token();
+        Stmt* st = xcalloc(1, sizeof(Stmt));
+        st->kind = SK_EXPR_STMT; st->line = line; st->col = col;
+        st->u.expr.expr = ae;
+        return st;
+    }
 
     // switch 本体の深い位置にある case/default ラベル。
     // 外側 switch のジャンプ先として登録し、次の文にラベルを付けた扱いにする。

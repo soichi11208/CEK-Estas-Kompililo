@@ -1313,6 +1313,84 @@ static void gen_val_ident(Expr* e) {
 // 格納先(%rax)を計算する。lvalue ならそのアドレス、代入は別途処理。
 static void gen_addr(Expr* e);
 static void gen_expr(Expr* e);      // 整数→%rax / 浮動→%xmm0 (型を見て分岐)
+static void gen_expr_int(Expr* e);
+
+// ---- インラインアセンブリ (最小サブセット) ----
+static const char* asm_constraint_reg(const char* cons, int idx, char* buf) {
+    const char* c = cons;
+    while (*c == '=' || *c == '+') c++;
+    if (!strcmp(c, "a")) return "rax";
+    if (!strcmp(c, "d")) return "rdx";
+    if (!strcmp(c, "S")) return "rsi";
+    if (!strcmp(c, "D")) return "rdi";
+    if (!strcmp(c, "c")) return "rcx";
+    if (!strcmp(c, "b")) return "rbx";
+    if (!strcmp(c, "r10")) return "r10";
+    if (!strcmp(c, "r8")) return "r8";
+    if (!strcmp(c, "r9")) return "r9";
+    if (!strcmp(c, "r11")) return "r11";
+    static const char* pool[] = { "r11", "r10", "r8", "r9", "rsi", "rdi", "rcx", "rdx", "rbx" };
+    snprintf(buf, 8, "%s", pool[idx % 9]);
+    return buf;
+}
+
+// 単純な変数のアドレスを指定レジスタへ
+static int gen_addr_into(Expr* e, const char* reg) {
+    if (!e || e->kind != NK_IDENT) return 0;
+    VarInfo* v = var_of(e->u.ident.name, e->var_slot);
+    if (!v) return 0;
+    if (v->fn) { emit("\tleaq\t%s(%%rip), %%%s", e->u.ident.name, reg); return 1; }
+    if (v->is_global && v->is_thread_local) return 0;
+    if (v->is_global) { emit("\tleaq\t%s(%%rip), %%%s", sym_of(v, e->u.ident.name), reg); return 1; }
+    emit("\tleaq\t%d(%%rbp), %%%s", v->offset, reg);
+    return 1;
+}
+
+static void gen_asm(Expr* e) {
+    int n = e->u.asm_e.n_ops;
+    int nout = e->u.asm_e.n_out;
+    const char* regs[16];
+    char bufs[16][8];
+    if (n > 16) n = 16;
+    for (int i = 0; i < n; i++) regs[i] = asm_constraint_reg(e->u.asm_e.cons[i], i, bufs[i]);
+    // 入力値をレジスタへ
+    for (int i = nout; i < n; i++) {
+        gen_expr_int(e->u.asm_e.ops[i]);
+        if (strcmp(regs[i], "rax") != 0) emit("\tmovq\t%%rax, %%%s", regs[i]);
+    }
+    // テンプレート出力 (%0..%9 -> レジスタ, %% -> %)
+    char out[1024];
+    int o = 0;
+    const char* t = e->u.asm_e.tmpl ? e->u.asm_e.tmpl : "";
+    for (const char* p = t; *p && o < 1000; ) {
+        if (*p == '%') {
+            if (p[1] == '%') { out[o++] = '%'; p += 2; continue; }
+            if (p[1] >= '0' && p[1] <= '9') {
+                int d = p[1] - '0';
+                o += snprintf(out + o, sizeof(out) - (size_t)o, "%%%s", d < n ? regs[d] : "rax");
+                p += 2;
+                continue;
+            }
+        }
+        out[o++] = *p++;
+    }
+    out[o] = '\0';
+    emit("\t%s", out);
+    // 出力を書き戻す
+    for (int i = 0; i < nout; i++) {
+        Expr* op = e->u.asm_e.ops[i];
+        if (!op) continue;
+        int done = 0;
+        if (strcmp(regs[i], "rax") != 0 && gen_addr_into(op, "rcx")) {
+            emit("\tmovq\t%%%s, (%%rcx)", regs[i]);
+            done = 1;
+        } else if (gen_addr_into(op, "rcx")) {
+            emit("\tmovq\t%%rax, (%%rcx)");
+            done = 1;
+        }
+        if (!done) { gen_addr(op); emit("\tmovq\t%%%s, (%%rax)", regs[i]); }
+    }
+}
 static void gen_expr_i128(Expr* e); // 128bit 整数→%rax(下位)/%rdx(上位)
 static bool is_i128_ty(Type* t);
 static void gen_expr_int(Expr* e);  // 整数として %rax
@@ -2616,6 +2694,7 @@ static void gen_expr_int(Expr* e) {
             convert_integer_rax(e->ty);
         return;
     }
+    case NK_ASM: gen_asm(e); return;
     case NK_VA_START: {
         gen_expr_int(e->u.va.ap);   // rax = &va_list
         emit("\tmovl\t$%d, (%%rax)", g_va_named_gp * 8);
