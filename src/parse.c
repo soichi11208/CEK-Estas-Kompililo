@@ -327,6 +327,7 @@ static Type* parse_struct_type(TypeKind kind);
 static Type* parse_struct_body(TypeKind kind, char* name);
 static Type* parse_enum_type(void);
 static void skip_attributes(void);
+static void asm_str_content(const char* src, char* buf, size_t cap);
 static bool parse_struct_def(TypeKind kind);
 static bool parse_enum_def(void);
 static bool parse_typedef(Stmt* block);
@@ -927,7 +928,23 @@ static void skip_balanced_parens(void) {
 }
 
 static int g_attr_ctor, g_attr_dtor;
+static char* g_attr_alias;
+static int g_attr_weak;
 static int g_saw_thread_local;
+
+static void alias_register(const char* name) {
+    if (!g_attr_alias || !name) return;
+    int n = g_program.n_aliases;
+    g_program.aliases = xrealloc(g_program.aliases, sizeof(*g_program.aliases) * (size_t)(n + 1));
+    g_program.aliases[n].name = strdup(name);
+    g_program.aliases[n].target = g_attr_alias;
+    g_program.aliases[n].weak = g_attr_weak;
+    g_program.n_aliases = n + 1;
+    g_attr_alias = NULL;
+    g_attr_weak = 0;
+}
+static char* g_attr_alias;      // __attribute__((alias("...")))
+static int g_attr_weak;
 static int g_stmt_asm_ok;
 
 // __attribute__((...)) の中に constructor / destructor があるか調べる
@@ -951,6 +968,23 @@ static void skip_attributes(void) {
                     if (depth > 0 && g_cur.kind == TK_IDENT) {
                         if (check_kw("constructor")) g_attr_ctor = 1;
                         else if (check_kw("destructor")) g_attr_dtor = 1;
+                        else if (check_kw("weak") || check_kw("__weak__") || check_kw("weakref")) g_attr_weak = 1;
+                        else if ((check_kw("alias") || check_kw("__alias__"))) {
+                            next_token();
+                            if (check_punct("(")) {
+                                next_token();
+                                if (g_cur.kind == TK_STR) {
+                                    char nm[256];
+                                    asm_str_content(tok_text(&g_cur), nm, sizeof(nm));
+                                    free(g_attr_alias);
+                                    g_attr_alias = strdup(nm);
+                                    next_token();
+                                }
+                                while (!check_punct(")") && g_cur.kind != TK_EOF) next_token();
+                                if (check_punct(")")) next_token();
+                            }
+                            continue;
+                        }
                     }
                     next_token();
                 }
@@ -3478,7 +3512,35 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             if (check_punct(";")) {
                 next_token();
                 fd->is_definition = false;
+                alias_register(fd->name);
                 fd->body = NULL;
+            } else if (check_punct(",")) {
+                // 同じ宣言内で次の宣言子が続く: long f(int), g(int);
+                next_token();
+                fd->is_definition = false;
+                alias_register(fd->name);
+                fd->body = NULL;
+                g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+                g_program.functions[g_program.n_functions++] = fd;
+                if (g_cur.kind == TK_IDENT) {
+                    char* nm2 = strndup(tok_text(&g_cur), g_cur.len);
+                    next_token();
+                    if (check_punct("(")) {
+                        next_token();
+                        FuncDef* fd2 = parse_params_after_lparen(cur, nm2, g_cur.line, g_cur.col);
+                        fd2->is_static = is_static;
+                        skip_attributes();
+                        if (check_punct(";")) next_token();
+                        else if (check_punct(",")) { next_token(); }
+                        fd2->is_definition = false;
+                        fd2->body = NULL;
+                        alias_register(fd2->name);
+                        g_program.functions = xrealloc(g_program.functions, sizeof(FuncDef*) * (g_program.n_functions + 1));
+                        g_program.functions[g_program.n_functions++] = fd2;
+                        return true;
+                    }
+                }
+                return true;
             } else if (check_punct("{")) {
                 if (fd->has_prototype_array_star)
                     diag_error(fnline, fncol, "array bound '*' requires function prototype scope");
@@ -3546,6 +3608,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
             if (t->kind != T_AUTO && accept_punct(",")) continue;
             break;
         }
+        alias_register(d.name);
         GlobalDecl gd = {0};
         gd.ty = d.ty;
         gd.name = d.name;

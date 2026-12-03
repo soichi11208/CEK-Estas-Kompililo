@@ -5361,6 +5361,12 @@ int codegen_emit(Program* p, const char* asm_path) {
     g_func_no = 0;
     emit("\t.file\t\"cc23\"");
     emit_globals(p);
+    // __attribute__((alias("target"))) → .set
+    for (int i = 0; i < p->n_aliases; i++) {
+        if (p->aliases[i].weak) emit("\t.weak\t%s", p->aliases[i].name);
+        else emit("\t.globl\t%s", p->aliases[i].name);
+        emit("\t.set\t%s, %s", p->aliases[i].name, p->aliases[i].target);
+    }
     // __attribute__((constructor)) / ((destructor)) → .init_array / .fini_array
     // コンストラクタ/デストラクタは .data 内の配列に置き、リンカが
     // 開始/終了シンボルから DT_INIT_ARRAY / DT_FINI_ARRAY を作る。

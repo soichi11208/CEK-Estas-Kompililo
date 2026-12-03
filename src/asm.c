@@ -120,6 +120,10 @@ static Buf g_sec[SEC_COUNT];
 static int g_sec_align[SEC_COUNT];
 static int g_cur_sec;
 static char g_file_name[256];
+typedef struct { char name[MAX_IDENT]; char target[MAX_IDENT]; } AsmAlias;
+static AsmAlias g_aliases[512];
+static int g_nalias;
+
 static int g_asm_errors;
 
 static int find_sym(const char* name) {
@@ -1123,6 +1127,29 @@ static void parse_directive(char* text, int line) {
     if (strcmp(name, "popsection") == 0) { return; }
     if (strcmp(name, "file") == 0 || strcmp(name, "ident") == 0 || strcmp(name, "loc") == 0 ||
         strcmp(name, "cfi_startproc") == 0 || strcmp(name, "cfi_endproc") == 0) return;
+    if (strcmp(name, "weak") == 0) {   // 弱いシンボルはグローバルとして扱う
+        char* name2 = trim(p);
+        int si = add_sym(name2);
+        g_syms[si].is_global = 1;
+        return;
+    }
+    if (strcmp(name, "set") == 0 || strcmp(name, "equ") == 0) {
+        // .set name, target  (シンボルの別名)
+        char* p2 = trim(p);
+        char* comma = strchr(p2, ',');
+        if (!comma) { as_err(line, "expected ',' in .set"); return; }
+        *comma = '\0';
+        char* nm = trim(p2);
+        char* tg = trim(comma + 1);
+        if (g_nalias < 512) {
+            snprintf(g_aliases[g_nalias].name, MAX_IDENT, "%s", nm);
+            snprintf(g_aliases[g_nalias].target, MAX_IDENT, "%s", tg);
+            g_nalias++;
+            int si = add_sym(nm);
+            g_syms[si].is_global = 1;
+        }
+        return;
+    }
     if (strcmp(name, "globl") == 0 || strcmp(name, "global") == 0) {
         char* name2 = trim(p);
         int si = add_sym(name2);
@@ -1501,7 +1528,7 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     fclose(f);
 
     // グローバル初期化
-    g_n_syms = 0; g_n_relocs = 0; g_cur_sec = SEC_TEXT; g_asm_errors = 0;
+    g_n_syms = 0; g_n_relocs = 0; g_cur_sec = SEC_TEXT; g_asm_errors = 0; g_nalias = 0;
     for (int i = 0; i < SEC_COUNT; i++) g_sec_align[i] = 1;
     for (int s = 0; s < SEC_COUNT; s++) { buf_init(&g_sec[s]); }
 
@@ -1610,6 +1637,18 @@ int assemble_file(const char* asm_path, const char* obj_path) {
             }
             seg[si++] = *q;
         }
+    }
+
+    // .set の別名を解決する (パス2 の後)
+    for (int i = 0; i < g_nalias; i++) {
+        int ai = find_sym(g_aliases[i].name);
+        int ti = find_sym(g_aliases[i].target);
+        if (ai < 0 || ti < 0) continue;
+        if (!g_syms[ti].defined) continue;
+        g_syms[ai].defined = 1;
+        g_syms[ai].section = g_syms[ti].section;
+        g_syms[ai].offset = g_syms[ti].offset;
+        g_syms[ai].is_func = g_syms[ti].is_func;
     }
     g_pass = 0;
     free(work);

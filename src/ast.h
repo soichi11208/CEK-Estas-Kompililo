@@ -200,6 +200,8 @@ typedef struct {
     int n_static_assertions;
     TypeDef* type_defs;
     int n_type_defs;
+    struct { char* name; char* target; int weak; }* aliases;   // __attribute__((alias))
+    int n_aliases;
     FuncDef** ctors;      // __attribute__((constructor))
     int n_ctors;
     FuncDef** dtors;      // __attribute__((destructor))
