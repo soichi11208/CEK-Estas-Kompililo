@@ -4,7 +4,8 @@ project('cc23', 'c',
 
 cc23 = executable('cc23',
   ['src/main.c', 'src/lex.c', 'src/parse.c', 'src/sema.c',
-   'src/codegen.c', 'src/diag.c', 'src/pp.c', 'src/common.c'],
+   'src/codegen.c', 'src/diag.c', 'src/pp.c', 'src/common.c',
+   'src/asm.c', 'src/link.c'],
   install: true)
 
 test('hello', cc23,

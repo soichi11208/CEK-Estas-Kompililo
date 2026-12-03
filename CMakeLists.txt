@@ -16,6 +16,8 @@ add_executable(cc23
   src/diag.c
   src/pp.c
   src/common.c
+  src/asm.c
+  src/link.c
 )
 target_compile_options(cc23 PRIVATE -Wall -Wextra -Wno-unused-parameter)
 

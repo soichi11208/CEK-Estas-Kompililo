@@ -6,6 +6,8 @@
 #include "parse.h"
 #include "sema.h"
 #include "codegen.h"
+#include "asm.h"
+#include "link.h"
 #include <unistd.h>
 #include <sys/wait.h>
 
@@ -129,12 +131,43 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
 
     if (only_asm) return 0;
 
-    int rc = run_cc(asm_path, output, only_obj, link_extra, n_link_extra);
-    unlink(asm_path);
-    if (rc != 0) {
-        fprintf(stderr, "cc23: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
-        return rc;
+    int rc;
+    if (getenv("CC23_SYSTEM_TOOLS")) {
+        rc = run_cc(asm_path, output, only_obj, link_extra, n_link_extra);
+        if (rc != 0) {
+            fprintf(stderr, "cc23: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
+            unlink(asm_path);
+            return rc;
+        }
+    } else if (only_obj) {
+        rc = assemble_file(asm_path, output);
+        if (rc != 0 || diag_errors() > 0) {
+            fprintf(stderr, "cc23: error: assembler failed\n");
+            unlink(asm_path);
+            return 1;
+        }
+    } else {
+        // 単一ソース: 自前で .o を作ってから自前リンカで実行ファイルにする
+        char obj_path[1024];
+        snprintf(obj_path, sizeof(obj_path), "/tmp/cc23-%d.o", (int)getpid());
+        rc = assemble_file(asm_path, obj_path);
+        if (rc != 0 || diag_errors() > 0) {
+            fprintf(stderr, "cc23: error: assembler failed\n");
+            unlink(asm_path);
+            return 1;
+        }
+        link_set_default_libraries();
+        char* objs[1];
+        objs[0] = obj_path;
+        rc = link_executable(objs, 1, output);
+        unlink(obj_path);
+        if (rc != 0 || diag_errors() > 0) {
+            fprintf(stderr, "cc23: error: linker failed\n");
+            unlink(asm_path);
+            return 1;
+        }
     }
+    unlink(asm_path);
     return 0;
 }
 
@@ -249,7 +282,12 @@ int main(int argc, char** argv) {
     // ソースが無い(.o のリンクのみ)
     if (n_sources == 0) {
         if (!output) output = "a.out";
-        int rc = run_link(output, passthru, n_pass);
+        int rc;
+        if (getenv("CC23_SYSTEM_TOOLS")) rc = run_link(output, passthru, n_pass);
+        else {
+            link_set_default_libraries();
+            rc = link_executable(passthru, n_pass, output);
+        }
         if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
         return rc;
     }
@@ -288,10 +326,19 @@ int main(int argc, char** argv) {
         if (!(WIFEXITED(status) && WEXITSTATUS(status) == 0)) return 1;
         linkv[n_linkv++] = objs[i];
     }
-    for (int i = 0; i < n_pass; i++) linkv[n_linkv++] = passthru[i];
-    linkv[n_linkv] = NULL;
     if (!output) output = "a.out";
-    int rc = run_link(output, linkv, n_linkv);
+    int rc;
+    if (getenv("CC23_SYSTEM_TOOLS")) {
+        for (int i = 0; i < n_pass; i++) linkv[n_linkv++] = passthru[i];
+        linkv[n_linkv] = NULL;
+        rc = run_link(output, linkv, n_linkv);
+    } else {
+        const char* objs_only[MAX_SOURCES];
+        int n_objs = 0;
+        for (int i = 0; i < n_sources; i++) objs_only[n_objs++] = objs[i];
+        link_set_default_libraries();
+        rc = link_executable((char**)objs_only, n_objs, output);
+    }
     for (int i = 0; i < n_sources; i++) unlink(objs[i]);
     if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
     return rc;
