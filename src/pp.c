@@ -1159,6 +1159,7 @@ void pp_add_system_include_dir(const char* dir) {
 }
 
 static int g_nostdinc;
+static bool g_builtin_include_missing;
 void pp_set_nostdinc(int on) { g_nostdinc = on; }
 
 // -I で追加されたユーザ指定インクルードディレクトリ(preprocess ごとに消えない)
@@ -1204,13 +1205,14 @@ static void init_include_dirs(void) {
             g_builtin_dirs[g_n_builtin_dirs++] = strdup(canon);
             free(canon);
         } else free(canon);
-        free(edir);
     }
     const char* local = "include";
     if (file_exists(local)) {
         g_builtin_dirs = xrealloc(g_builtin_dirs, sizeof(char*) * (g_n_builtin_dirs + 1));
         g_builtin_dirs[g_n_builtin_dirs++] = strdup(local);
     }
+    g_builtin_include_missing = (g_n_builtin_dirs == 0 && g_n_user_dirs == 0);
+    free(edir);
     for (int i = 0; i < g_n_isystem_dirs; i++) {
         g_system_dirs = xrealloc(g_system_dirs, sizeof(char*) * (g_n_system_dirs + 1));
         g_system_dirs[g_n_system_dirs++] = strdup(g_isystem_dirs[i]);
@@ -1237,6 +1239,28 @@ static char* cur_dir_of(const char* filename) {
     return out;
 }
 
+static void report_missing_include(const char* name, int line) {
+    char dirs[1024];
+    size_t used = 0;
+    dirs[0] = '\0';
+    int total = g_n_builtin_dirs + g_n_system_dirs;
+    for (int i = 0; i < total; i++) {
+        const char* dir = i < g_n_builtin_dirs ? g_builtin_dirs[i]
+                                                : g_system_dirs[i - g_n_builtin_dirs];
+        int n = snprintf(dirs + used, sizeof(dirs) - used, "%s%s", used ? ", " : "", dir);
+        if (n < 0 || (size_t)n >= sizeof(dirs) - used) {
+            strcpy(dirs + used, used + 4 < sizeof(dirs) ? ", ..." : "");
+            break;
+        }
+        used += (size_t)n;
+    }
+    if (!dirs[0]) strcpy(dirs, "(none)");
+    const char* hint = g_builtin_include_missing
+        ? ". The CEK include directory was not found (looked for <exe dir>/include and ./include)"
+        : "";
+    diag_error(line, 0, "cannot find included file '%s' (searched: %s)%s", name, dirs, hint);
+}
+
 static char* resolve_include(const char* name, const char* including_dir, bool quoted, int line) {
     if (*name == '/' && file_exists(name)) return strdup(name);
     if (quoted && including_dir) {
@@ -1254,7 +1278,7 @@ static char* resolve_include(const char* name, const char* including_dir, bool q
         snprintf(p, sizeof(p), "%s/%s", g_system_dirs[i], name);
         if (file_exists(p)) return strdup(p);
     }
-    if (line) diag_error(line, 0, "cannot find included file '%s'", name);
+    if (line) report_missing_include(name, line);
     return NULL;
 }
 
@@ -1708,7 +1732,6 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
     }
     int* physical_lines = NULL;
     char* joined = join_continuations(src, &physical_lines);
-    if (freed) free(src);
     char* stripped = strip_comments(joined);
     free(joined);
     int n_lines = 0;
@@ -1716,6 +1739,7 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
     char** lines = split_lines(stripped, &n_lines, &offsets);
     free(stripped);
 
+    diag_push_file(base_path ? base_path : (g_main_filename ? g_main_filename : "<input>"), src);
     char* presumed_file = quote_filename(base_path ? base_path : g_main_filename);
     long long line_offset = 0;
     for (int i = 0; i < n_lines; i++) {
@@ -1985,6 +2009,8 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
         if (errs) (*errs)++;
         g_n_frames = initial_frames;
     }
+    diag_pop_file();
+    if (freed) free(src);
 }
 
 

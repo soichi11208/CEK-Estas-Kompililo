@@ -138,11 +138,11 @@ static int compile_one(const char* input, const char* output, bool only_asm,
     parse_set_std(strcmp(std_version, "202311L") == 0);
     codegen_set_pic(options->shared || options->pic);
     diag_init(input, expanded);
-    // 組み込み型の宣言は入力の先頭行に挿入する。
     static const char* kBuiltinPreamble =
         "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
         " void *__overflow_arg_area; void *__reg_save_area; } __cek_builtin_va_tag;"
-        " typedef __cek_builtin_va_tag __builtin_va_list[1];";
+        " typedef __cek_builtin_va_tag __builtin_va_list[1];\n";
+    diag_set_line_offset(-1);
     char* pre_src = xmalloc(strlen(kBuiltinPreamble) + strlen(expanded) + 1);
     strcpy(pre_src, kBuiltinPreamble);
     strcat(pre_src, expanded);
