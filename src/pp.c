@@ -1,4 +1,4 @@
-// cc23 preprocessor (src/pp.c)
+// cek preprocessor (src/pp.c)
 #define _GNU_SOURCE
 // Supports: #include <...>/"...", #define (object-like & function-like, recursive),
 // #undef, #if/#ifdef/#ifndef/#elif/#else/#endif, #pragma once, #pragma (ignored),
@@ -2112,7 +2112,7 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     macro_define("__GNUC_MINOR__", false, NULL, strdup("2"), 0);
     macro_define("__GNUC_PATCHLEVEL__", false, NULL, strdup("0"), 0);
     macro_define("__GNUC_STDC_INLINE__", false, NULL, strdup("1"), 0);
-    macro_define("__VERSION__", false, NULL, strdup("\"cc23 0.1.0\""), 0);
+    macro_define("__VERSION__", false, NULL, strdup("\"cek 0.1.0\""), 0);
     g_c23_mode = strcmp(std_version, "202311L") == 0;
     if (g_c23_mode) {
         macro_define("__STDC_EMBED_NOT_FOUND__", false, NULL, strdup("0"), 0);

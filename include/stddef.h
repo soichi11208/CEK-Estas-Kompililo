@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <stddef.h> for cc23 */
+/* minimal standard <stddef.h> for cek */
 #define NULL ((void*)0)
 typedef unsigned long size_t;
 typedef long ptrdiff_t;

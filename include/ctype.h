@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <ctype.h> for cc23 */
+/* minimal standard <ctype.h> for cek */
 int isalpha(int c);
 int isdigit(int c);
 int isalnum(int c);

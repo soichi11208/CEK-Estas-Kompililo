@@ -1,5 +1,5 @@
 #pragma once
-/* minimal POSIX <signal.h> for cc23 */
+/* minimal POSIX <signal.h> for cek */
 #include <stddef.h>
 #include <pthread.h>
 

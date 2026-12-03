@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <errno.h> for cc23 */
+/* minimal standard <errno.h> for cek */
 extern int *__errno_location(void);
 #define errno (*__errno_location())
 #define ENOENT 2

@@ -1,8 +1,8 @@
 #!/bin/sh
-# cc23 テストランナー: tests/cases/*.c をコンパイル&実行し、期待出力と比較する。
+# cek テストランナー: tests/cases/*.c をコンパイル&実行し、期待出力と比較する。
 # tests/reject/*.c はコンパイルエラーと .expect の診断文を確認する。
-CC23="${1:-./build/cc23}"
-TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cc23-tests.XXXXXX") || exit 1
+CEK="${1:-./build/cek}"
+TMP_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cek-tests.XXXXXX") || exit 1
 trap 'rm -rf "$TMP_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
 PASS=0; FAIL=0
@@ -13,7 +13,7 @@ for f in tests/cases/*.c; do
     expect="$base.expect"
     bin="$TMP_DIR/$name"
     log="$TMP_DIR/$name.log"
-    if ! "$CC23" -o "$bin" "$f" > "$log" 2>&1; then
+    if ! "$CEK" -o "$bin" "$f" > "$log" 2>&1; then
         echo "FAIL: $name (compile)"
         cat "$log"
         FAIL=$((FAIL+1)); continue
@@ -42,7 +42,7 @@ for f in tests/reject/*.c; do
     log="$TMP_DIR/reject-$name.log"
     extra=""
     case "$name" in c17_*) extra="--std=c17" ;; esac
-    "$CC23" $extra -S -o "$TMP_DIR/reject-$name.s" "$f" >"$log" 2>&1
+    "$CEK" $extra -S -o "$TMP_DIR/reject-$name.s" "$f" >"$log" 2>&1
     status=$?
     if [ "$status" -eq 1 ] && grep -Fq -f "$base.expect" "$log"; then
         echo "PASS: $name (rejected)"
@@ -60,7 +60,7 @@ for f in tests/c17/*.c; do
     expect="$base.expect"
     bin="$TMP_DIR/c17-$name"
     log="$TMP_DIR/c17-$name.log"
-    if ! "$CC23" --std=c17 -o "$bin" "$f" > "$log" 2>&1; then
+    if ! "$CEK" --std=c17 -o "$bin" "$f" > "$log" 2>&1; then
         echo "FAIL: $name (compile)"
         cat "$log"
         FAIL=$((FAIL+1)); continue

@@ -1,4 +1,4 @@
-// link.c — cc23 のリンカ。ELF64 リロケータブルオブジェクトと共有ライブラリから
+// link.c — cek のリンカ。ELF64 リロケータブルオブジェクトと共有ライブラリから
 // 動的リンクされた実行ファイル (ET_EXEC) を生成する。
 // .interp/.dynamic/.dynsym/.dynstr/.rela.plt/.rela.dyn/.plt/.got を自前で作り、
 // 起動コード (_start) も生成する。
@@ -1192,14 +1192,14 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     dyn[dynn].d_tag = DT_PLTRELSZ; dyn[dynn].d_val = (uint64_t)relaplt_size; dynn++;
     dyn[dynn].d_tag = DT_PLTREL; dyn[dynn].d_val = 7; dynn++;
     {
-        Gsym* ia = sym_find("__cc23_init_array_start");
-        Gsym* ib = sym_find("__cc23_init_array_end");
+        Gsym* ia = sym_find("__cek_init_array_start");
+        Gsym* ib = sym_find("__cek_init_array_end");
         if (ia && ib && ia->defined && ib->defined) {
             dyn[dynn].d_tag = DT_INIT_ARRAY; dyn[dynn].d_val = ia->vaddr; dynn++;
             dyn[dynn].d_tag = DT_INIT_ARRAYSZ; dyn[dynn].d_val = ib->vaddr - ia->vaddr; dynn++;
         }
-        Gsym* fa = sym_find("__cc23_fini_array_start");
-        Gsym* fb = sym_find("__cc23_fini_array_end");
+        Gsym* fa = sym_find("__cek_fini_array_start");
+        Gsym* fb = sym_find("__cek_fini_array_end");
         if (fa && fb && fa->defined && fb->defined) {
             dyn[dynn].d_tag = DT_FINI_ARRAY; dyn[dynn].d_val = fa->vaddr; dynn++;
             dyn[dynn].d_tag = DT_FINI_ARRAYSZ; dyn[dynn].d_val = fb->vaddr - fa->vaddr; dynn++;

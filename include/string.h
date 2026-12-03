@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <string.h> for cc23 */
+/* minimal standard <string.h> for cek */
 #include <stddef.h>
 size_t strlen(const char* s);
 char* strcpy(char* dst, const char* src);

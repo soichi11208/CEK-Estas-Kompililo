@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <math.h> for cc23 (double / float / long double variants) */
+/* minimal standard <math.h> for cek (double / float / long double variants) */
 #define M_PI 3.14159265358979323846
 #define M_E 2.7182818284590452354
 #define M_SQRT2 1.41421356237309504880
@@ -69,19 +69,19 @@ int __isinf(double x); int __isinff(float x); int __isinfl(long double x);
 int __finite(double x); int __finitef(float x); int __finitel(long double x);
 /* glibc の __signbit* は符号マスク (128/8/512) を返すため使わず、
    ビット表現を直接見る (gcc と同じく 1/0 を返す)。 */
-static inline int __cc23_signbit_f(float x) {
+static inline int __cek_signbit_f(float x) {
     union { float f; unsigned int u; } v; v.f = x; return (int)(v.u >> 31);
 }
-static inline int __cc23_signbit_d(double x) {
+static inline int __cek_signbit_d(double x) {
     union { double d; unsigned long long u; } v; v.d = x; return (int)(v.u >> 63);
 }
-static inline int __cc23_signbit_l(long double x) {
+static inline int __cek_signbit_l(long double x) {
     union { long double ld; unsigned char b[16]; } v; v.ld = x; return (int)(v.b[9] >> 7);
 }
 #define isnan(x)    (_Generic((x), float: __isnanf, long double: __isnanl, default: __isnan)(x) != 0)
 #define isinf(x)    (_Generic((x), float: __isinff, long double: __isinfl, default: __isinf)(x) != 0)
 #define isfinite(x) (_Generic((x), float: __finitef, long double: __finitel, default: __finite)(x) != 0)
-#define signbit(x)  _Generic((x), float: __cc23_signbit_f, long double: __cc23_signbit_l, default: __cc23_signbit_d)(x)
+#define signbit(x)  _Generic((x), float: __cek_signbit_f, long double: __cek_signbit_l, default: __cek_signbit_d)(x)
 double erf(double x); float erff(float x); long double erfl(long double x);
 double erfc(double x); float erfcf(float x); long double erfcl(long double x);
 double tgamma(double x); float tgammaf(float x); long double tgammal(long double x);
@@ -125,17 +125,17 @@ long double ufromfpxl(long double x, int rnd, unsigned int width);
 
 /* totalorder / totalordermag は glibc に関数が無いので IEEE 754 の全順序で実装する。
    ビット列を単調な符号なし整数へ写す: 負値は反転、正値は符号ビットを立てる。 */
-static inline unsigned long __cc23_ordkey(double v) {
+static inline unsigned long __cek_ordkey(double v) {
     union { double d; unsigned long u; } c;
     c.d = v;
     return (c.u & 0x8000000000000000UL) ? ~c.u : (c.u | 0x8000000000000000UL);
 }
-static inline unsigned int __cc23_ordkeyf(float v) {
+static inline unsigned int __cek_ordkeyf(float v) {
     union { float f; unsigned int u; } c;
     c.f = v;
     return (c.u & 0x80000000U) ? ~c.u : (c.u | 0x80000000U);
 }
-static inline int totalorder(const double* x, const double* y) { return __cc23_ordkey(*x) <= __cc23_ordkey(*y); }
-static inline int totalorderf(const float* x, const float* y) { return __cc23_ordkeyf(*x) <= __cc23_ordkeyf(*y); }
-static inline int totalordermag(const double* x, const double* y) { return __cc23_ordkey(fabs(*x)) <= __cc23_ordkey(fabs(*y)); }
-static inline int totalordermagf(const float* x, const float* y) { return __cc23_ordkeyf(fabsf(*x)) <= __cc23_ordkeyf(fabsf(*y)); }
+static inline int totalorder(const double* x, const double* y) { return __cek_ordkey(*x) <= __cek_ordkey(*y); }
+static inline int totalorderf(const float* x, const float* y) { return __cek_ordkeyf(*x) <= __cek_ordkeyf(*y); }
+static inline int totalordermag(const double* x, const double* y) { return __cek_ordkey(fabs(*x)) <= __cek_ordkey(fabs(*y)); }
+static inline int totalordermagf(const float* x, const float* y) { return __cek_ordkeyf(fabsf(*x)) <= __cek_ordkeyf(fabsf(*y)); }

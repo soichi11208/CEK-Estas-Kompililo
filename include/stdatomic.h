@@ -68,17 +68,17 @@ typedef _Atomic uintmax_t atomic_uintmax_t;
 #define atomic_init(a, v) (*(a) = (v))
 
 /* 基本操作(単一スレッドでも正しい逐次意味論; RMW は lock 命令) */
-#define atomic_is_lock_free(a) __cc23_atomic_is_lock_free(a)
+#define atomic_is_lock_free(a) __cek_atomic_is_lock_free(a)
 #define atomic_load(a) (*(a))
 #define atomic_store(a, v) ((void)(*(a) = (v)))
 #define atomic_fetch_add(a, v) __atomic_fetch_add(a, v)
 #define atomic_fetch_sub(a, v) __atomic_fetch_sub(a, v)
-#define atomic_fetch_and(a, v) __cc23_atomic_fetch_and(a, v)
-#define atomic_fetch_or(a, v) __cc23_atomic_fetch_or(a, v)
-#define atomic_fetch_xor(a, v) __cc23_atomic_fetch_xor(a, v)
-#define atomic_exchange(a, v) __cc23_atomic_exchange(a, v)
-#define atomic_compare_exchange_strong(a, e, v) __cc23_atomic_compare_exchange(a, e, v)
-#define atomic_compare_exchange_weak(a, e, v) __cc23_atomic_compare_exchange(a, e, v)
+#define atomic_fetch_and(a, v) __cek_atomic_fetch_and(a, v)
+#define atomic_fetch_or(a, v) __cek_atomic_fetch_or(a, v)
+#define atomic_fetch_xor(a, v) __cek_atomic_fetch_xor(a, v)
+#define atomic_exchange(a, v) __cek_atomic_exchange(a, v)
+#define atomic_compare_exchange_strong(a, e, v) __cek_atomic_compare_exchange(a, e, v)
+#define atomic_compare_exchange_weak(a, e, v) __cek_atomic_compare_exchange(a, e, v)
 
 typedef enum {
     memory_order_relaxed,
@@ -103,8 +103,8 @@ typedef enum {
 #define atomic_compare_exchange_weak_explicit(a, e, v, success, failure) \
     ((void)(success), (void)(failure), atomic_compare_exchange_weak(a, e, v))
 
-#define atomic_thread_fence(order) __cc23_atomic_thread_fence(order)
-#define atomic_signal_fence(order) __cc23_atomic_signal_fence(order)
+#define atomic_thread_fence(order) __cek_atomic_thread_fence(order)
+#define atomic_signal_fence(order) __cek_atomic_signal_fence(order)
 
 typedef struct {
     _Atomic bool __state;

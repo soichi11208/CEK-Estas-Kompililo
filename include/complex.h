@@ -26,7 +26,7 @@
 /* 型ごとの実装を生成するマクロ
    SFX: 関数名接尾辞, T: 要素型,
    SQRT/HYPOT/ATAN2/EXP/LOG/SIN/COS/SINH/COSH/COPYSIGN/FABS: 対応する実数関数 */
-#define CC23_COMPLEX_IMPL(SFX, T, SQRT, HYPOT, ATAN2, EXP, LOG, SIN, COS, SINH, COSH, COPYSIGN, FABS) \
+#define CEK_COMPLEX_IMPL(SFX, T, SQRT, HYPOT, ATAN2, EXP, LOG, SIN, COS, SINH, COSH, COPYSIGN, FABS) \
 static inline T _Complex conj##SFX(T _Complex z) {                                  \
     T _Complex r;                                                                   \
     __real__ r = __real__ z;                                                        \
@@ -182,8 +182,8 @@ static inline T _Complex catanh##SFX(T _Complex z) {                            
     return r;                                                                       \
 }
 
-CC23_COMPLEX_IMPL(, double, sqrt, hypot, atan2, exp, log, sin, cos, sinh, cosh, copysign, fabs)
-CC23_COMPLEX_IMPL(f, float, sqrtf, hypotf, atan2f, expf, logf, sinf, cosf, sinhf, coshf, copysignf, fabsf)
-CC23_COMPLEX_IMPL(l, long double, sqrtl, hypotl, atan2l, expl, logl, sinl, cosl, sinhl, coshl, copysignl, fabsl)
+CEK_COMPLEX_IMPL(, double, sqrt, hypot, atan2, exp, log, sin, cos, sinh, cosh, copysign, fabs)
+CEK_COMPLEX_IMPL(f, float, sqrtf, hypotf, atan2f, expf, logf, sinf, cosf, sinhf, coshf, copysignf, fabsf)
+CEK_COMPLEX_IMPL(l, long double, sqrtl, hypotl, atan2l, expl, logl, sinl, cosl, sinhl, coshl, copysignl, fabsl)
 
-#undef CC23_COMPLEX_IMPL
+#undef CEK_COMPLEX_IMPL

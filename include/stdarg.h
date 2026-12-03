@@ -7,12 +7,12 @@ typedef struct {
     unsigned int fp_offset;   /* 次の SSE レジスタ保存スロットへのオフセット */
     void *overflow_arg_area; /* スタック引数領域 */
     void *reg_save_area;     /* レジスタ保存領域 */
-} __cc23_va_elem;
+} __cek_va_elem;
 
-typedef __cc23_va_elem va_list[1];
+typedef __cek_va_elem va_list[1];
 
 /* glibc は va_list 以外にも __gnuc_va_list を使う(syslog.h 等) */
-typedef __cc23_va_elem __gnuc_va_list[1];
+typedef __cek_va_elem __gnuc_va_list[1];
 
 #if __STDC_VERSION__ >= 202311L
 #define va_start(ap, ...)  __builtin_va_start(ap)

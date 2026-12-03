@@ -1,4 +1,4 @@
-// hello.c - cc23 の自己テスト用ミニマムプログラム
+// hello.c - cek の自己テスト用ミニマムプログラム
 // プリプロセッサ実装前のため printf を直接宣言する。
 int printf(const char* fmt, ...);
 

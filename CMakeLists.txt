@@ -1,13 +1,13 @@
 cmake_minimum_required(VERSION 3.16)
-project(cc23 VERSION 0.1.0 LANGUAGES C)
+project(cek VERSION 0.1.0 LANGUAGES C)
 
-# cc23-小規模C23コンパイラ
+# cek-小規模C23コンパイラ
 #   cmake -B build -G Ninja && cmake --build build
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 
-add_executable(cc23
+add_executable(cek
   src/main.c
   src/lex.c
   src/parse.c
@@ -19,7 +19,10 @@ add_executable(cc23
   src/asm.c
   src/link.c
 )
-target_compile_options(cc23 PRIVATE -Wall -Wextra -Wno-unused-parameter)
+target_compile_options(cek PRIVATE -Wall -Wextra -Wno-unused-parameter)
+
+target_link_libraries(cek PRIVATE m)
 
 enable_testing()
-add_test(NAME hello COMMAND cc23 -o build/hello tests/hello.c)
+add_test(NAME hello COMMAND cek -o "${CMAKE_CURRENT_BINARY_DIR}/hello" tests/hello.c)
+set_tests_properties(hello PROPERTIES WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")

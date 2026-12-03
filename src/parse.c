@@ -65,9 +65,9 @@ static Type* type_make(TypeKind kind) {
     return t;
 }
 static Type* type_bitint(long long bits, bool is_unsigned, int line, int col) {
-    if (bits < (is_unsigned ? 1 : 2) || bits > CC23_BITINT_MAXWIDTH) {
+    if (bits < (is_unsigned ? 1 : 2) || bits > CEK_BITINT_MAXWIDTH) {
         diag_error(line, col, "_BitInt width must be between %d and %d",
-                   is_unsigned ? 1 : 2, CC23_BITINT_MAXWIDTH);
+                   is_unsigned ? 1 : 2, CEK_BITINT_MAXWIDTH);
         bits = 32;
     }
     Type* t = type_make(T_BITINT);
@@ -2644,7 +2644,7 @@ static Expr* parse_primary(void) {
         expect_punct(")");
         return mk_int(0, line, col);
     }
-    if (accept_kw("__cc23_atomic_is_lock_free")) {
+    if (accept_kw("__cek_atomic_is_lock_free")) {
         expect_punct("(");
         Expr* pointer = parse_assignment();
         expect_punct(")");
@@ -2655,8 +2655,8 @@ static Expr* parse_primary(void) {
         query->u.lock_free.pointer = pointer;
         return query;
     }
-    if (check_kw("__cc23_atomic_thread_fence") || check_kw("__cc23_atomic_signal_fence")) {
-        bool signal = check_kw("__cc23_atomic_signal_fence");
+    if (check_kw("__cek_atomic_thread_fence") || check_kw("__cek_atomic_signal_fence")) {
+        bool signal = check_kw("__cek_atomic_signal_fence");
         next_token();
         expect_punct("(");
         Expr* order = parse_assignment();
@@ -2672,13 +2672,13 @@ static Expr* parse_primary(void) {
     Op fetch_op = OP_ASSIGN;
     if (check_kw("__atomic_fetch_add") || check_kw("__builtin_atomic_fetch_add")) fetch_op = OP_ADD;
     else if (check_kw("__atomic_fetch_sub") || check_kw("__builtin_atomic_fetch_sub")) fetch_op = OP_SUB;
-    else if (check_kw("__cc23_atomic_fetch_and")) fetch_op = OP_BIT_AND;
-    else if (check_kw("__cc23_atomic_fetch_or")) fetch_op = OP_BIT_OR;
-    else if (check_kw("__cc23_atomic_fetch_xor")) fetch_op = OP_BIT_XOR;
-    if (fetch_op != OP_ASSIGN || check_kw("__cc23_atomic_compare_exchange") ||
-        check_kw("__cc23_atomic_exchange")) {
-        bool compare = check_kw("__cc23_atomic_compare_exchange");
-        bool exchange = compare || check_kw("__cc23_atomic_exchange");
+    else if (check_kw("__cek_atomic_fetch_and")) fetch_op = OP_BIT_AND;
+    else if (check_kw("__cek_atomic_fetch_or")) fetch_op = OP_BIT_OR;
+    else if (check_kw("__cek_atomic_fetch_xor")) fetch_op = OP_BIT_XOR;
+    if (fetch_op != OP_ASSIGN || check_kw("__cek_atomic_compare_exchange") ||
+        check_kw("__cek_atomic_exchange")) {
+        bool compare = check_kw("__cek_atomic_compare_exchange");
+        bool exchange = compare || check_kw("__cek_atomic_exchange");
         int line_a = g_cur.line, col_a = g_cur.col;
         next_token();
         expect_punct("(");

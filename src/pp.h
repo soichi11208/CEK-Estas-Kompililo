@@ -3,7 +3,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 
-// cc23 preprocessor.
+// cek preprocessor.
 //
 // preprocess() takes the source of a translation unit plus the path of the
 // main file and returns the fully-expanded source (heap-allocated, caller
@@ -11,7 +11,7 @@
 //   "..."  -> directory of the including file, then builtin include dir, then system paths
 //   <...>  -> builtin include dir, then system paths
 // The builtin include dir is the repo's include/ directory (found relative to
-// the cc23 executable), containing minimal standard headers shipped with cc23.
+// the cek executable), containing minimal standard headers shipped with cek.
 //
 // Directives supported:
 //   #include, #define (object-like & function-like, recursive), #undef,

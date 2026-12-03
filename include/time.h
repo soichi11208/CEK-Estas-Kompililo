@@ -1,5 +1,5 @@
 #pragma once
-/* minimal <time.h> for cc23 */
+/* minimal <time.h> for cek */
 #include <stddef.h>
 typedef long time_t;
 typedef long clock_t;

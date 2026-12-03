@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <limits.h> for cc23 */
+/* minimal standard <limits.h> for cek */
 #define CHAR_BIT 8
 #define SCHAR_MIN (-128)
 #define SCHAR_MAX 127

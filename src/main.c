@@ -1,4 +1,4 @@
-// cc23 driver
+// cek driver
 #define _POSIX_C_SOURCE 200809L
 #include "common.h"
 #include "diag.h"
@@ -95,14 +95,14 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
                        const char* std_version, char* const* link_extra, int n_link_extra) {
     long len = 0;
     char* src = read_file(input, &len);
-    if (!src) { fprintf(stderr, "cc23: error: cannot read input file '%s'\n", input); return 1; }
+    if (!src) { fprintf(stderr, "cek: error: cannot read input file '%s'\n", input); return 1; }
 
     // 1) 前処理(エラーは diag で報告し、ここで終了)
     diag_init(input, src);
     int perr = 0;
     char* expanded = preprocess(input, src, std_version, &perr);
     free(src);
-    if (getenv("CC23_PP_DUMP")) fputs(expanded, stderr);
+    if (getenv("CEK_PP_DUMP")) fputs(expanded, stderr);
     if (perr > 0) {
         fprintf(stderr, "%d preprocessor error%s generated.\n", perr, perr == 1 ? "" : "s");
         free(expanded);
@@ -117,8 +117,8 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
     // 改行を入れないことで以降の行番号をずらさない。
     static const char* kBuiltinPreamble =
         "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
-        " void *__overflow_arg_area; void *__reg_save_area; } __cc23_builtin_va_tag;"
-        " typedef __cc23_builtin_va_tag __builtin_va_list[1];";
+        " void *__overflow_arg_area; void *__reg_save_area; } __cek_builtin_va_tag;"
+        " typedef __cek_builtin_va_tag __builtin_va_list[1];";
     char* pre_src = xmalloc(strlen(kBuiltinPreamble) + strlen(expanded) + 1);
     strcpy(pre_src, kBuiltinPreamble);
     strcat(pre_src, expanded);
@@ -138,7 +138,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
 
     char asm_path[1024];
     if (only_asm) snprintf(asm_path, sizeof(asm_path), "%s", output);
-    else snprintf(asm_path, sizeof(asm_path), "/tmp/cc23-%d.s", (int)getpid());
+    else snprintf(asm_path, sizeof(asm_path), "/tmp/cek-%d.s", (int)getpid());
 
     int cg_rc = codegen_emit(prog, asm_path);
     free(expanded);
@@ -147,27 +147,27 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
     if (only_asm) return 0;
 
     int rc;
-    if (getenv("CC23_SYSTEM_TOOLS")) {
+    if (getenv("CEK_SYSTEM_TOOLS")) {
         rc = run_cc(asm_path, output, only_obj, link_extra, n_link_extra);
         if (rc != 0) {
-            fprintf(stderr, "cc23: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
+            fprintf(stderr, "cek: error: %s failed (exit %d)\n", only_obj ? "assembler" : "linker", rc);
             unlink(asm_path);
             return rc;
         }
     } else if (only_obj) {
         rc = assemble_file(asm_path, output);
         if (rc != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cc23: error: assembler failed\n");
+            fprintf(stderr, "cek: error: assembler failed\n");
             unlink(asm_path);
             return 1;
         }
     } else {
         // 単一ソース: 自前で .o を作ってから自前リンカで実行ファイルにする
         char obj_path[1024];
-        snprintf(obj_path, sizeof(obj_path), "/tmp/cc23-%d.o", (int)getpid());
+        snprintf(obj_path, sizeof(obj_path), "/tmp/cek-%d.o", (int)getpid());
         rc = assemble_file(asm_path, obj_path);
         if (rc != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cc23: error: assembler failed\n");
+            fprintf(stderr, "cek: error: assembler failed\n");
             unlink(asm_path);
             return 1;
         }
@@ -186,7 +186,7 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
         free(objs);
         unlink(obj_path);
         if (rc != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cc23: error: linker failed\n");
+            fprintf(stderr, "cek: error: linker failed\n");
             unlink(asm_path);
             return 1;
         }
@@ -248,14 +248,14 @@ int main(int argc, char** argv) {
         }
         else if (strcmp(argv[i], "-std") == 0 || strcmp(argv[i], "--std") == 0) {
             if (i + 1 >= argc) {
-                fprintf(stderr, "cc23: error: missing standard after '%s'\n", argv[i]);
+                fprintf(stderr, "cek: error: missing standard after '%s'\n", argv[i]);
                 return 1;
             }
             std_level = argv[++i];
         }
-        else if (strcmp(argv[i], "--version") == 0) { printf("cc23 0.1.0 (self-made C compiler, target: x86-64 Linux)\n"); return 0; }
+        else if (strcmp(argv[i], "--version") == 0) { printf("CEK 0.1.0 (CEK Estas Kompililo, target: x86-64 Linux)\n"); return 0; }
         else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("usage: cc23 [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] [-shared] INPUT.c ... [LIBS]\n");
+            printf("usage: cek [-c | -S | -E] [-o OUT] [--std=c11|c17|c23] [-pie|-no-pie] [-shared] INPUT.c ... [LIBS]\n");
             return 0;
         }
         else if (strcmp(argv[i], "-nostdinc") == 0) { pp_set_nostdinc(1); }
@@ -266,7 +266,7 @@ int main(int argc, char** argv) {
         else if (strncmp(argv[i], "-D", 2) == 0 && argv[i][2] != '\0') { pp_add_define(argv[i] + 2); }
         else if (strcmp(argv[i], "-U") == 0 && i + 1 < argc) { pp_undefine(argv[++i]); }
         else if (strncmp(argv[i], "-U", 2) == 0 && argv[i][2] != '\0') { pp_undefine(argv[i] + 2); }
-        // リンクに渡す系オプションはcc23では意味を持たない(黙って通過させる)
+        // リンクに渡す系オプションはcekでは意味を持たない(黙って通過させる)
         else if (strncmp(argv[i], "-l", 2) == 0 || strncmp(argv[i], "-L", 2) == 0 ||
                  strncmp(argv[i], "-Wl,", 4) == 0 || strcmp(argv[i], "-pthread") == 0 ||
                  strncmp(argv[i], "-framework", 10) == 0 || strcmp(argv[i], "-static") == 0 ||
@@ -280,7 +280,7 @@ int main(int argc, char** argv) {
                  strncmp(argv[i], "--param", 7) == 0) { /* noop */ }
         else if (argv[i][0] == '-') {
             if (!nowarn && strncmp(argv[i], "-W", 2) != 0)
-                fprintf(stderr, "cc23: warning: ignoring unknown option '%s'\n", argv[i]);
+                fprintf(stderr, "cek: warning: ignoring unknown option '%s'\n", argv[i]);
         }
         else if (is_asm_file(argv[i])) {
             asm_inputs[n_asm++] = argv[i];
@@ -292,7 +292,7 @@ int main(int argc, char** argv) {
             if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
         }
     }
-    if (n_sources == 0 && n_pass == 0 && n_asm == 0) { fprintf(stderr, "cc23: error: no input file\n"); return 1; }
+    if (n_sources == 0 && n_pass == 0 && n_asm == 0) { fprintf(stderr, "cek: error: no input file\n"); return 1; }
     // .s 入力: アセンブルする (-o 指定がなければ .o を派生)
     if (n_asm > 0 && n_sources == 0 && n_pass == 0) {
         for (int i = 0; i < n_asm; i++) {
@@ -305,7 +305,7 @@ int main(int argc, char** argv) {
                 else snprintf(out + strlen(out), sizeof(out) - strlen(out), ".o");
             }
             if (assemble_file(asm_inputs[i], out) != 0 || diag_errors() > 0) {
-                fprintf(stderr, "cc23: error: assembler failed\n");
+                fprintf(stderr, "cek: error: assembler failed\n");
                 return 1;
             }
         }
@@ -317,17 +317,17 @@ int main(int argc, char** argv) {
     else if (strcmp(std_level, "c17") == 0) std_version = "201710L";
     else if (strcmp(std_level, "c11") == 0) std_version = "201112L";
     else {
-        fprintf(stderr, "cc23: error: unsupported standard '%s' (use c11, c17 or c23)\n", std_level);
+        fprintf(stderr, "cek: error: unsupported standard '%s' (use c11, c17 or c23)\n", std_level);
         return 1;
     }
 
     // 前処理だけ: -E
     if (only_pp) {
-        if (n_sources == 0) { fprintf(stderr, "cc23: error: -E needs a source file\n"); return 1; }
+        if (n_sources == 0) { fprintf(stderr, "cek: error: -E needs a source file\n"); return 1; }
         for (int i = 0; i < n_sources; i++) {
             long len = 0;
             char* src = read_file(sources[i], &len);
-            if (!src) { fprintf(stderr, "cc23: error: cannot read input file '%s'\n", sources[i]); return 1; }
+            if (!src) { fprintf(stderr, "cek: error: cannot read input file '%s'\n", sources[i]); return 1; }
             diag_init(sources[i], src);
             int perr = 0;
             char* expanded = preprocess(sources[i], src, std_version, &perr);
@@ -342,7 +342,7 @@ int main(int argc, char** argv) {
     if (n_sources == 0) {
         if (!output) output = "a.out";
         int rc;
-        if (getenv("CC23_SYSTEM_TOOLS")) rc = run_link(output, passthru, n_pass);
+        if (getenv("CEK_SYSTEM_TOOLS")) rc = run_link(output, passthru, n_pass);
         else {
             link_set_default_libraries();
             link_set_pie(g_pie_default);
@@ -350,7 +350,7 @@ int main(int argc, char** argv) {
         link_set_prefer_static(g_static_pref);
             rc = link_executable(passthru, n_pass, output);
         }
-        if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
+        if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
         return rc;
     }
 
@@ -379,7 +379,7 @@ int main(int argc, char** argv) {
     char* linkv[MAX_PASSTHRU + MAX_SOURCES + 2];
     int n_linkv = 0;
     for (int i = 0; i < n_sources; i++) {
-        snprintf(objs[i], sizeof(objs[i]), "/tmp/cc23-%d-%d.o", (int)getpid(), i);
+        snprintf(objs[i], sizeof(objs[i]), "/tmp/cek-%d-%d.o", (int)getpid(), i);
         pid_t pid = fork();
         if (pid < 0) return 1;
         if (pid == 0) _exit(compile_one(sources[i], objs[i], false, true, std_version, NULL, 0));
@@ -390,7 +390,7 @@ int main(int argc, char** argv) {
     }
     if (!output) output = "a.out";
     int rc;
-    if (getenv("CC23_SYSTEM_TOOLS")) {
+    if (getenv("CEK_SYSTEM_TOOLS")) {
         for (int i = 0; i < n_pass; i++) linkv[n_linkv++] = passthru[i];
         linkv[n_linkv] = NULL;
         rc = run_link(output, linkv, n_linkv);
@@ -413,6 +413,6 @@ int main(int argc, char** argv) {
         free(all);
     }
     for (int i = 0; i < n_sources; i++) unlink(objs[i]);
-    if (rc != 0) fprintf(stderr, "cc23: error: linker failed (exit %d)\n", rc);
+    if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
     return rc;
 }

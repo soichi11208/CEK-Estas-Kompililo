@@ -1,4 +1,4 @@
-// asm.c — cc23 のアセンブラ。cc23 が生成する AT&T 構文の x86-64 を
+// asm.c — cek のアセンブラ。cek が生成する AT&T 構文の x86-64 を
 // ELF64 リロケータブルオブジェクト (.o) に変換する。
 // 対応: .text/.data/.section/.globl/.type/.size/.balign/.zero/
 //       .byte/.word/.long/.quad/.file と、本コンパイラが出力する命令群。

@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <float.h> for cc23 (x86-64: binary32 / binary64 / x87 80-bit) */
+/* minimal standard <float.h> for cek (x86-64: binary32 / binary64 / x87 80-bit) */
 #define FLT_RADIX 2
 #define FLT_ROUNDS 1
 #define FLT_EVAL_METHOD 0

@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <stdio.h> for cc23 */
+/* minimal standard <stdio.h> for cek */
 #include <stddef.h>
 #include <stdarg.h>
 /* glibc の <stdio.h> と同じタグ名にして、両方が見える翻訳単位でも

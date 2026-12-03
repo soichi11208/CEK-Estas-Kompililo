@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <stdbool.h> for cc23 */
+/* minimal standard <stdbool.h> for cek */
 #ifndef _Bool
 typedef _Bool bool;
 #endif

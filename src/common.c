@@ -1,9 +1,9 @@
 #include "ast.h"
 #include <limits.h>
 
-void* xmalloc(size_t n) { void* p = malloc(n); if (!p) { fprintf(stderr, "cc23: out of memory\n"); exit(1); } return p; }
-void* xcalloc(size_t n, size_t for_n) { void* p = calloc(n, for_n); if (!p) { fprintf(stderr, "cc23: out of memory\n"); exit(1); } return p; }
-void* xrealloc(void* ptr, size_t n) { void* p = realloc(ptr, n); if (!p) { fprintf(stderr, "cc23: out of memory\n"); exit(1); } return p; }
+void* xmalloc(size_t n) { void* p = malloc(n); if (!p) { fprintf(stderr, "cek: out of memory\n"); exit(1); } return p; }
+void* xcalloc(size_t n, size_t for_n) { void* p = calloc(n, for_n); if (!p) { fprintf(stderr, "cek: out of memory\n"); exit(1); } return p; }
+void* xrealloc(void* ptr, size_t n) { void* p = realloc(ptr, n); if (!p) { fprintf(stderr, "cek: out of memory\n"); exit(1); } return p; }
 
 int64_t convert_bitint_constant(Type* t, int64_t value) {
     if (!t || t->kind != T_BITINT || t->bit_width == 64) return value;

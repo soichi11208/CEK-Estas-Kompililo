@@ -1,5 +1,5 @@
 #pragma once
-/* minimal standard <stdlib.h> for cc23 */
+/* minimal standard <stdlib.h> for cek */
 #include <stddef.h>
 #define EXIT_SUCCESS 0
 #define EXIT_FAILURE 1

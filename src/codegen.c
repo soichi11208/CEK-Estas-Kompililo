@@ -67,7 +67,7 @@ static bool is_int_ty(Type* t) {
 #define MAX_CALL_ARGS 256   // 呼び出し引数の上限(stbir などの広い引数リスト対策)
 
 static bool is_flt_ty(Type* t) { return t && (t->kind == T_HALF || t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE); }
-// 引き渡し分類: _Float16 は GPR(16bit 値)で通す独自規約(cc23 同士で一貫させる)。
+// 引き渡し分類: _Float16 は GPR(16bit 値)で通す独自規約(cek 同士で一貫させる)。
 static bool passes_in_xmm(Type* t) { return is_flt_ty(t) && t->kind != T_HALF && t->kind != T_LONGDOUBLE; }
 // x86-64 SysV: long double は X87 クラス。引数は 16 バイトのスタック渡し、戻り値は %st(0)。
 static bool is_x87_ty(Type* t) { return t && t->kind == T_LONGDOUBLE; }
@@ -5386,7 +5386,7 @@ int codegen_emit(Program* p, const char* asm_path) {
     g_n_strs = 0;
     g_n_wstrs = 0;
     g_func_no = 0;
-    emit("\t.file\t\"cc23\"");
+    emit("\t.file\t\"cek\"");
     emit_globals(p);
     // __attribute__((alias("target"))) → .set
     for (int i = 0; i < p->n_aliases; i++) {
@@ -5400,22 +5400,22 @@ int codegen_emit(Program* p, const char* asm_path) {
     if (p->n_ctors > 0) {
         emit("\t.data");
         emit("\t.balign\t8");
-        emit("\t.globl\t__cc23_init_array_start");
-        emit("__cc23_init_array_start:");
+        emit("\t.globl\t__cek_init_array_start");
+        emit("__cek_init_array_start:");
         for (int i = 0; i < p->n_ctors; i++)
             emit("\t.quad\t%s", p->ctors[i]->name);
-        emit("\t.globl\t__cc23_init_array_end");
-        emit("__cc23_init_array_end:");
+        emit("\t.globl\t__cek_init_array_end");
+        emit("__cek_init_array_end:");
     }
     if (p->n_dtors > 0) {
         emit("\t.data");
         emit("\t.balign\t8");
-        emit("\t.globl\t__cc23_fini_array_start");
-        emit("__cc23_fini_array_start:");
+        emit("\t.globl\t__cek_fini_array_start");
+        emit("__cek_fini_array_start:");
         for (int i = 0; i < p->n_dtors; i++)
             emit("\t.quad\t%s", p->dtors[i]->name);
-        emit("\t.globl\t__cc23_fini_array_end");
-        emit("__cc23_fini_array_end:");
+        emit("\t.globl\t__cek_fini_array_end");
+        emit("__cek_fini_array_end:");
     }
     emit("\t.section .rodata");
     emit("\t.balign\t8");
