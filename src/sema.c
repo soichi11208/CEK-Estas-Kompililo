@@ -327,11 +327,17 @@ Type* usual_arith(Type* a, Type* b) {
         // 複素数との演算は複素数(要素型は広い方)
         Type* ea = is_complex_type(a) ? a->elem : a;
         Type* eb = is_complex_type(b) ? b->elem : b;
-        bool dbl = !ea || !eb || ea->kind != T_FLOAT || eb->kind != T_FLOAT;
         Type* c = xcalloc(1, sizeof(Type));
         c->kind = T_COMPLEX; c->is_signed = true;
-        if (dbl) { c->elem = ty_double(); c->size = 16; }
-        else { c->elem = ty_float4(); c->size = 8; }
+        if ((ea && ea->kind == T_LONGDOUBLE) || (eb && eb->kind == T_LONGDOUBLE)) {
+            Type* ld = xcalloc(1, sizeof(Type));
+            ld->kind = T_LONGDOUBLE; ld->size = 16; ld->is_signed = true;
+            c->elem = ld; c->size = 32;
+        } else if ((ea && ea->kind == T_FLOAT) && (eb && eb->kind == T_FLOAT)) {
+            c->elem = ty_float4(); c->size = 8;
+        } else {
+            c->elem = ty_double(); c->size = 16;
+        }
         return c;
     }
     if (is_floating_type(a) || is_floating_type(b)) {

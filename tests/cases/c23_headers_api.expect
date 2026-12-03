@@ -1,0 +1,11 @@
+bit 4 28 24 4 8 128
+bit2 25 1 5 1
+bit3 0 256
+ckd 0 0 0 1
+atomic 5 5 1 9
+atomic2 9 11 10 2
+flag 0 1 0
+lockfree 1
+cplx 3.0 4.0 5.0 3.0 -4.0
+imaxdiv 3 2
+strtoimax 12345

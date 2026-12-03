@@ -71,7 +71,35 @@ static bool passes_in_xmm(Type* t) { return is_flt_ty(t) && t->kind != T_HALF &&
 // x86-64 SysV: long double は X87 クラス。引数は 16 バイトのスタック渡し、戻り値は %st(0)。
 static bool is_x87_ty(Type* t) { return t && t->kind == T_LONGDOUBLE; }
 static bool is_cplx_ty(Type* t) { return t && t->kind == T_COMPLEX; }
+static bool cplx_float_elem(Type* t) { return t && t->kind == T_COMPLEX && t->elem && t->elem->kind == T_FLOAT; }
+static bool cplx_ld_elem(Type* t) { return t && t->kind == T_COMPLEX && t->elem && t->elem->kind == T_LONGDOUBLE; }
+static void store_cplx_pair(Type* t, const char* base, int off);
+static void load_cplx_pair(Type* t, const char* base, int off);
 static int ty_size(Type* t) { extern int field_size_public(Type*); return field_size_public(t); }
+
+// SysV AMD64 の戻り値分類: 16 byte 以下で整数/ポインタのみの集成体は
+// メモリ(sret)ではなく %rax(:%rdx) で返す。
+static bool struct_ret_in_regs(Type* t) {
+    extern Program g_program;
+    if (!t) return false;
+    if (t->kind != T_STRUCT && t->kind != T_UNION) return false;
+    int sz = ty_size(t);
+    if (sz <= 0 || sz > 16) return false;
+    int id = struct_id_of(t);
+    if (id < 0) return false;
+    TypeDef* td = &g_program.type_defs[id];
+    for (int i = 0; i < td->n_fields; i++) {
+        Type* ft = td->fields[i].ty;
+        if (!ft) continue;
+        if (is_flt_ty(ft) || is_cplx_ty(ft)) return false;
+        if (ft->kind == T_ARRAY) return false;
+        if (ft->kind == T_STRUCT || ft->kind == T_UNION) {
+            if (!struct_ret_in_regs(ft)) return false;
+        }
+    }
+    return true;
+}
+
 static bool ty_is_signed(Type* t) { return t && t->is_signed; }
 static bool type_is_bool(Type* t) { return t && t->kind == T_BOOL; }
 
@@ -446,6 +474,100 @@ static bool const_eval_ld(Expr* expr, long double* out) {
     }
 }
 
+// 複素数定数式の評価 (要素型 float のときは single=true で丸める)。
+static bool const_eval_cplx(Expr* expr, bool single, double* re, double* im) {
+    if (!expr) return false;
+    if (expr->ty && expr->ty->kind == T_COMPLEX) {
+        switch (expr->kind) {
+        case NK_CPLX:
+            *re = expr->u.cplx.re; *im = expr->u.cplx.im; return true;
+        case NK_UNARY: {
+            if (expr->u.un.op != OP_POS && expr->u.un.op != OP_NEG) break;
+            if (!const_eval_cplx(expr->u.un.e, single, re, im)) return false;
+            if (expr->u.un.op == OP_NEG) { *re = -*re; *im = -*im; }
+            return true;
+        }
+        case NK_CAST:
+            return const_eval_cplx(expr->u.sizeof_e.e, single, re, im);
+        case NK_TERNARY: {
+            bool cond;
+            if (!const_eval_truth(expr->u.ternary.cond, &cond)) return false;
+            return const_eval_cplx(cond ? expr->u.ternary.then_ : expr->u.ternary.else_, single, re, im);
+        }
+        case NK_BIN: {
+            double ar, ai, br, bi;
+            if (!const_eval_cplx(expr->u.bin.l, single, &ar, &ai)) return false;
+            if (!const_eval_cplx(expr->u.bin.r, single, &br, &bi)) return false;
+            switch (expr->u.bin.op) {
+            case OP_ADD: *re = ar + br; *im = ai + bi; break;
+            case OP_SUB: *re = ar - br; *im = ai - bi; break;
+            case OP_MUL: *re = ar * br - ai * bi; *im = ar * bi + ai * br; break;
+            case OP_DIV: {
+                double den = br * br + bi * bi;
+                *re = (ar * br + ai * bi) / den;
+                *im = (ai * br - ar * bi) / den;
+                break;
+            }
+            default: return false;
+            }
+            if (single) { *re = (float)*re; *im = (float)*im; }
+            return true;
+        }
+        default: break;
+        }
+    }
+    double v;
+    if (!const_eval_real(expr, single, &v)) return false;
+    *re = v; *im = 0.0;
+    return true;
+}
+
+// long double _Complex の定数評価 (実数オペランドも許容する)
+static bool const_eval_cld(Expr* expr, long double* re, long double* im) {
+    if (!expr) return false;
+    if (expr->ty && is_cplx_ty(expr->ty)) {
+        switch (expr->kind) {
+        case NK_CPLX:
+            *re = (long double)expr->u.cplx.re; *im = (long double)expr->u.cplx.im; return true;
+        case NK_UNARY: {
+            if (expr->u.un.op != OP_POS && expr->u.un.op != OP_NEG) break;
+            if (!const_eval_cld(expr->u.un.e, re, im)) return false;
+            if (expr->u.un.op == OP_NEG) { *re = -*re; *im = -*im; }
+            return true;
+        }
+        case NK_CAST:
+            return const_eval_cld(expr->u.sizeof_e.e, re, im);
+        case NK_TERNARY: {
+            bool cond;
+            if (!const_eval_truth(expr->u.ternary.cond, &cond)) return false;
+            return const_eval_cld(cond ? expr->u.ternary.then_ : expr->u.ternary.else_, re, im);
+        }
+        case NK_BIN: {
+            long double ar, ai, br, bi;
+            if (!const_eval_cld(expr->u.bin.l, &ar, &ai)) return false;
+            if (!const_eval_cld(expr->u.bin.r, &br, &bi)) return false;
+            switch (expr->u.bin.op) {
+            case OP_ADD: *re = ar + br; *im = ai + bi; return true;
+            case OP_SUB: *re = ar - br; *im = ai - bi; return true;
+            case OP_MUL: *re = ar * br - ai * bi; *im = ar * bi + ai * br; return true;
+            case OP_DIV: {
+                long double den = br * br + bi * bi;
+                *re = (ar * br + ai * bi) / den;
+                *im = (ai * br - ar * bi) / den;
+                return true;
+            }
+            default: return false;
+            }
+        }
+        default: break;
+        }
+    }
+    long double v;
+    if (!const_eval_ld(expr, &v)) return false;
+    *re = v; *im = 0.0L;
+    return true;
+}
+
 // グローバル初期化子は「(オフセット, サイズ, 値/シンボル)」の書き込み列に貯めて
 // オフセット順に出力する(指定子で順序が前後しても正しく配置できる)。
 typedef struct {
@@ -560,6 +682,44 @@ static void emit_ginit_scalar(Type* t, int off, Expr* v) {
             char label[64];
             snprintf(label, sizeof(label), ".LW%d", wstr_get_id(v));
             gwrite_add(off, 8, 0, strdup(label));
+        }
+        return;
+    }
+    if (cplx_ld_elem(t)) {
+        long double re, im;
+        if (!const_eval_cld(v, &re, &im)) {
+            diag_error(v->line, v->col, "cannot evaluate complex initializer at compile time");
+            return;
+        }
+        unsigned char buf[16];
+        memset(buf, 0, sizeof(buf));
+        memcpy(buf, &re, 10);
+        for (int k = 0; k < 16; k++) gwrite_add(off + k, 1, buf[k], NULL);
+        memset(buf, 0, sizeof(buf));
+        memcpy(buf, &im, 10);
+        for (int k = 0; k < 16; k++) gwrite_add(off + 16 + k, 1, buf[k], NULL);
+        return;
+    }
+    if (is_cplx_ty(t)) {
+        double re, im;
+        bool single = cplx_float_elem(t);
+        if (!const_eval_cplx(v, single, &re, &im)) {
+            diag_error(v->line, v->col, "cannot evaluate complex initializer at compile time");
+            return;
+        }
+        if (single) {
+            float fr = (float)re, fi = (float)im;
+            uint32_t br, bi;
+            memcpy(&br, &fr, sizeof(br));
+            memcpy(&bi, &fi, sizeof(bi));
+            gwrite_add(off, 4, br, NULL);
+            gwrite_add(off + 4, 4, bi, NULL);
+        } else {
+            uint64_t br, bi;
+            memcpy(&br, &re, sizeof(br));
+            memcpy(&bi, &im, sizeof(bi));
+            gwrite_add(off, 8, (long long)br, NULL);
+            gwrite_add(off + 8, 8, (long long)bi, NULL);
         }
         return;
     }
@@ -834,7 +994,7 @@ static void emit_globals(Program* p) {
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
             emit("%s:", gd->name);
-            if (gd->ty && (gd->ty->kind == T_ARRAY || gd->ty->kind == T_STRUCT || gd->ty->kind == T_UNION)) {
+            if (gd->ty && (gd->ty->kind == T_ARRAY || gd->ty->kind == T_STRUCT || gd->ty->kind == T_UNION || is_cplx_ty(gd->ty))) {
                 emit_global_init(gd->ty, 0, gd->init);
                 gwrite_flush(sz);
                 continue;
@@ -961,6 +1121,8 @@ static void gen_expr(Expr* e);      // 整数→%rax / 浮動→%xmm0 (型を見
 static void gen_expr_int(Expr* e);  // 整数として %rax
 static void gen_expr_flt(Expr* e);  // 浮動として %xmm0
 static void gen_expr_ld(Expr* e);   // long double として %st(0) (80bit)
+static void gen_expr_cld(Expr* e);  // long double _Complex として一時領域のアドレスを %rax へ
+static void gen_cld_eq(Expr* e);    // long double _Complex の ==/!= 比較
 static void ld_to_rax_int(Type* t); // %st(0) -> %rax (0 方向丸め)
 static void gen_expr_cplx(Expr* e); // 複素数として %xmm0(実部) / %xmm1(虚部)
 static bool g_keep_st0;             // gen_call: long double 戻り値を %st(0) のまま残す
@@ -1076,9 +1238,25 @@ static void gen_addr(Expr* e) {
         if (e->u.un.op == OP_ADDR) { gen_addr(e->u.un.e); return; }
         gen_expr_int(e);  // fallback
         return;
-    case NK_COMPOUND:
-        gen_expr_int(e);   // 複合リテラルはアドレスを返す
+    case NK_COMPOUND: {
+        // 複合リテラルは実体(ローカルスロット)を持つ。アドレスはそのスロット。
+        VarInfo* v = e->var_slot > 0 ? sema_var_at(e->var_slot - 1) : NULL;
+        if (!v) { emit("\tmovq\t$0, %%rax"); return; }
+        gen_zero_slot(v->offset, v->size);
+        gen_local_init(e->cast_ty, v->offset, e->u.compound.init);
+        emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
         return;
+    }
+    case NK_CREAL:
+        gen_addr(e->u.cpart.e);
+        return;
+    case NK_CIMAG: {
+        gen_addr(e->u.cpart.e);
+        Type* ct = e->u.cpart.e->ty;
+        int esz = (ct && ct->kind == T_COMPLEX && ct->elem) ? ty_size(ct->elem) : 8;
+        if (esz != 0) emit("\taddq\t$%d, %%rax", esz);
+        return;
+    }
     default:
         // 集成体の一時値: 式が返す %rax が既に減衰アドレス(コピーしない)
         if (e->ty && (e->ty->kind == T_STRUCT || e->ty->kind == T_UNION)) { gen_expr_int(e); return; }
@@ -1397,13 +1575,14 @@ static void gen_call(Expr* e) {
         nstack = (soff + 15) & ~15;
     }
     if (ncplx > 0) {
-        emit("\tsubq\t$%d, %%rsp", ncplx * 16);   // 最下位に確保
-        g_sp_depth += ncplx * 16;
+        emit("\tsubq\t$%d, %%rsp", ncplx * 32);   // 最下位に確保 (long double 複素数は 32B)
+        g_sp_depth += ncplx * 32;
     }
     int cplx_next = 0;
     // 集成体・複素数を返す呼び出し: sret バッファを確保し %r10 で渡す
     // (引数の直下 = 呼び出し時 rsp + n*8 + pad + nstack*8 に来る)
     int sret_sz = 0;
+    bool ret_regs = struct_ret_in_regs(e->ty);   // %rax/%rdx 返しの小さな集成体
     if (e->ty && (e->ty->kind == T_STRUCT || e->ty->kind == T_UNION || is_cplx_ty(e->ty))) {
         sret_sz = (ty_size(e->ty) + 15) & ~15;
         if (sret_sz < 16) sret_sz = 16;
@@ -1417,15 +1596,32 @@ static void gen_call(Expr* e) {
         Type* type = argument_types[i];
         if (is_cplx_ty(type)) {
             // 一時領域へ re/im を格納し、その絶対アドレスを渡す
-            gen_expr_cplx(a);
             int coff = sret_sz + cplx_next + pushed;   // 既に push 済みの引数スロット分だけ沈んでいる
-            emit("\tmovsd\t%%xmm0, %d(%%rsp)", coff);
-            emit("\tmovsd\t%%xmm1, %d(%%rsp)", coff + 8);
+            if (cplx_ld_elem(type)) {
+                gen_expr_cld(a);
+                for (int k = 0; k < 32; k += 8) {
+                    emit("\tmovq\t%d(%%rax), %%rdx", k);
+                    emit("\tmovq\t%%rdx, %d(%%rsp)", coff + 32 + k);   // 一時領域(32B)の上へ
+                }
+                emit("\taddq\t$32, %%rsp");   // 一時領域を解放
+                g_sp_depth -= 32;
+            } else {
+                gen_expr_cplx(a);
+                if (cplx_float_elem(type)) {
+                    emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
+                    emit("\tmovss\t%%xmm2, %d(%%rsp)", coff);
+                    emit("\tcvtsd2ss\t%%xmm1, %%xmm2");
+                    emit("\tmovss\t%%xmm2, %d(%%rsp)", coff + 4);
+                } else {
+                    emit("\tmovsd\t%%xmm0, %d(%%rsp)", coff);
+                    emit("\tmovsd\t%%xmm1, %d(%%rsp)", coff + 8);
+                }
+            }
             emit("\tmovq\t%%rsp, %%rax");
             emit("\taddq\t$%d, %%rax", coff);
             sp_push_rax();   // 以降の引数評価で rsp が動くため値(絶対アドレス)を保存
             pushed += 8;
-            cplx_next += 16;
+            cplx_next += 32;
         } else if (is_x87_ty(type)) {
             gen_expr_ld(a);
             emit("\tsubq\t$16, %%rsp");
@@ -1489,13 +1685,13 @@ static void gen_call(Expr* e) {
             }
         }
     }
-    if (sret_sz) {
+    if (sret_sz && !ret_regs) {
         int bufoff = nstack + pad + pushed;
         emit("\tleaq\t%d(%%rsp), %%r10", bufoff);   // sret バッファアドレス
     }
     emit("\tmovl\t$%d, %%eax", nflt);
     if (indirect) {
-        int offset = nstack + pad + pushed + sret_sz + ncplx * 16;
+        int offset = nstack + pad + pushed + sret_sz + ncplx * 32;
         emit("\tcallq\t*%d(%%rsp)", offset);
     } else {
         const char* callee = fn->u.ident.name;
@@ -1518,11 +1714,17 @@ static void gen_call(Expr* e) {
     emit("\taddq\t$%d, %%rsp", pushed);
     g_sp_depth -= pushed;
     if (sret_sz) {
+        if (ret_regs) {   // 戻り値は %rax(:%rdx) で来る → 一時バッファへ格納
+            emit("\tmovq\t%%rax, (%%rsp)");
+            if (ty_size(e->ty) > 8) emit("\tmovq\t%%rdx, 8(%%rsp)");
+        }
         emit("\tmovq\t%%rsp, %%rax");   // %rax = sret バッファ(集成体はアドレス減衰)
+        if (e->ty && is_cplx_ty(e->ty) && !cplx_ld_elem(e->ty))
+            load_cplx_pair(e->ty, "rax", 0);   // 解放前に値を xmm0/xmm1 へ
         emit("\taddq\t$%d, %%rsp", sret_sz);
         g_sp_depth -= sret_sz;
     }
-    if (ncplx > 0) { emit("\taddq\t$%d, %%rsp", ncplx * 16); g_sp_depth -= ncplx * 16; }
+    if (ncplx > 0) { emit("\taddq\t$%d, %%rsp", ncplx * 32); g_sp_depth -= ncplx * 32; }
     if (indirect) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
     if (e->ty && e->ty->kind == T_LONGDOUBLE) {   // %st(0) (必要なら double 表現へ)
         if (!g_keep_st0) {
@@ -1735,6 +1937,28 @@ static void gen_truth(Expr* e) {
         emit("\tmovq\t%%rax, %%rcx");
         gen_floating_truth("xmm1");
         emit("\torq\t%%rcx, %%rax");
+    } else if (e->ty && cplx_ld_elem(e->ty)) {
+        gen_expr_cld(e);
+        // 実部が非 0 なら真
+        emit("\tfldt\t(%%rax)");
+        emit("\tfldz");
+        emit("\tfucomip\t%%st(1), %%st");
+        emit("\tfstp\t%%st(0)");
+        emit("\tsetne\t%%al");
+        emit("\tsetp\t%%dl");
+        emit("\torb\t%%dl, %%al");
+        // 虚部が非 0 なら真
+        emit("\tfldt\t16(%%rax)");
+        emit("\tfldz");
+        emit("\tfucomip\t%%st(1), %%st");
+        emit("\tfstp\t%%st(0)");
+        emit("\tsetne\t%%cl");
+        emit("\tsetp\t%%dl");
+        emit("\torb\t%%dl, %%cl");
+        emit("\torb\t%%cl, %%al");
+        emit("\tmovzbq\t%%al, %%rax");
+        emit("\taddq\t$32, %%rsp");
+        g_sp_depth -= 32;
     } else if (e->ty && e->ty->kind == T_LONGDOUBLE) {
         gen_expr_ld(e);
         emit("\tfldz");
@@ -2380,6 +2604,12 @@ static void gen_expr_int(Expr* e) {
         if (op == OP_EQ || op == OP_NE || op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE) {
             Type* left_type = e->u.bin.l->ty;
             Type* right_type = e->u.bin.r->ty;
+            if ((is_cplx_ty(left_type) || is_cplx_ty(right_type)) &&
+                (op == OP_EQ || op == OP_NE)) {
+                if (cplx_ld_elem(left_type) || cplx_ld_elem(right_type)) gen_cld_eq(e);
+                else gen_expr_cplx(e);
+                return;
+            }
             if ((is_flt_ty(left_type) || is_flt_ty(right_type)) &&
                 !is_cplx_ty(left_type) && !is_cplx_ty(right_type)) {
                 gen_floating_comparison(e);
@@ -2549,6 +2779,18 @@ static void gen_expr_flt(Expr* e) {
         gen_expr_cplx(e);   // 該当成分が %xmm0 に入る
         return;
     case NK_CAST:
+        if (e->u.sizeof_e.e->ty && cplx_ld_elem(e->u.sizeof_e.e->ty)) {
+            gen_expr_cld(e->u.sizeof_e.e);
+            emit("\tfldt\t(%%rax)");
+            emit("\tfstpl\t-8(%%rsp)");
+            emit("\tmovsd\t-8(%%rsp), %%xmm0");
+            emit("\tfldt\t16(%%rax)");
+            emit("\tfstpl\t-8(%%rsp)");
+            emit("\tmovsd\t-8(%%rsp), %%xmm1");
+            emit("\taddq\t$32, %%rsp");
+            g_sp_depth -= 32;
+            return;
+        }
         gen_real_operand(e->u.sizeof_e.e, e->ty->kind == T_FLOAT);
         return;
     case NK_SIZEOF: {
@@ -2764,11 +3006,28 @@ static void gen_expr_ld(Expr* e) {
         emit("\tfldt\t(%%rdx)");
         return;
     }
+    case NK_CREAL:
+    case NK_CIMAG:
+        if (e->u.cpart.e && e->u.cpart.e->ty && cplx_ld_elem(e->u.cpart.e->ty)) {
+            gen_expr_cld(e->u.cpart.e);
+            emit("\tfldt\t%d(%%rax)", e->kind == NK_CREAL ? 0 : 16);
+            emit("\taddq\t$32, %%rsp");
+            g_sp_depth -= 32;
+            return;
+        }
+        gen_expr_flt(e);
+        ld_from_xmm_double();
+        return;
     case NK_CAST: {
         Expr* src = e->u.sizeof_e.e;
         if (is_integer_type(src->ty)) {
             gen_expr_int(src);
             ld_from_rax_int(src->ty);
+        } else if (src->ty && cplx_ld_elem(src->ty)) {
+            gen_expr_cld(src);
+            emit("\tfldt\t(%%rax)");   // 実部
+            emit("\taddq\t$32, %%rsp");
+            g_sp_depth -= 32;
         } else if (is_cplx_ty(src->ty)) {
             gen_expr_cplx(src);   // 実部が %xmm0
             ld_from_xmm_double();
@@ -2889,6 +3148,312 @@ static void gen_expr_ld(Expr* e) {
     }
 }
 
+
+// ---- long double _Complex (%rax が 32 バイト一時領域を指す) ----
+
+static void cld_copy(const char* dst, int doff, const char* src, int soff) {
+    for (int k = 0; k < 32; k += 8) {
+        emit("\tmovq\t%d(%%%s), %%r10", soff + k, src);
+        emit("\tmovq\t%%r10, %d(%%%s)", doff + k, dst);
+    }
+}
+
+// a = a op b (a, b は 32 バイト複素数のアドレスを持つレジスタ名)
+static void cld_binop(Op op, const char* areg, const char* breg) {
+    if (op == OP_ADD || op == OP_SUB) {
+        for (int off = 0; off < 32; off += 16) {
+            emit("\tfldt\t%d(%%%s)", off, areg);
+            emit("\tfldt\t%d(%%%s)", off, breg);
+            emit(op == OP_ADD ? "\tfaddp\t%%st, %%st(1)" : "\tfsubrp\t%%st, %%st(1)");
+            emit("\tfstpt\t%d(%%%s)", off, areg);
+        }
+        return;
+    }
+    if (op == OP_MUL) {
+        // im = ar*bi + ai*br を先にスクラッチへ (re を書き込むと ar が壊れるため)
+        emit("\tfldt\t(%%%s)", areg);
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfldt\t16(%%%s)", areg);
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfaddp\t%%st, %%st(1)");
+        emit("\tfstpt\t-16(%%rsp)");
+        // re = ar*br - ai*bi
+        emit("\tfldt\t(%%%s)", areg);
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfldt\t16(%%%s)", areg);
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfsubrp\t%%st, %%st(1)");
+        emit("\tfstpt\t(%%%s)", areg);
+        emit("\tfldt\t-16(%%rsp)");
+        emit("\tfstpt\t16(%%%s)", areg);
+        return;
+    }
+    if (op == OP_DIV) {
+        // スクラッチ: -16 = den, -32 = im (rsp は動かさない)
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfaddp\t%%st, %%st(1)");
+        emit("\tfstpt\t-16(%%rsp)");
+        // im = (ai*br - ar*bi)/den
+        emit("\tfldt\t16(%%%s)", areg);
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfldt\t(%%%s)", areg);
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfsubrp\t%%st, %%st(1)");
+        emit("\tfldt\t-16(%%rsp)");
+        emit("\tfdivrp\t%%st, %%st(1)");
+        emit("\tfstpt\t-32(%%rsp)");
+        // re = (ar*br + ai*bi)/den
+        emit("\tfldt\t(%%%s)", areg);
+        emit("\tfldt\t(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfldt\t16(%%%s)", areg);
+        emit("\tfldt\t16(%%%s)", breg);
+        emit("\tfmulp\t%%st, %%st(1)");
+        emit("\tfaddp\t%%st, %%st(1)");
+        emit("\tfldt\t-16(%%rsp)");
+        emit("\tfdivrp\t%%st, %%st(1)");
+        emit("\tfstpt\t(%%%s)", areg);
+        emit("\tfldt\t-32(%%rsp)");
+        emit("\tfstpt\t16(%%%s)", areg);
+        return;
+    }
+}
+
+// 任意の式を long double 複素数の一時領域へ (アドレスを %rax で返す)
+static void eval_to_cld(Expr* x) {
+    if (x && x->ty && cplx_ld_elem(x->ty)) { gen_expr_cld(x); return; }
+    emit("\tsubq\t$32, %%rsp");
+    g_sp_depth += 32;
+    if (x && x->ty && is_cplx_ty(x->ty)) {
+        gen_expr_cplx(x);   // 内部表現 double のペア
+        emit("\tmovsd\t%%xmm0, (%%rsp)");
+        emit("\tfldl\t(%%rsp)");
+        emit("\tfstpt\t(%%rsp)");
+        emit("\tmovsd\t%%xmm1, 16(%%rsp)");
+        emit("\tfldl\t16(%%rsp)");
+        emit("\tfstpt\t16(%%rsp)");
+    } else {
+        gen_expr_ld(x);
+        emit("\tfstpt\t(%%rsp)");
+        emit("\tfldz");
+        emit("\tfstpt\t16(%%rsp)");
+    }
+    emit("\tmovq\t%%rsp, %%rax");
+}
+
+static void gen_cld_eq(Expr* e) {
+    eval_to_cld(e->u.bin.l);
+    emit("\tpushq\t%%rax");
+    g_sp_depth += 8;
+    eval_to_cld(e->u.bin.r);
+    emit("\tmovq\t32(%%rsp), %%rcx");   // 左辺テンポラリ (右辺 32B の上)
+    emit("\tmovq\t%%rax, %%r8");        // 右辺テンポラリ
+    // 実部・虚部を 80bit で比較
+    emit("\tfldt\t(%%rcx)");
+    emit("\tfldt\t(%%r8)");
+    emit("\tfucomip\t%%st(1), %%st");
+    emit("\tfstp\t%%st(0)");
+    emit("\tsete\t%%al");
+    emit("\tsetnp\t%%dl");
+    emit("\tandb\t%%dl, %%al");
+    emit("\tfldt\t16(%%rcx)");
+    emit("\tfldt\t16(%%r8)");
+    emit("\tfucomip\t%%st(1), %%st");
+    emit("\tfstp\t%%st(0)");
+    emit("\tsete\t%%r9b");
+    emit("\tsetnp\t%%dl");
+    emit("\tandb\t%%dl, %%r9b");
+    emit("\tandb\t%%r9b, %%al");
+    if (e->u.bin.op == OP_NE) emit("\txorb\t$1, %%al");
+    emit("\tmovzbq\t%%al, %%rax");
+    emit("\taddq\t$72, %%rsp");   // 右辺 32 + 退避 8 + 左辺 32
+    g_sp_depth -= 72;
+}
+
+static void gen_expr_cld(Expr* e) {
+    if (!e) {
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        emit("\tfldz"); emit("\tfstpt\t(%%rsp)");
+        emit("\tfldz"); emit("\tfstpt\t16(%%rsp)");
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    }
+    if (!(e->ty && cplx_ld_elem(e->ty))) { eval_to_cld(e); return; }
+    switch (e->kind) {
+    case NK_CPLX:
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        emit_ld_constant((long double)e->u.cplx.re);
+        emit("\tfstpt\t(%%rsp)");
+        emit_ld_constant((long double)e->u.cplx.im);
+        emit("\tfstpt\t16(%%rsp)");
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    case NK_IDENT:
+    case NK_INDEX:
+    case NK_FIELD:
+        gen_addr(e);
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        cld_copy("rsp", 0, "rax", 0);
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    case NK_COMPOUND: {
+        VarInfo* v = e->var_slot > 0 ? sema_var_at(e->var_slot - 1) : NULL;
+        if (!v) {
+            emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+            emit("\tfldz"); emit("\tfstpt\t(%%rsp)");
+            emit("\tfldz"); emit("\tfstpt\t16(%%rsp)");
+            emit("\tmovq\t%%rsp, %%rax");
+            return;
+        }
+        gen_zero_slot(v->offset, v->size);
+        gen_local_init(e->cast_ty, v->offset, e->u.compound.init);
+        emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        cld_copy("rsp", 0, "rax", 0);
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    }
+    case NK_CALL:
+        gen_call(e);            // %rax = sret バッファ (32B, 解放済み領域)
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        cld_copy("rsp", 0, "rax", 0);
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    case NK_VA_ARG: {
+        gen_expr_int(e->u.va.ap);
+        emit("\tmovq\t8(%%rax), %%rdx");
+        emit("\taddq\t$15, %%rdx");
+        emit("\tandq\t$-16, %%rdx");
+        emit("\tleaq\t32(%%rdx), %%rcx");
+        emit("\tmovq\t%%rcx, 8(%%rax)");
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        cld_copy("rsp", 0, "rdx", 0);
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    }
+    case NK_CAST:
+        eval_to_cld(e->u.sizeof_e.e);
+        return;
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC) {
+            bool postfix = op == OP_POSTINC || op == OP_POSTDEC;
+            bool increment = op == OP_INC || op == OP_POSTINC;
+            gen_addr(e->u.un.e);
+            sp_push_rax();
+            sp_pop_reg("rdx");                 // アドレス (以降の呼び出しなし)
+            emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+            cld_copy("rsp", 0, "rdx", 0);      // 旧値
+            emit("\tfldt\t(%%rdx)");
+            emit("\tfld1");
+            if (!increment) emit("\tfchs");
+            emit("\tfaddp\t%%st, %%st(1)");
+            emit("\tfstpt\t(%%rdx)");
+            if (!postfix) cld_copy("rsp", 0, "rdx", 0);   // 前置は新値
+            emit("\tmovq\t%%rsp, %%rax");
+            return;
+        }
+        if (op == OP_NEG) {
+            eval_to_cld(e->u.un.e);
+            emit("\tfldt\t(%%rax)"); emit("\tfchs"); emit("\tfstpt\t(%%rax)");
+            emit("\tfldt\t16(%%rax)"); emit("\tfchs"); emit("\tfstpt\t16(%%rax)");
+            return;
+        }
+        if (op == OP_DEREF) {
+            gen_addr(e);
+            emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+            cld_copy("rsp", 0, "rax", 0);
+            emit("\tmovq\t%%rsp, %%rax");
+            return;
+        }
+        eval_to_cld(e->u.un.e);
+        return;
+    }
+    case NK_TERNARY: {
+        int l_else = new_label(), l_end = new_label();
+        gen_truth(e->u.ternary.cond);
+        emit("\ttestq\t%%rax, %%rax");
+        emit("\tje\t.L%d", l_else);
+        eval_to_cld(e->u.ternary.then_);
+        emit("\tjmp\t.L%d", l_end);
+        emit(".L%d:", l_else);
+        eval_to_cld(e->u.ternary.else_);
+        emit(".L%d:", l_end);
+        return;
+    }
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        if (op == OP_COMMA) { gen_expr(e->u.bin.l); eval_to_cld(e->u.bin.r); return; }
+        if (op == OP_ASSIGN) {
+            gen_addr(e->u.bin.l);
+            sp_push_rax();                     // X-8 に左辺アドレス
+            eval_to_cld(e->u.bin.r);           // X-40 に値 (32B)
+            emit("\tmovq\t32(%%rsp), %%rdx");  // 左辺アドレス
+            cld_copy("rdx", 0, "rsp", 0);
+            // 値を 8 バイト上へ移してアドレス退避分を回収
+            for (int k = 24; k >= 0; k -= 8) {
+                emit("\tmovq\t%d(%%rsp), %%r10", k);
+                emit("\tmovq\t%%r10, %d(%%rsp)", k + 8);
+            }
+            emit("\taddq\t$8, %%rsp");
+            g_sp_depth -= 8;
+            emit("\tmovq\t%%rsp, %%rax");
+            return;   // 一時領域を値として残す
+        }
+        if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN) {
+            Op plain = compound_base_op(op);
+            gen_addr(e->u.bin.l);
+            sp_push_rax();                     // 左辺アドレス
+            eval_to_cld(e->u.bin.l);           // T
+            eval_to_cld(e->u.bin.r);           // R (T の下)
+            emit("\tleaq\t32(%%rsp), %%rcx");  // T
+            cld_binop(plain, "rcx", "rsp");
+            emit("\taddq\t$32, %%rsp"); g_sp_depth -= 32;   // R を解放
+            emit("\tmovq\t32(%%rsp), %%rdx");  // 左辺アドレス
+            cld_copy("rdx", 0, "rsp", 0);
+            // T を 8 バイト上へ移してアドレス退避分を回収
+            for (int k = 24; k >= 0; k -= 8) {
+                emit("\tmovq\t%d(%%rsp), %%r10", k);
+                emit("\tmovq\t%%r10, %d(%%rsp)", k + 8);
+            }
+            emit("\taddq\t$8, %%rsp");
+            g_sp_depth -= 8;
+            emit("\tmovq\t%%rsp, %%rax");
+            return;
+        }
+        // 算術: 左を結果領域へ、右を評価してから演算
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;   // 結果領域
+        eval_to_cld(e->u.bin.l);
+        emit("\tleaq\t32(%%rsp), %%rdx");   // 結果領域 (左テンポラリの上)
+        cld_copy("rdx", 0, "rax", 0);
+        emit("\taddq\t$32, %%rsp"); g_sp_depth -= 32;   // 左テンポラリ解放
+        eval_to_cld(e->u.bin.r);
+        emit("\tleaq\t32(%%rsp), %%rcx");   // 結果領域 (右テンポラリの上)
+        cld_binop(op, "rcx", "rsp");
+        emit("\taddq\t$32, %%rsp"); g_sp_depth -= 32;   // 右テンポラリ解放
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    }
+    default:
+        emit("\tsubq\t$32, %%rsp"); g_sp_depth += 32;
+        emit("\tfldz"); emit("\tfstpt\t(%%rsp)");
+        emit("\tfldz"); emit("\tfstpt\t16(%%rsp)");
+        emit("\tmovq\t%%rsp, %%rax");
+        return;
+    }
+}
+
 // 複素数の実部/虚部を定数として出力
 static int cplx_const_id;
 static void emit_cplx_const(double re, double im) {
@@ -2903,6 +3468,29 @@ static void emit_cplx_const(double re, double im) {
     emit("\tmovsd\t.LZ%d(%%rip), %%xmm0", id);
     emit("\tmovsd\t.LZ%d+8(%%rip), %%xmm1", id);
     (void)cplx_const_id;
+}
+
+// 複素数ペアのメモリ入出力。float 要素は 4 バイト、それ以外は 8 バイトで
+// 格納する (内部表現は double なので変換する)。
+static void store_cplx_pair(Type* t, const char* base, int off) {
+    if (cplx_float_elem(t)) {
+        emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
+        emit("\tmovss\t%%xmm2, %d(%%%s)", off, base);
+        emit("\tcvtsd2ss\t%%xmm1, %%xmm2");
+        emit("\tmovss\t%%xmm2, %d(%%%s)", off + 4, base);
+    } else {
+        emit("\tmovsd\t%%xmm0, %d(%%%s)", off, base);
+        emit("\tmovsd\t%%xmm1, %d(%%%s)", off + 8, base);
+    }
+}
+static void load_cplx_pair(Type* t, const char* base, int off) {
+    if (cplx_float_elem(t)) {
+        emit("\tcvtss2sd\t%d(%%%s), %%xmm0", off, base);
+        emit("\tcvtss2sd\t%d(%%%s), %%xmm1", off + 4, base);
+    } else {
+        emit("\tmovsd\t%d(%%%s), %%xmm0", off, base);
+        emit("\tmovsd\t%d(%%%s), %%xmm1", off + 8, base);
+    }
 }
 
 // 複素数評価: 実部 → %xmm0, 虚部 → %xmm1
@@ -2921,21 +3509,20 @@ static void gen_expr_cplx(Expr* e) {
             emit("\txorps\t%%xmm1, %%xmm1");
             return;
         }
-        if (v->is_global) {
-            emit("\tmovsd\t%s(%%rip), %%xmm0", sym_of(v, name));
-            emit("\tmovsd\t%s+8(%%rip), %%xmm1", sym_of(v, name));
-        } else {
-            emit("\tmovsd\t%d(%%rbp), %%xmm0", v->offset);
-            emit("\tmovsd\t%d(%%rbp), %%xmm1", v->offset + 8);
-        }
+        if (v->is_global) emit("\tleaq\t%s(%%rip), %%rax", sym_of(v, name));
+        else emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
+        load_cplx_pair(e->ty, "rax", 0);
         return;
     }
     case NK_INDEX:
     case NK_FIELD: {
         // 配列要素・メンバの複素数: アドレス経由で re/im を読む
         gen_addr(e);
-        emit("\tmovsd\t(%%rax), %%xmm0");
-        emit("\tmovsd\t8(%%rax), %%xmm1");
+        Type* ot = e->ty;
+        if (e->kind == NK_FIELD && e->u.field.member) {
+            // メンバ型は式の型 (e->ty) と一致する
+        }
+        load_cplx_pair(ot, "rax", 0);
         return;
     }
     case NK_CREAL:
@@ -3053,8 +3640,7 @@ static void gen_expr_cplx(Expr* e) {
             sp_push_rax();
             gen_expr_cplx(e->u.bin.r);
             sp_pop_reg("rax");
-            emit("\tmovsd\t%%xmm0, (%%rax)");
-            emit("\tmovsd\t%%xmm1, 8(%%rax)");
+            store_cplx_pair(e->u.bin.l->ty, "rax", 0);
             return;
         }
         // 実数との混合やその他は簡易: 左辺を複素数化して加算相当にはしない(未対応)
@@ -3062,9 +3648,7 @@ static void gen_expr_cplx(Expr* e) {
         return;
     }
     case NK_CALL:
-        gen_call(e);   // 複素数戻り値は sret バッファアドレスが %rax へ
-        emit("\tmovsd\t(%%rax), %%xmm0");
-        emit("\tmovsd\t8(%%rax), %%xmm1");
+        gen_call(e);   // 複素数戻り値は %xmm0/%%xmm1 に読み込み済み
         return;
     case NK_UNARY:
         if (e->u.un.op == OP_NEG) {
@@ -3086,7 +3670,12 @@ static void gen_expr_cplx(Expr* e) {
 
 // 統一ディスパッチ
 static void gen_expr(Expr* e) {
-    if (e && e->ty && is_cplx_ty(e->ty)) gen_expr_cplx(e);
+    if (e && e->ty && cplx_ld_elem(e->ty)) {
+        gen_expr_cld(e);
+        emit("\taddq\t$32, %%rsp");
+        g_sp_depth -= 32;
+    }
+    else if (e && e->ty && is_cplx_ty(e->ty)) gen_expr_cplx(e);
     else if (e && e->ty && e->ty->kind == T_LONGDOUBLE) {
         gen_expr_ld(e);
         emit("\tfstp\t%%st(0)");   // 文脈では値を使わない: x87 を空に戻す
@@ -3169,10 +3758,18 @@ static void init_scalar(Type* t, int off, Expr* v) {
         if (sub.n > 0) init_scalar(t, off, sub.items[0].value);
         return;
     }
+    if (t && cplx_ld_elem(t)) {
+        gen_expr_cld(v);
+        emit("\tleaq\t%d(%%rbp), %%rdx", off);
+        cld_copy("rdx", 0, "rax", 0);
+        emit("\taddq\t$32, %%rsp");
+        g_sp_depth -= 32;
+        return;
+    }
     if (t && is_cplx_ty(t)) {
         gen_expr_cplx(v);
-        emit("\tmovsd\t%%xmm0, %d(%%rbp)", off);
-        emit("\tmovsd\t%%xmm1, %d(%%rbp)", off + 8);
+        emit("\tleaq\t%d(%%rbp), %%rax", off);
+        store_cplx_pair(t, "rax", 0);
         return;
     }
     if (t && is_flt_ty(t)) {
@@ -3414,10 +4011,16 @@ static void gen_stmt(Stmt* s) {
         }
         if (s->u.decl.init) {
             Type* it = s->u.decl.init->ty;
-            if (it && is_cplx_ty(it)) {   // 複素数変数: re/im をそれぞれ格納
+            if (it && cplx_ld_elem(it)) {
+                gen_expr_cld(s->u.decl.init);
+                emit("\tleaq\t%d(%%rbp), %%rdx", v->offset);
+                cld_copy("rdx", 0, "rax", 0);
+                emit("\taddq\t$32, %%rsp");
+                g_sp_depth -= 32;
+            } else if (it && is_cplx_ty(it)) {   // 複素数変数: 宣言型に合わせて re/im を格納
                 gen_expr_cplx(s->u.decl.init);
-                emit("\tmovsd\t%%xmm0, %d(%%rbp)", v->offset);
-                emit("\tmovsd\t%%xmm1, %d(%%rbp)", v->offset + 8);
+                emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
+                store_cplx_pair(s->u.decl.ty, "rax", 0);
             } else if (s->u.decl.ty->kind == T_LONGDOUBLE) {
                 gen_expr_ld(s->u.decl.init);
                 emit("\tfstpt\t%d(%%rbp)", v->offset);
@@ -3596,13 +4199,39 @@ static void gen_stmt(Stmt* s) {
                 bool single = g_return_ty->kind == T_FLOAT;
                 gen_real_operand(s->u.return_.expr, single);
                 if (single) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+            } else if (cplx_ld_elem(g_return_ty)) {
+                gen_expr_cld(s->u.return_.expr);
+                emit("\tmovq\t%d(%%rbp), %%rdx", g_sret_save_off);
+                cld_copy("rdx", 0, "rax", 0);
+                emit("\taddq\t$32, %%rsp");
+                g_sp_depth -= 32;
+                emit("\tmovq\t%d(%%rbp), %%rax", g_sret_save_off);
+                emit("\tjmp\t.Lepi_%d", g_cur_epilogue);
+                return;
             } else
                 gen_expr(s->u.return_.expr);
-            if (g_sret_save_off && rt && is_cplx_ty(rt)) {
-                // 複素数戻り値: sret 領域へ re/im を格納し %rax = sret
-                emit("\tmovq\t%d(%%rbp), %%rax", g_sret_save_off);
-                emit("\tmovsd\t%%xmm0, (%%rax)");
-                emit("\tmovsd\t%%xmm1, 8(%%rax)");
+            if (g_sret_save_off && rt && is_cplx_ty(rt) && !cplx_ld_elem(rt)) {
+                // 複素数戻り値: sret 領域へ格納し %rax = sret
+                if (cplx_ld_elem(rt)) {
+                    emit("\tmovq\t%d(%%rbp), %%rdx", g_sret_save_off);
+                    for (int k = 0; k < 32; k += 8) {
+                        emit("\tmovq\t%d(%%rax), %%rcx", k);
+                        emit("\tmovq\t%%rcx, %d(%%rdx)", k);
+                    }
+                    emit("\tmovq\t%%rdx, %%rax");
+                } else {
+                    emit("\tmovq\t%d(%%rbp), %%rax", g_sret_save_off);
+                    store_cplx_pair(rt, "rax", 0);
+                }
+                emit("\tjmp\t.Lepi_%d", g_cur_epilogue);
+                return;
+            }
+            if (rt && (rt->kind == T_STRUCT || rt->kind == T_UNION) && struct_ret_in_regs(rt)) {
+                // 小さな整数クラス集成体: %rax(:%rdx) で返す
+                int rsz = ty_size(rt);
+                emit("\tmovq\t(%%rax), %%r10");
+                if (rsz > 8) emit("\tmovq\t8(%%rax), %%rdx");
+                emit("\tmovq\t%%r10, %%rax");
                 emit("\tjmp\t.Lepi_%d", g_cur_epilogue);
                 return;
             }
@@ -3656,6 +4285,7 @@ static void gen_function(FuncDef* fd) {
     g_return_ty = fd->ret_ty;
     g_cur_epilogue = g_func_no;
     bool sret = fd->ret_ty && (fd->ret_ty->kind == T_STRUCT || fd->ret_ty->kind == T_UNION || is_cplx_ty(fd->ret_ty));
+    if (sret && struct_ret_in_regs(fd->ret_ty)) sret = false;   // %rax/%rdx 返し
     g_sret_save_off = sret ? -(fd->frame_size + 16) : 0;
     // 可変引数関数: レジスタ保存領域(SYSV ABI 準拠: GP 48B + SSE 128B)
     bool variadic = fd->variadic;

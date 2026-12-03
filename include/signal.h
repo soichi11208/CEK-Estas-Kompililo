@@ -68,5 +68,11 @@ int sigaddset(sigset_t* set, int signum);
 int sigdelset(sigset_t* set, int signum);
 int sigismember(const sigset_t* set, int signum);
 int sigprocmask(int how, const sigset_t* set, sigset_t* oldset);
+int sigaction(int sig, const struct sigaction* act, struct sigaction* oldact);
+#define SIG_BLOCK 0
+#define SIG_UNBLOCK 1
+#define SIG_SETMASK 2
+#define SIGRTMIN 32
+#define SIGRTMAX 64
 int sigpending(sigset_t* set);
 int sigwait(const sigset_t* set, int* sig);

@@ -72,3 +72,12 @@ long ftello(FILE* stream);
 int putc(int c, FILE* stream);
 int getchar(void);
 void clearerr(FILE* stream);
+
+/* ---- 追加分 ---- */
+typedef struct { long __pos; } fpos_t;
+int perror(const char* s);
+int fgetpos(FILE* stream, fpos_t* pos);
+int fsetpos(FILE* stream, const fpos_t* pos);
+
+int vsprintf(char* buf, const char* fmt, va_list ap);
+char* tmpnam(char* buf);

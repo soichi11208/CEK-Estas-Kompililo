@@ -4,11 +4,28 @@
 #define M_E 2.7182818284590452354
 #define M_SQRT2 1.41421356237309504880
 #define M_LN2 0.69314718055994530942
-#define INFINITY (1.0e400)
-#define NAN (0.0 / 0.0)
-#define HUGE_VAL (1.0e400)
-#define HUGE_VALF (1.0e400f)
-#define HUGE_VALL (1.0e400L)
+/* 値は gcc と同じ組み込みで作る (1.0e400L は long double では有限値なので不可) */
+#define INFINITY (__builtin_inff())
+#define NAN (__builtin_nanf(""))
+#define HUGE_VAL (__builtin_huge_val())
+#define HUGE_VALF (__builtin_huge_valf())
+#define HUGE_VALL (__builtin_huge_vall())
+#define FP_NAN 0
+#define FP_INFINITE 1
+#define FP_ZERO 2
+#define FP_SUBNORMAL 3
+#define FP_NORMAL 4
+int __fpclassify(double x); int __fpclassifyf(float x); int __fpclassifyl(long double x);
+#define fpclassify(x) _Generic((x), float: __fpclassifyf, long double: __fpclassifyl, default: __fpclassify)(x)
+#define isnormal(x) (fpclassify(x) == FP_NORMAL)
+/* NaN を含む比較は C の比較演算子がすでに false を返すため、そのまま使える。 */
+#define isgreater(x, y) ((x) > (y))
+#define isgreaterequal(x, y) ((x) >= (y))
+#define isless(x, y) ((x) < (y))
+#define islessequal(x, y) ((x) <= (y))
+#define islessgreater(x, y) ((x) < (y) || (x) > (y))
+#define isunordered(x, y) ((x) != (x) || (y) != (y))
+double nan(const char* tagp); float nanf(const char* tagp); long double nanl(const char* tagp);
 
 double sin(double x);   float sinf(float x);     long double sinl(long double x);
 double cos(double x);   float cosf(float x);     long double cosl(long double x);
@@ -50,11 +67,21 @@ double fma(double x, double y, double z); float fmaf(float x, float y, float z);
 int __isnan(double x); int __isnanf(float x); int __isnanl(long double x);
 int __isinf(double x); int __isinff(float x); int __isinfl(long double x);
 int __finite(double x); int __finitef(float x); int __finitel(long double x);
-int __signbit(double x); int __signbitf(float x); int __signbitl(long double x);
-#define isnan(x)    _Generic((x), float: __isnanf, long double: __isnanl, default: __isnan)(x)
-#define isinf(x)    _Generic((x), float: __isinff, long double: __isinfl, default: __isinf)(x)
-#define isfinite(x) _Generic((x), float: __finitef, long double: __finitel, default: __finite)(x)
-#define signbit(x)  _Generic((x), float: __signbitf, long double: __signbitl, default: __signbit)(x)
+/* glibc の __signbit* は符号マスク (128/8/512) を返すため使わず、
+   ビット表現を直接見る (gcc と同じく 1/0 を返す)。 */
+static inline int __cc23_signbit_f(float x) {
+    union { float f; unsigned int u; } v; v.f = x; return (int)(v.u >> 31);
+}
+static inline int __cc23_signbit_d(double x) {
+    union { double d; unsigned long long u; } v; v.d = x; return (int)(v.u >> 63);
+}
+static inline int __cc23_signbit_l(long double x) {
+    union { long double ld; unsigned char b[16]; } v; v.ld = x; return (int)(v.b[9] >> 7);
+}
+#define isnan(x)    (_Generic((x), float: __isnanf, long double: __isnanl, default: __isnan)(x) != 0)
+#define isinf(x)    (_Generic((x), float: __isinff, long double: __isinfl, default: __isinf)(x) != 0)
+#define isfinite(x) (_Generic((x), float: __finitef, long double: __finitel, default: __finite)(x) != 0)
+#define signbit(x)  _Generic((x), float: __cc23_signbit_f, long double: __cc23_signbit_l, default: __cc23_signbit_d)(x)
 double erf(double x); float erff(float x); long double erfl(long double x);
 double erfc(double x); float erfcf(float x); long double erfcl(long double x);
 double tgamma(double x); float tgammaf(float x); long double tgammal(long double x);
@@ -74,3 +101,41 @@ double fdim(double x, double y); float fdimf(float x, float y); long double fdim
 double acosh(double x); float acoshf(float x); long double acoshl(long double x);
 double asinh(double x); float asinhf(float x); long double asinhl(long double x);
 double atanh(double x); float atanhf(float x); long double atanhl(long double x);
+
+/* ---- C23 追加分 ---- */
+double roundeven(double x);      float roundevenf(float x);      long double roundevenl(long double x);
+double nextup(double x);         float nextupf(float x);         long double nextupl(long double x);
+double nextdown(double x);       float nextdownf(float x);       long double nextdownl(long double x);
+double fmaximum(double x, double y);        float fmaximumf(float x, float y);        long double fmaximuml(long double x, long double y);
+double fminimum(double x, double y);        float fminimumf(float x, float y);        long double fminimuml(long double x, long double y);
+double fmaximum_num(double x, double y);    float fmaximum_numf(float x, float y);    long double fmaximum_numl(long double x, long double y);
+double fminimum_num(double x, double y);    float fminimum_numf(float x, float y);    long double fminimum_numl(long double x, long double y);
+double fmaximum_mag(double x, double y);    float fmaximum_magf(float x, float y);    long double fmaximum_magl(long double x, long double y);
+double fminimum_mag(double x, double y);    float fminimum_magf(float x, float y);    long double fminimum_magl(long double x, long double y);
+double fmaximum_mag_num(double x, double y); float fmaximum_mag_numf(float x, float y); long double fmaximum_mag_numl(long double x, long double y);
+double fminimum_mag_num(double x, double y); float fminimum_mag_numf(float x, float y); long double fminimum_mag_numl(long double x, long double y);
+double fromfp(double x, int rnd, unsigned int width);      float fromfpf(float x, int rnd, unsigned int width);
+long double fromfpl(long double x, int rnd, unsigned int width);
+double ufromfp(double x, int rnd, unsigned int width);     float ufromfpf(float x, int rnd, unsigned int width);
+long double ufromfpl(long double x, int rnd, unsigned int width);
+double fromfpx(double x, int rnd, unsigned int width);     float fromfpxf(float x, int rnd, unsigned int width);
+long double fromfpxl(long double x, int rnd, unsigned int width);
+double ufromfpx(double x, int rnd, unsigned int width);    float ufromfpxf(float x, int rnd, unsigned int width);
+long double ufromfpxl(long double x, int rnd, unsigned int width);
+
+/* totalorder / totalordermag は glibc に関数が無いので IEEE 754 の全順序で実装する。
+   ビット列を単調な符号なし整数へ写す: 負値は反転、正値は符号ビットを立てる。 */
+static inline unsigned long __cc23_ordkey(double v) {
+    union { double d; unsigned long u; } c;
+    c.d = v;
+    return (c.u & 0x8000000000000000UL) ? ~c.u : (c.u | 0x8000000000000000UL);
+}
+static inline unsigned int __cc23_ordkeyf(float v) {
+    union { float f; unsigned int u; } c;
+    c.f = v;
+    return (c.u & 0x80000000U) ? ~c.u : (c.u | 0x80000000U);
+}
+static inline int totalorder(const double* x, const double* y) { return __cc23_ordkey(*x) <= __cc23_ordkey(*y); }
+static inline int totalorderf(const float* x, const float* y) { return __cc23_ordkeyf(*x) <= __cc23_ordkeyf(*y); }
+static inline int totalordermag(const double* x, const double* y) { return __cc23_ordkey(fabs(*x)) <= __cc23_ordkey(fabs(*y)); }
+static inline int totalordermagf(const float* x, const float* y) { return __cc23_ordkeyf(fabsf(*x)) <= __cc23_ordkeyf(fabsf(*y)); }

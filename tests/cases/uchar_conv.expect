@@ -1,0 +1,4 @@
+104 105 105 8 3
+mbrtoc16 1 65
+mbrtoc32 1 65
+c16rtomb 1 Z

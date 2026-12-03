@@ -26,3 +26,11 @@ size_t strspn(const char* s, const char* accept);
 char* strpbrk(const char* s, const char* accept);
 char* strtok(char* s, const char* delim);
 char* strncat(char* dst, const char* src, size_t n);
+
+/* ---- C11/C23 追加分 ---- */
+int strcoll(const char* a, const char* b);
+size_t strxfrm(char* dst, const char* src, size_t n);
+char* strtok_r(char* s, const char* delim, char** saveptr);
+void* memccpy(void* dst, const void* src, int c, size_t n);
+/* C23: 最適化で消されないゼロ埋め */
+void* memset_explicit(void* dst, int c, size_t n);

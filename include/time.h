@@ -40,3 +40,10 @@ size_t strftime(char* buf, size_t max, const char* fmt, const struct tm* tm);
 int timespec_get(struct timespec* ts, int base);
 struct tm* gmtime_r(const time_t* t, struct tm* out);
 struct tm* localtime_r(const time_t* t, struct tm* out);
+
+/* ---- C23 ---- */
+#define TIME_MONOTONIC       2
+#define TIME_ACTIVE          3
+#define TIME_THREAD_ACTIVE   4
+int timespec_getres(struct timespec* ts, int base);
+void tzset(void);

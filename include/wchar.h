@@ -2,6 +2,9 @@
 /* C23 <wchar.h> — ワイド文字列(glibc インターオペラ) */
 #include <stddef.h>
 #include <stdio.h>
+#include <time.h>
+
+typedef unsigned int wint_t;   /* C 標準: wint_t は wchar.h で定義 */
 
 /* Layout used by glibc on Linux x86-64. */
 typedef struct {
@@ -57,3 +60,42 @@ long wcstol(const wchar_t* s, wchar_t** endp, int base);
 long long wcstoll(const wchar_t* s, wchar_t** endp, int base);
 unsigned long wcstoul(const wchar_t* s, wchar_t** endp, int base);
 unsigned long long wcstoull(const wchar_t* s, wchar_t** endp, int base);
+
+/* ---- ワイド文字列の残り ---- */
+wchar_t* wcsncpy(wchar_t* dst, const wchar_t* src, size_t n);
+wchar_t* wcsncat(wchar_t* dst, const wchar_t* src, size_t n);
+int wcsncmp(const wchar_t* a, const wchar_t* b, size_t n);
+size_t wcsnlen(const wchar_t* s, size_t max);
+wchar_t* wcschr(const wchar_t* s, wchar_t c);
+wchar_t* wcsrchr(const wchar_t* s, wchar_t c);
+wchar_t* wcsstr(const wchar_t* hay, const wchar_t* needle);
+wchar_t* wcspbrk(const wchar_t* s, const wchar_t* accept);
+size_t wcsspn(const wchar_t* s, const wchar_t* accept);
+size_t wcscspn(const wchar_t* s, const wchar_t* reject);
+int wcscoll(const wchar_t* a, const wchar_t* b);
+size_t wcsxfrm(wchar_t* dst, const wchar_t* src, size_t n);
+wchar_t* wcsdup(const wchar_t* s);
+long wcstol(const wchar_t* s, wchar_t** endp, int base);
+unsigned long wcstoul(const wchar_t* s, wchar_t** endp, int base);
+long long wcstoll(const wchar_t* s, wchar_t** endp, int base);
+double wcstod(const wchar_t* s, wchar_t** endp);
+float wcstof(const wchar_t* s, wchar_t** endp);
+long double wcstold(const wchar_t* s, wchar_t** endp);
+int wctob(wint_t c);
+wint_t btowc(int c);
+int fwide(FILE* stream, int mode);
+size_t wcsftime(wchar_t* buf, size_t max, const wchar_t* fmt, const struct tm* tm);
+wchar_t* wmemcpy(wchar_t* dst, const wchar_t* src, size_t n);
+wchar_t* wmemmove(wchar_t* dst, const wchar_t* src, size_t n);
+int wmemcmp(const wchar_t* a, const wchar_t* b, size_t n);
+wchar_t* wmemset(wchar_t* s, wchar_t c, size_t n);
+wchar_t* wmemchr(const wchar_t* s, wchar_t c, size_t n);
+size_t wcrtomb(char* s, wchar_t wc, mbstate_t* ps);
+size_t wcsrtombs(char* dst, const wchar_t** src, size_t len, mbstate_t* ps);
+size_t mbsrtowcs(wchar_t* dst, const char** src, size_t len, mbstate_t* ps);
+
+/* ---- ワイド版 printf ---- */
+int fwprintf(FILE* stream, const wchar_t* fmt, ...);
+int swprintf(wchar_t* buf, size_t n, const wchar_t* fmt, ...);
+int vfwprintf(FILE* stream, const wchar_t* fmt, va_list ap);
+int vswprintf(wchar_t* buf, size_t n, const wchar_t* fmt, va_list ap);

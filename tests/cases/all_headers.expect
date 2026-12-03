@@ -1,0 +1,26 @@
+widths 32 64 64 1 8
+max 2147483647 16 9223372036854775807 18446744073709551615
+i64 1234567890123 64 6
+float 15 1 1.500
+pri 0000000000abcdef
+countof 9
+stdbit 4 24 8
+ckd 0 3
+tok hello yes
+memccpy 3
+strcoll 1
+atof 2.50 llabs 7
+lldiv 3 2
+stdio 1
+getres 2
+clock 1
+locale .
+wchar 3 1 99
+fenv 1 0
+thrd 1 1 42
+atomic 5 8
+cplx 2.0 2.0
+math 4.0 2.5
+uchar 65 65
+align 1 8
+bool 1

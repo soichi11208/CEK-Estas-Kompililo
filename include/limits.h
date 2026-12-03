@@ -26,6 +26,23 @@
 #define DBL_DIG 15
 #define INT_DECIMAL_DIG 10
 #define UINT_DECIMAL_DIG 10
-#define CHAR_MAX_C 127
+
+#define MB_LEN_MAX 16
+
+/* C23: 各整数型のビット幅 */
+#define BOOL_WIDTH 1
+#define CHAR_WIDTH 8
+#define SCHAR_WIDTH 8
+#define UCHAR_WIDTH 8
+#define SHRT_WIDTH 16
+#define USHRT_WIDTH 16
+#define INT_WIDTH 32
+#define UINT_WIDTH 32
+#define LONG_WIDTH 64
+#define ULONG_WIDTH 64
+#define LLONG_WIDTH 64
+#define ULLONG_WIDTH 64
 
 #define BITINT_MAXWIDTH 64
+
+/* C23: CHAR_MIN/MAX は符号で変わる(CHAR_MIN は上で定義済み) */

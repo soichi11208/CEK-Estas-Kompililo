@@ -21,3 +21,23 @@ extern int *__errno_location(void);
 #define EINVAL 22
 #define EDOM 33
 #define ERANGE 34
+
+#define E2BIG 7
+#define ENOEXEC 8
+#define ECHILD 10
+#define EFAULT 14
+#define ENOTBLK 15
+#define EBUSY 16
+#define ENOTEMPTY 39
+#define EPIPE 32
+#define ESPIPE 29
+#define EMLINK 31
+#define ENAMETOOLONG 36
+#define EHOSTUNREACH 113
+#define ECONNREFUSED 111
+#define EPROTO 71
+#define EOVERFLOW 75
+#define ENOTSOCK 88
+#define EADDRINUSE 98
+#define ENETUNREACH 101
+#define ETIMEDOUT 110

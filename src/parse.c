@@ -6,6 +6,7 @@
 #include <inttypes.h>
 #include <limits.h>
 #include <errno.h>
+#include <stdlib.h>
 
 static Lexer g_lx;
 static Token g_cur;
@@ -250,6 +251,32 @@ static Expr* mk_call(Expr* fn, Expr** args, int n_args, int line, int col) {
     e->u.call.fn = fn; e->u.call.args = args; e->u.call.n_args = n_args;
     return e;
 }
+// gcc の浮動小数組み込み (__builtin_inf / __builtin_nan 等) を
+// コンパイル時定数のリテラルへ置き換える。math.h の INFINITY/NAN/HUGE_VAL が
+// これらを使うため、静的初期化子でもそのまま定数として扱える。
+static Expr* builtin_float_call(Expr* fn, int line, int col) {
+    if (!fn || fn->kind != NK_IDENT) return NULL;
+    const char* name = fn->u.ident.name;
+    if (strncmp(name, "__builtin_", 10) != 0) return NULL;
+    const char* k = name + 10;
+    bool is_nan;
+    int kind;
+    if (strcmp(k, "nan") == 0 || strcmp(k, "nans") == 0) { is_nan = true; kind = T_DOUBLE; }
+    else if (strcmp(k, "nanf") == 0 || strcmp(k, "nansf") == 0) { is_nan = true; kind = T_FLOAT; }
+    else if (strcmp(k, "nanl") == 0 || strcmp(k, "nansl") == 0) { is_nan = true; kind = T_LONGDOUBLE; }
+    else if (strcmp(k, "inf") == 0 || strcmp(k, "huge_val") == 0) { is_nan = false; kind = T_DOUBLE; }
+    else if (strcmp(k, "inff") == 0 || strcmp(k, "huge_valf") == 0) { is_nan = false; kind = T_FLOAT; }
+    else if (strcmp(k, "infl") == 0 || strcmp(k, "huge_vall") == 0) { is_nan = false; kind = T_LONGDOUBLE; }
+    else return NULL;
+
+    const char* spelling = is_nan ? "nan" : "inf";
+    double dv = strtod(spelling, NULL);
+    Expr* lit = mk_float(dv, line, col);
+    lit->ty = type_make(kind);
+    if (kind == T_LONGDOUBLE) lit->float_ld = strtold(spelling, NULL);
+    return lit;
+}
+
 static Expr* mk_index(Expr* base, Expr* index, int line, int col) {
     Expr* e = xcalloc(1, sizeof(Expr));
     e->kind = NK_INDEX; e->line = line; e->col = col;
@@ -1379,7 +1406,15 @@ static Type* parse_type_inner(bool allow_void) {
         if (n > 2) { diag_error(g_cur.line, g_cur.col, "too many 'long's"); return NULL; }
         bool uns = accept_kw("unsigned");
         if (!uns) { if (accept_kw("signed") || accept_kw("__signed__") || accept_kw("__signed")) uns = false; }
-        if (accept_kw("double")) return type_make(T_LONGDOUBLE);
+        if (accept_kw("double")) {
+            if (accept_kw("_Complex")) {
+                Type* c = type_make(T_COMPLEX);
+                c->elem = type_make(T_LONGDOUBLE);
+                c->size = 32; c->is_signed = true;
+                return c;
+            }
+            return type_make(T_LONGDOUBLE);
+        }
         accept_kw("int");
         if (n == 1) return type_make(uns ? T_ULONG : T_LONG);
         return type_make(uns ? T_ULLONG : T_LLONG);
@@ -1420,7 +1455,9 @@ static Type* parse_type_inner(bool allow_void) {
         else if (accept_kw("float")) base = type_make(T_FLOAT);
         else base = type_make(T_DOUBLE);
         Type* c = type_make(T_COMPLEX);
-        c->elem = base; c->size = 16; c->is_signed = true;
+        c->elem = base;
+        c->size = base->kind == T_LONGDOUBLE ? 32 : (base->kind == T_FLOAT ? 8 : 16);
+        c->is_signed = true;
         return c;
     }
     if (check_kw("typeof") || check_kw("typeof_unqual") || check_kw("__typeof__") || check_kw("__typeof")) {
@@ -2156,7 +2193,9 @@ static Expr* parse_postfix(Expr* e) {
                 }
             }
             expect_punct(")");
-            e = mk_call(e, args, n_args, line, col);
+            Expr* c = mk_call(e, args, n_args, line, col);
+            Expr* b = builtin_float_call(e, line, col);
+            e = b ? b : c;
             continue;
         }
         if (check_punct("[")) {

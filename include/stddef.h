@@ -14,3 +14,9 @@ typedef int wchar_t;
 typedef typeof(nullptr) nullptr_t;
 #endif
 #define unreachable() __builtin_unreachable()
+
+/* 全スカラ型以上の整列を持つ型 (glibc x86-64 と同じ 32 byte / align 16) */
+typedef struct {
+    long long   __max_align_ll;
+    long double __max_align_ld;
+} max_align_t;

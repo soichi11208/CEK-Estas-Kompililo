@@ -52,3 +52,24 @@ int rand_r(unsigned int* seed);
 void srand(unsigned int seed);
 /* C11 */
 void* aligned_alloc(unsigned long alignment, unsigned long size);
+
+/* ---- C11/C23 追加分 ---- */
+double atof(const char* s);
+float strtof(const char* s, char** endp);
+long double strtold(const char* s, char** endp);
+long long llabs(long long x);
+typedef struct { long long quot; long long rem; } lldiv_t;
+lldiv_t lldiv(long long num, long long den);
+int system(const char* cmd);
+#ifndef RAND_MAX
+#define RAND_MAX 2147483647
+#endif
+/* C23: サイズ指定解放とメモリ整列照会 */
+void free_sized(void* ptr, size_t size);
+void free_aligned_sized(void* ptr, size_t alignment, size_t size);
+size_t memalignment(const void* ptr);
+/* C23: 浮動小数 → 文字列 */
+int strfromd(char* str, size_t n, const char* fmt, double fp);
+int strfromf(char* str, size_t n, const char* fmt, float fp);
+int strfroml(char* str, size_t n, const char* fmt, long double fp);
+/* C23: 整数 → 文字列 (xtoa) は規格外のため無し */

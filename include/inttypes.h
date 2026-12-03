@@ -230,3 +230,8 @@ intmax_t strtoimax(const char* s, char** endp, int base);
 uintmax_t strtoumax(const char* s, char** endp, int base);
 intmax_t wcstoimax(const wchar_t* s, wchar_t** endp, int base);
 uintmax_t wcstoumax(const wchar_t* s, wchar_t** endp, int base);
+
+typedef struct { intmax_t quot; intmax_t rem; } imaxdiv_t;
+imaxdiv_t imaxdiv(intmax_t num, intmax_t den);
+intmax_t wcstoimax(const wchar_t* s, wchar_t** endp, int base);
+uintmax_t wcstoumax(const wchar_t* s, wchar_t** endp, int base);
