@@ -1103,6 +1103,40 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         return;
     }
 
+    // --- x87 レジスタ形式 (st(i)) ---
+    if ((strcmp(mn, "fadd") == 0 || strcmp(mn, "fsub") == 0 || strcmp(mn, "fsubr") == 0 ||
+         strcmp(mn, "fmul") == 0 || strcmp(mn, "fdiv") == 0 || strcmp(mn, "fdivr") == 0) &&
+        n >= 1 && o[0].kind == OP_REG && o[0].regclass == RK_ST) {
+        static const struct { const char* nm; int lo; int hi; } op[] = {
+            {"fadd", 0xC0, 0xC0}, {"fmul", 0xC8, 0xC8},
+            {"fsub", 0xE0, 0xE8}, {"fsubr", 0xE8, 0xE0},
+            {"fdiv", 0xF0, 0xF8}, {"fdivr", 0xF8, 0xF0},
+        };
+        int lo = 0, hi = 0;
+        for (int k = 0; k < 6; k++) if (strcmp(mn, op[k].nm) == 0) { lo = op[k].lo; hi = op[k].hi; }
+        if (n == 1 || (o[1].kind == OP_REG && o[1].regclass == RK_ST && o[1].reg == 0)) {
+            i_b(&I, 0xD8); i_b(&I, (unsigned)(lo + o[0].reg));
+        } else {
+            i_b(&I, 0xDC); i_b(&I, (unsigned)(hi + o[1].reg));
+        }
+        i_emit(&I, sec, sizing);
+        return;
+    }
+    if ((strcmp(mn, "faddp") == 0 || strcmp(mn, "fsubp") == 0 || strcmp(mn, "fsubrp") == 0 ||
+         strcmp(mn, "fmulp") == 0 || strcmp(mn, "fdivp") == 0 || strcmp(mn, "fdivrp") == 0)) {
+        int r = 1;
+        if (n >= 2 && o[1].kind == OP_REG && o[1].regclass == RK_ST) r = o[1].reg;
+        else if (n >= 1 && o[0].kind == OP_REG && o[0].regclass == RK_ST) r = o[0].reg;
+        int b2 = 0xC0;
+        if (strcmp(mn, "fsubp") == 0) b2 = 0xE8;
+        else if (strcmp(mn, "fsubrp") == 0) b2 = 0xE0;
+        else if (strcmp(mn, "fdivp") == 0) b2 = 0xF8;
+        else if (strcmp(mn, "fdivrp") == 0) b2 = 0xF0;
+        else if (strcmp(mn, "fmulp") == 0) b2 = 0xC8;
+        i_b(&I, 0xDE); i_b(&I, (unsigned)(b2 + r));
+        i_emit(&I, sec, sizing);
+        return;
+    }
     if (strcmp(mn, "fxch") == 0) {
         int r = (n > 0 && o[0].kind == OP_REG) ? o[0].reg : 1;
         i_b(&I, 0xD9); i_b(&I, (unsigned)(0xC8 + r)); i_emit(&I, sec, sizing); return;

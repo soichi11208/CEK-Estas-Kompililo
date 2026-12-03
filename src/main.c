@@ -196,6 +196,11 @@ static int compile_one(const char* input, const char* output, bool only_asm, boo
 }
 
 // 入力の種別(.c/.i/.s ...)を判定する。リンクに回す拡張子は false。
+static bool is_asm_file(const char* p) {
+    const char* dot = strrchr(p, '.');
+    return dot && (strcmp(dot, ".s") == 0 || strcmp(dot, ".S") == 0);
+}
+
 static bool is_source_file(const char* p) {
     const char* dot = strrchr(p, '.');
     if (!dot) return true;   // 拡張子なしはソース扱い
@@ -205,6 +210,8 @@ static bool is_source_file(const char* p) {
 int main(int argc, char** argv) {
     const char* sources[MAX_SOURCES];
     int n_sources = 0;
+    const char* asm_inputs[MAX_SOURCES];
+    int n_asm = 0;
     // .o/.a と -l/-L/-Wl 等はリンクコマンドへそのまま渡す
     char* passthru[MAX_PASSTHRU];
     int n_pass = 0;
@@ -275,6 +282,9 @@ int main(int argc, char** argv) {
             if (!nowarn && strncmp(argv[i], "-W", 2) != 0)
                 fprintf(stderr, "cc23: warning: ignoring unknown option '%s'\n", argv[i]);
         }
+        else if (is_asm_file(argv[i])) {
+            asm_inputs[n_asm++] = argv[i];
+        }
         else if (is_source_file(argv[i])) {
             if (n_sources < MAX_SOURCES) sources[n_sources++] = argv[i];
         }
@@ -282,7 +292,25 @@ int main(int argc, char** argv) {
             if (n_pass < MAX_PASSTHRU) passthru[n_pass++] = argv[i];
         }
     }
-    if (n_sources == 0 && n_pass == 0) { fprintf(stderr, "cc23: error: no input file\n"); return 1; }
+    if (n_sources == 0 && n_pass == 0 && n_asm == 0) { fprintf(stderr, "cc23: error: no input file\n"); return 1; }
+    // .s 入力: アセンブルする (-o 指定がなければ .o を派生)
+    if (n_asm > 0 && n_sources == 0 && n_pass == 0) {
+        for (int i = 0; i < n_asm; i++) {
+            char out[1024];
+            if (output) snprintf(out, sizeof(out), "%s", output);
+            else {
+                snprintf(out, sizeof(out), "%s", asm_inputs[i]);
+                char* dot = strrchr(out, '.');
+                if (dot) snprintf(dot, sizeof(out) - (size_t)(dot - out), ".o");
+                else snprintf(out + strlen(out), sizeof(out) - strlen(out), ".o");
+            }
+            if (assemble_file(asm_inputs[i], out) != 0 || diag_errors() > 0) {
+                fprintf(stderr, "cc23: error: assembler failed\n");
+                return 1;
+            }
+        }
+        return 0;
+    }
 
     const char* std_version;
     if (strcmp(std_level, "c23") == 0) std_version = "202311L";
