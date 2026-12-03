@@ -15,3 +15,4 @@ void pp_add_define(const char* s);
 void pp_undefine(const char* name);
 void pp_add_system_include_dir(const char* dir);
 void pp_set_nostdinc(int on);
+void pp_set_program_path(const char* path);

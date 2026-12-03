@@ -442,6 +442,7 @@ static int run_driver(DriverOptions* options) {
 }
 
 int main(int argc, char** argv) {
+    pp_set_program_path(argc > 0 ? argv[0] : NULL);
     DriverOptions options = {0};
     options.standard = "c23";
     options.pie = true;

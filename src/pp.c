@@ -1,4 +1,4 @@
-#define _GNU_SOURCE
+#define _XOPEN_SOURCE 700
 
 #include "pp.h"
 #include "ast.h"
@@ -13,6 +13,7 @@
 #include <limits.h>
 #include <errno.h>
 #include <time.h>
+#include <sys/stat.h>
 
 #define PP_MAX_MACROS 1024
 #define PP_MAX_INCLUDE_DEPTH 64
@@ -107,7 +108,7 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
     }
     PpMacro* m = &g_macros[g_n_macros++];
     memset(m, 0, sizeof(*m));
-    strlcpy(m->name, name, sizeof(m->name));
+    snprintf(m->name, sizeof(m->name), "%s", name);
     m->is_function = is_function;
     m->args = args;
     // オブジェクト形式マクロは定義内の自己参照に展開禁止の印を付ける。
@@ -1139,15 +1140,45 @@ static long long eval_if_expr(const char* s, bool* ok, bool* is_unsigned) {
 
 static bool file_exists(const char* path) { return access(path, F_OK) == 0; }
 
+static const char* g_program_path;
+
+void pp_set_program_path(const char* path) { g_program_path = path; }
+
+static char* resolve_program_path(const char* program) {
+    if (!program || !*program) return NULL;
+    if (strchr(program, '/')) return realpath(program, NULL);
+
+    const char* directory = getenv("PATH");
+    if (!directory) return NULL;
+    size_t program_len = strlen(program);
+    for (;;) {
+        const char* end = strchr(directory, ':');
+        size_t dir_len = end ? (size_t)(end - directory) : strlen(directory);
+        char* candidate = xmalloc(dir_len + program_len + 2);
+        memcpy(candidate, directory, dir_len);
+        size_t offset = dir_len;
+        if (dir_len) candidate[offset++] = '/';
+        memcpy(candidate + offset, program, program_len + 1);
+        struct stat info;
+        char* resolved = NULL;
+        if (stat(candidate, &info) == 0 && S_ISREG(info.st_mode) && access(candidate, X_OK) == 0)
+            resolved = realpath(candidate, NULL);
+        free(candidate);
+        if (resolved || !end) return resolved;
+        directory = end + 1;
+    }
+}
+
 static char* exe_dir(void) {
-    char buf[4096];
-    ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
-    if (n < 0) return NULL;
-    buf[n] = '\0';
-    char* slash = strrchr(buf, '/');
-    if (!slash) return NULL;
-    *slash = '\0';
-    return strdup(buf);
+    char* path = resolve_program_path(g_program_path);
+    if (!path) return NULL;
+    char* slash = strrchr(path, '/');
+    if (slash) {
+        *slash = '\0';
+        return path;
+    }
+    free(path);
+    return NULL;
 }
 
 static char** g_isystem_dirs;
