@@ -1,6 +1,8 @@
 #include "codegen_internal.h"
 
 void gen_expr(Expr* e) {
+    bool discard = g_discard_val;
+    g_discard_val = false;
     if (e && e->ty && cplx_ld_elem(e->ty)) {
         gen_expr_cld(e);
         emit("\taddq\t$32, %%rsp");
@@ -13,7 +15,7 @@ void gen_expr(Expr* e) {
     }
     else if (e && e->ty && is_i128_ty(e->ty)) gen_expr_i128(e);
     else if (e && e->ty && is_flt_ty(e->ty)) gen_expr_flt(e);
-    else gen_expr_int(e);
+    else { g_discard_val = discard; gen_expr_int(e); }
 }
 
 static int g_break_label, g_continue_label;

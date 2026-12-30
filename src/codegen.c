@@ -748,8 +748,29 @@ void gen_array_bounds(Type* type, const void* owner) {
 
 static bool expr_simple_imm32(Expr* e, long long* out);
 
+static int find_field_offset_rec(TypeDef* td, const char* name, int base_off) {
+    extern Program g_program;
+    if (!td || !name) return -1;
+    for (int i = 0; i < td->n_fields; i++) {
+        const char* fn = td->fields[i].name;
+        if (fn && strcmp(fn, name) == 0) return base_off + td->fields[i].offset;
+        if (fn && fn[0] == '\0') {
+            Type* sub = td->fields[i].ty;
+            if (sub && (sub->kind == T_STRUCT || sub->kind == T_UNION)) {
+                int sidx = struct_id_of(sub);
+                if (sidx >= 0 && sidx < g_program.n_type_defs) {
+                    int found = find_field_offset_rec(&g_program.type_defs[sidx], name, base_off + td->fields[i].offset);
+                    if (found >= 0) return found;
+                }
+            }
+        }
+    }
+    return -1;
+}
+
 // %rax ← 値のアドレス (lvalue address)
 void gen_addr(Expr* e) {
+    g_discard_val = false;
     switch (e->kind) {
     case NK_IDENT: gen_addr_slot(e->u.ident.name, e->var_slot); return;
     case NK_STR:
@@ -815,25 +836,9 @@ void gen_addr(Expr* e) {
         if (t && (t->kind == T_STRUCT || t->kind == T_UNION)) {
             int idx = struct_id_of(t);
             if (idx >= 0 && idx < g_program.n_type_defs) {
-                TypeDef* td = &g_program.type_defs[idx];
-                for (int i = 0; i < td->n_fields; i++) {
-                    if (strcmp(td->fields[i].name, e->u.field.member) == 0) {
-                        if (td->fields[i].offset) emit("\taddq\t$%d, %%rax", td->fields[i].offset);
-                        return;
-                    }
-                    if (td->fields[i].name && td->fields[i].name[0] == '\0') {
-                        Type* sub = td->fields[i].ty;
-                        if (sub && struct_id_of(sub) >= 0) {
-                            TypeDef* s2 = &g_program.type_defs[sub->struct_id];
-                            for (int k = 0; k < s2->n_fields; k++)
-                                if (strcmp(s2->fields[k].name, e->u.field.member) == 0) {
-                                    int off = td->fields[i].offset + s2->fields[k].offset;
-                                    if (off) emit("\taddq\t$%d, %%rax", off);
-                                    return;
-                                }
-                        }
-                    }
-                }
+                int off = find_field_offset_rec(&g_program.type_defs[idx], e->u.field.member, 0);
+                if (off > 0) emit("\taddq\t$%d, %%rax", off);
+                return;
             }
         }
         return;
@@ -1397,7 +1402,8 @@ void gen_call(Expr* e) {
     bool indirect = fn->kind != NK_IDENT || fn->var_slot > 0;
     // Fast path for direct SysV calls with 0-2 simple integer/pointer args
     if (!g_win64 && !indirect && n <= 2 &&
-        (!e->ty || (e->ty->kind != T_STRUCT && e->ty->kind != T_UNION && !is_cplx_ty(e->ty)))) {
+        (!e->ty || (e->ty->kind != T_STRUCT && e->ty->kind != T_UNION &&
+                    e->ty->kind != T_FLOAT && e->ty->kind != T_LONGDOUBLE && !is_cplx_ty(e->ty)))) {
         const char* callee = fn->u.ident.name;
         if (strncmp(callee, "__builtin_", 10) != 0) {
             bool simple_args = true;
@@ -2555,14 +2561,7 @@ void gen_expr_int(Expr* e) {
                 extern Program g_program;
                 int idx = struct_id_of(bt->elem);
                 if (idx >= 0 && idx < g_program.n_type_defs) {
-                    TypeDef* td = &g_program.type_defs[idx];
-                    int foff = -1;
-                    for (int i = 0; i < td->n_fields; i++) {
-                        if (td->fields[i].name && strcmp(td->fields[i].name, e->u.field.member) == 0) {
-                            foff = td->fields[i].offset;
-                            break;
-                        }
-                    }
+                    int foff = find_field_offset_rec(&g_program.type_defs[idx], e->u.field.member, 0);
                     if (foff >= 0) {
                         const char* breg;
                         if (bv->reg_id > 0) breg = k_reg64[bv->reg_id];
