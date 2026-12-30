@@ -334,8 +334,6 @@ static unsigned parse_cv_qualifiers(void);
 static Type* parse_struct_type(TypeKind kind);
 static Type* parse_struct_body(TypeKind kind, char* name);
 static Type* parse_enum_type(void);
-static bool parse_struct_def(TypeKind kind);
-static bool parse_enum_def(void);
 
 int parse_alignment_specifiers(int alignment) {
     skip_attributes();
@@ -381,13 +379,6 @@ void parse_pointer_qualifiers(Type* pointer) {
     }
 }
 
-static Type* parse_function_pointer_type(Type* result) {
-    Type* type = type_ptr(result);
-    int line = g_cur.line, col = g_cur.col;
-    if (accept_punct("("))
-        type->prototype = parse_params_after_lparen(result, NULL, line, col);
-    return type;
-}
 
 static bool check_punct_next_is_rparen(void) {
     if (g_cur.kind != TK_IDENT) return false;
@@ -939,8 +930,6 @@ static int g_attr_weak;
 static int g_stmt_asm_ok;
 
 // __attribute__((...)) の中に constructor / destructor があるか調べる
-static void scan_attribute_names(void) {
-}
 
 void skip_attributes(void) {
     for (;;) {
@@ -1033,15 +1022,6 @@ void skip_attributes(void) {
     }
 }
 
-static bool parse_struct_def(TypeKind kind) {
-    char* name = NULL;
-    if (g_cur.kind == TK_IDENT) { name = strndup(tok_text(&g_cur), g_cur.len); next_token(); }
-    Type* t = parse_struct_body(kind, name);
-    if (!t) return false;
-    skip_attributes();
-    if (check_punct(";")) { next_token(); return true; }
-    return parse_global_decl_after_type(t, false, false, g_cur.line, g_cur.col, 0);
-}
 
 static Type* parse_struct_type(TypeKind kind) {
     Type* t = type_make(kind);
@@ -1215,12 +1195,6 @@ static Type* parse_enum_type(void) {
     return t;
 }
 
-static bool parse_enum_def(void) {
-    Type* t = parse_enum_type();
-    if (!t) return false;
-    if (check_punct(";")) { next_token(); return true; }
-    return parse_global_decl_after_type(t, false, false, g_cur.line, g_cur.col, 0);
-}
 
 
 static void finish_typedef(Stmt* block, char* name, Type* type, int line, int col) {
@@ -1902,7 +1876,7 @@ Declarator parse_declarator(Type* base) {
         return d;
     }
     d.ty = cur;
-declarator_suffix:
+declarator_suffix: ;
     // 次元: 内側から外側へ組み立てる
     int dims[16]; int ndims = 0; int unsized_from = -1;
     Expr* vla_exprs[16] = {0};
@@ -2112,7 +2086,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         parse_pointer_qualifiers(cur);
     }
     if (t->kind != T_AUTO && g_cur.kind == TK_IDENT) {
-        Lexer save2_lx = g_lx; Token save2_cur = g_cur;
+        Token save2_cur = g_cur;
         char* name = strndup(tok_text(&g_cur), g_cur.len);
         next_token();
         if (check_punct("(")) {

@@ -76,8 +76,6 @@ static void buf_grow(Buf* b, size_t need) {
     b->cap = cap;
 }
 static void buf_u8(Buf* b, unsigned v) { buf_grow(b, 1); b->buf[b->len++] = (char)(v & 0xff); }
-static void buf_u32(Buf* b, uint32_t v) { for (int i = 0; i < 4; i++) buf_u8(b, (unsigned)(v >> (8 * i))); }
-static void buf_u64(Buf* b, uint64_t v) { for (int i = 0; i < 8; i++) buf_u8(b, (unsigned)(v >> (8 * i))); }
 static void buf_bytes(Buf* b, const void* p, size_t n) { buf_grow(b, n); memcpy(b->buf + b->len, p, n); b->len += n; }
 static void buf_zeros(Buf* b, size_t n) { buf_grow(b, n); memset(b->buf + b->len, 0, n); b->len += n; }
 static void buf_pad(Buf* b, size_t align, unsigned fill) {
@@ -112,7 +110,6 @@ static int g_n_relocs, g_cap_relocs;
 static Buf g_sec[SEC_COUNT];
 static int g_sec_align[SEC_COUNT];
 static int g_cur_sec;
-static char g_file_name[256];
 typedef struct { char name[MAX_IDENT]; char target[MAX_IDENT]; } AsmAlias;
 static AsmAlias g_aliases[512];
 static int g_nalias;
@@ -229,10 +226,6 @@ typedef struct {
     int indirect;             // *%reg / *mem
 } Operand;
 
-static const char* gp64[] = { "rax","rcx","rdx","rbx","rsp","rbp","rsi","rdi",
-                              "r8","r9","r10","r11","r12","r13","r14","r15" };
-static const char* gp32[] = { "eax","ecx","edx","ebx","esp","ebp","esi","edi",
-                              "r8d","r9d","r10d","r11d","r12d","r13d","r14d","r15d" };
 static const char* gp16[] = { "ax","cx","dx","bx","sp","bp","si","di",
                               "r8w","r9w","r10w","r11w","r12w","r13w","r14w","r15w" };
 static const char* gp8[]  = { "al","cl","dl","bl","spl","bpl","sil","dil",
@@ -700,11 +693,6 @@ static void emit_vex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv
 }
 
 static int gp_rex(int r) { return r >= 8 ? 1 : 0; }
-
-static void set_size_prefix(Inst* I, int osz, int is_sse_int) {
-    if (osz == 16) i_pre(I, 0x66);
-    (void)is_sse_int;
-}
 
 static int cc_of(const char* name) {
     static const char* ccnames[] = { "o","no","b","ae","e","ne","be","a","s","ns","p","np","l","ge","le","g" };
@@ -2543,12 +2531,6 @@ static int st_add(StrTab* t, const char* s) {
     memcpy(t->data + t->len, s, (size_t)n);
     t->len += n;
     return off;
-}
-
-static int count_relocs_in(int sec) {
-    int c = 0;
-    for (int i = 0; i < g_n_relocs; i++) if (g_relocs[i].section == sec) c++;
-    return c;
 }
 
 static int write_object(const char* path) {

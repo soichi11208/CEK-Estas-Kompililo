@@ -112,7 +112,6 @@ static void push_asm_line(const char* s, int len) {
 
 int g_label_count;
 int g_str_count;
-static int g_frame;   // 現在の関数のフレームサイズ
 int g_sp_depth; // 一時 push で積んだバイト数(call の 16 バイト整列用)
 Type* g_return_ty;
 int g_incoming_frame_slot;
@@ -312,11 +311,10 @@ bool is_x87_ty(Type* t) { return t && t->kind == T_LONGDOUBLE; }
 bool is_cplx_ty(Type* t) { return t && t->kind == T_COMPLEX; }
 bool cplx_float_elem(Type* t) { return t && t->kind == T_COMPLEX && t->elem && t->elem->kind == T_FLOAT; }
 bool cplx_ld_elem(Type* t) { return t && t->kind == T_COMPLEX && t->elem && t->elem->kind == T_LONGDOUBLE; }
-int ty_size(Type* t) { extern int field_size_public(Type*); return field_size_public(t); }
+int ty_size(Type* t) { return field_size_public(t); }
 
 // 整数クラスの小さな集成体は %rax と %rdx で返す。
 bool struct_ret_in_regs(Type* t) {
-    extern Program g_program;
     if (!t) return false;
     if (t->kind != T_STRUCT && t->kind != T_UNION) return false;
     int sz = ty_size(t);
@@ -337,7 +335,6 @@ bool struct_ret_in_regs(Type* t) {
 }
 
 bool ty_is_signed(Type* t) { return t && t->is_signed; }
-static bool type_is_bool(Type* t) { return t && t->kind == T_BOOL; }
 
 VarInfo* var_of(const char* name, int slot) {
     if (slot > 0) {
@@ -365,7 +362,10 @@ static int global_is_preemptible(VarInfo* v) {
 }
 
 const char* k_reg64[10] = { NULL, "rbx", "r12", "r13", "r14", "r15", "r10", "r11", "r8", "r9" };
-static const char* k_reg32[10] = { NULL, "ebx", "r12d", "r13d", "r14d", "r15d", "r10d", "r11d", "r8d", "r9d" };
+const char* k_reg32[10] = { NULL, "ebx", "r12d", "r13d", "r14d", "r15d", "r10d", "r11d", "r8d", "r9d" };
+const char* k_argreg6[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+const char* k_argreg32[6] = { "edi", "esi", "edx", "ecx", "r8d", "r9d" };
+const char* k_win_argreg4[4] = { "rcx", "rdx", "r8", "r9" };
 static const char* k_reg16[10] = { NULL, "bx", "r12w", "r13w", "r14w", "r15w", "r10w", "r11w", "r8w", "r9w" };
 static const char* k_reg8[10]  = { NULL, "bl", "r12b", "r13b", "r14b", "r15b", "r10b", "r11b", "r8b", "r9b" };
 
@@ -425,8 +425,6 @@ void gen_addr_slot(const char* name, int slot) {
         emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
     }
 }
-
-static void gen_addr_ident(const char* name) { gen_addr_slot(name, 0); }
 
 static void normalize_bitint(Type* t, const char* reg) {
     if (!t || t->kind != T_BITINT || t->bit_width == 64) return;
@@ -513,24 +511,6 @@ static const char* sized_reg(const char* r64, int sz, char* buf) {
 }
 
 
-static const char* asm_constraint_reg(const char* cons, int idx, char* buf) {
-    const char* c = cons;
-    while (*c == '=' || *c == '+') c++;
-    if (!strcmp(c, "a")) return "rax";
-    if (!strcmp(c, "d")) return "rdx";
-    if (!strcmp(c, "S")) return "rsi";
-    if (!strcmp(c, "D")) return "rdi";
-    if (!strcmp(c, "c")) return "rcx";
-    if (!strcmp(c, "b")) return "rbx";
-    if (!strcmp(c, "r10")) return "r10";
-    if (!strcmp(c, "r8")) return "r8";
-    if (!strcmp(c, "r9")) return "r9";
-    if (!strcmp(c, "r11")) return "r11";
-    static const char* pool[] = { "r11", "r10", "r8", "r9", "rsi", "rdi", "rcx", "rdx", "rbx" };
-    snprintf(buf, 8, "%s", pool[idx % 9]);
-    return buf;
-}
-
 // 単純な変数のアドレスを指定レジスタへ
 static int gen_addr_into(Expr* e, const char* reg) {
     if (!e || e->kind != NK_IDENT) return 0;
@@ -598,7 +578,7 @@ static void gen_asm(Expr* e) {
         if (is_mem[i]) continue;
         if (c[0] >= '0' && c[0] <= '9') {
             int m = c[0] - '0';
-            if (m < n && !is_mem[m]) snprintf(reg[i], 8, "%s", reg[m]);
+            if (m < n && !is_mem[m]) memcpy(reg[i], reg[m], 8);
         }
     }
     // メモリオペランド用のスクラッチ (pass 2)
@@ -820,7 +800,6 @@ void gen_addr(Expr* e) {
         return;
     }
     case NK_FIELD: {
-        extern Program g_program;
         Type* bt = e->u.field.base->ty;
         if (bt && bt->kind == T_POINTER) {
             gen_expr_int(e->u.field.base);            // p->m : ポインタ値がアドレス
@@ -1254,13 +1233,6 @@ static bool emit_int_cmp_flags(Expr* e, bool* uns_out) {
     else emit("\tcmpq\t%%rcx, %%rax");
     *uns_out = uns;
     return true;
-}
-
-// %rax = 左, %rcx = 右 の比較結果を %rax に 0/1 で
-static void gen_cmp(Op op, bool is_uns) {
-    emit("\tcmpq\t%%rcx, %%rax");
-    emit("\t%s\t%%al", setcc_for(op, is_uns));
-    emit("\tmovzbq\t%%al, %%rax");
 }
 
 // %rax = 左, %rcx = 右 の二項演算(結果は %rax)
@@ -1756,34 +1728,31 @@ void gen_call(Expr* e) {
             else acc += is_x87_ty(argument_types[i]) ? 16 : 8;
         }
     }
-    static const char* argreg[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
-    static const char* argreg32[6] = { "edi", "esi", "edx", "ecx", "r8d", "r9d" };
-    static const char* win_argreg[4] = { "rcx", "rdx", "r8", "r9" };
     for (int i = 0; i < n; i++) {
         int location = locations[i];
         if (location < 0) continue;
         if (g_win64) {
             if (is_i128_ty(argument_types[i])) {
-                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
-                emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, win_argreg[location + 1]);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], k_win_argreg4[location]);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, k_win_argreg4[location + 1]);
             } else if (passes_in_xmm(argument_types[i])) {
                 emit("\tmovq\t%d(%%rsp), %%xmm%d", stage[i], location);
-                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], k_win_argreg4[location]);
             } else {
-                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], k_win_argreg4[location]);
             }
             continue;
         }
         if (is_i128_ty(argument_types[i])) {
-            emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
-            emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, argreg[location + 1]);
+            emit("\tmovq\t%d(%%rsp), %%%s", stage[i], k_argreg6[location]);
+            emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, k_argreg6[location + 1]);
         } else if (passes_in_xmm(argument_types[i])) {
             emit("\tmovq\t%d(%%rsp), %%xmm%d", stage[i], location);
         } else if (proto_nonvar && i < e->u.call.n_parameters && argument_types[i] &&
                    (argument_types[i]->kind == T_INT || argument_types[i]->kind == T_UINT)) {
-            emit("\tmovl\t%d(%%rsp), %%%s", stage[i], argreg32[location]);
+            emit("\tmovl\t%d(%%rsp), %%%s", stage[i], k_argreg32[location]);
         } else {
-            emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
+            emit("\tmovq\t%d(%%rsp), %%%s", stage[i], k_argreg6[location]);
         }
     }
     int shadow = g_win64 ? 32 : 0;
@@ -2736,7 +2705,6 @@ void gen_expr_int(Expr* e) {
             Type* bt = e->u.field.base->ty;
             VarInfo* bv = (bt && bt->kind == T_POINTER) ? simple_local_var(e->u.field.base) : NULL;
             if (bv && bt->elem && (bt->elem->kind == T_STRUCT || bt->elem->kind == T_UNION)) {
-                extern Program g_program;
                 int idx = struct_id_of(bt->elem);
                 if (idx >= 0 && idx < g_program.n_type_defs) {
                     int foff = find_field_offset_rec(&g_program.type_defs[idx], e->u.field.member, 0);

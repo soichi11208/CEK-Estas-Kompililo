@@ -36,7 +36,12 @@ extern int g_va_named_flt;
 extern int g_va_named_stack;
 extern bool g_keep_st0;
 extern bool g_keep_f32;
+extern Program g_program;
 extern const char* k_reg64[10];
+extern const char* k_reg32[10];
+extern const char* k_argreg6[6];
+extern const char* k_argreg32[6];
+extern const char* k_win_argreg4[4];
 extern const char* k_xmm[18];
 extern int g_func_no;
 
@@ -63,6 +68,7 @@ VarInfo* var_of(const char* name, int slot);
 const char* sym_of(VarInfo* v, const char* name);
 void gen_addr_slot(const char* name, int slot);
 void gen_addr(Expr* e);
+int find_field_offset_rec(TypeDef* td, const char* name, int base_off);
 void gen_expr_int(Expr* e);
 bool has_evaluated_array_bound(Type* type);
 void gen_array_size(Type* type, const char* reg);
@@ -93,6 +99,7 @@ void codegen_rodata_finish(void);
 
 // Float / long double / complex / i128 (codegen_ext.c)
 void gen_real_arithmetic(Op op, bool single);
+VarInfo* fp_local_var(Expr* e, TypeKind kind);
 void gen_expr_flt(Expr* e);
 void gen_expr_f32(Expr* e);
 void ld_to_rax_int(Type* t);
@@ -106,6 +113,22 @@ void gen_expr_cplx(Expr* e);
 bool is_i128_ty(Type* t);
 void i128_norm(Type* t);
 void gen_expr_i128(Expr* e);
+
+// Loop optimizations (codegen_loop.c)
+extern Stmt* g_cur_func_body;
+extern int g_cur_caller_reg_mask;
+extern int g_cur_xmm_reg_mask;
+extern int g_cur_rsp_mod16;
+bool has_label_in_stmt(Stmt* s);
+bool expr_has_stmt_or_asm(Expr* e);
+Stmt* unwrap_single_stmt(Stmt* s);
+int try_emit_unrolled_byte_for(Stmt* s);
+int try_emit_avx2_int32_for(Stmt* s);
+int try_emit_avx2_fp_mac_for(Stmt* s);
+int try_emit_avx2_fp_dot_for(Stmt* s);
+bool try_emit_memset_for(Stmt* s, int l_end);
+bool try_emit_avx2_byte_count_for(Stmt* s, int l_end);
+bool try_emit_dot_int32_for(Stmt* s, int l_end);
 
 // Statements / local init / functions (codegen_stmt.c)
 void gen_expr(Expr* e);

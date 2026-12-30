@@ -1,7 +1,5 @@
 #include "codegen_internal.h"
 
-extern int find_field_offset_rec(TypeDef* td, const char* name, int base_off);
-
 static int g_xmm_tmp_depth = 0;
 
 void gen_real_arithmetic(Op op, bool single) {
@@ -300,7 +298,6 @@ static bool emit_fp_index_store(Expr* l, Expr* r, bool single) {
 }
 
 static bool emit_fp_field_load(Expr* e, bool single) {
-    extern Program g_program;
     TypeKind kind = single ? T_FLOAT : T_DOUBLE;
     const char* mov_mn = single ? "movss" : "movsd";
     if (!e || e->kind != NK_FIELD || e->u.field.bit_width != 0 ||

@@ -789,12 +789,6 @@ static bool eaccept_punct(EParser* p, const char* s) {
     return false;
 }
 
-static bool echeck_ident(EParser* p, const char* s) {
-    const ETok* t = ecur(p);
-    if (!t || t->kind != ET_IDENT) return false;
-    return (size_t)t->len == strlen(s) && memcmp(t->text, s, strlen(s)) == 0;
-}
-
 static long long e_eval_primary(EParser* p, bool* ok);
 static long long e_parse_unary(EParser* p, bool* ok);
 static long long e_parse_multiplicative(EParser* p, bool* ok);

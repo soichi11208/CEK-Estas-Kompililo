@@ -1187,7 +1187,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
 
     // 参照の収集 (PLT/COPY/GOT)
-    int need_c = 0;
     int n_relative = 0;
     for (int oi = 0; oi < g_nobj; oi++) {
         Obj* o = &g_obj[oi];
@@ -1238,7 +1237,6 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                     diag_error(0, 0, "undefined reference to '%s'", g->name);
                     continue;
                 }
-                need_c = 1;
                 if (g->is_func && g->plt < 0) g->plt = 0;          // 後で採番
                 else if (!g->is_func && g->copy_off < 0) {
                     if (shared) {
@@ -1437,15 +1435,15 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         }
     }
 
-    int sh_interp = 0, sh_dynstr = 0, sh_dynsym = 0, sh_reladyn = 0, sh_hash = 0;
-    int sh_plt = 0, sh_text = 0, sh_rodata = 0, sh_dynamic = 0, sh_got = 0;
+    int sh_dynstr = 0, sh_dynsym = 0;
+    int sh_text = 0, sh_rodata = 0;
     int sh_data = 0, sh_bss = 0, sh_tdata = 0, sh_tbss = 0, sh_shstr = 0;
     {
         int n = 1;   // 0 は SHT_NULL
-        if (!shared) sh_interp = n++;
-        sh_dynstr = n++; sh_dynsym = n++; sh_reladyn = n++; sh_hash = n++;
-        sh_plt = n++; sh_text = n++; sh_rodata = n++;
-        sh_dynamic = n++; sh_got = n++; sh_data = n++; sh_bss = n++;
+        if (!shared) n++;
+        sh_dynstr = n++; sh_dynsym = n++; n += 2;
+        n++; sh_text = n++; sh_rodata = n++;
+        n += 2; sh_data = n++; sh_bss = n++;
         if (tls_memsz) { sh_tdata = n++; sh_tbss = n++; }
         sh_shstr = n++;
     }

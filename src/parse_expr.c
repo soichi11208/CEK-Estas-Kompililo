@@ -1201,7 +1201,6 @@ static Expr* parse_asm_expr(void) {
         char buf[1024] = {0};
         while (g_cur.kind == TK_STR) {
             size_t used = strlen(buf);
-            size_t len = (size_t)tok_len(&g_cur);
             char piece[512];
             asm_str_content(tok_text(&g_cur), piece, sizeof(piece));
             size_t plen = strlen(piece);

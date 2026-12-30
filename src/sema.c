@@ -348,7 +348,6 @@ static bool is_floating_type(Type* t) {
 }
 #define is_complex_type(t) ((t) && (t)->kind == T_COMPLEX)
 #define is_scalar_type(t) (is_integer_type(t) || is_floating_type(t) || is_complex_type(t) || ((t) && (t)->kind == T_POINTER))
-static bool is_signed_type(Type* t) { return t && t->is_signed; }
 
 static bool type_compatible(Type* a, Type* b) {
     if (!a || !b) return false;
@@ -396,16 +395,6 @@ static Type* ty_cplx(void) {
         g_ty_cplx_cache = t;
     }
     return g_ty_cplx_cache;
-}
-
-static Type* g_ty_charp_cache;
-static Type* ty_charp(void) {
-    if (!g_ty_charp_cache) {
-        Type* t = ast_calloc(1, sizeof(Type));
-        t->kind = T_POINTER; t->size = 8; t->elem = ty_char();
-        g_ty_charp_cache = t;
-    }
-    return g_ty_charp_cache;
 }
 
 static bool is_bitint(Type* t) { return t && t->kind == T_BITINT; }
@@ -981,7 +970,6 @@ static Type* infer(Expr* e) {
         Type* declared = object_type_at(v, e->line, e->col);
         if (!declared) {
             // 関数名は NULL を返し呼び出し側で解決
-            extern FuncInfo* sema_find_func_pub(const char* name);
             if (sema_find_func_pub(e->u.ident.name)) {
                 e->ty = NULL; // 関数ポインタ的(簡易)
                 return e->ty;
@@ -1361,28 +1349,6 @@ static Type* infer(Expr* e) {
         e->ty = ty_int();
         return e->ty;
     }
-}
-
-static bool is_lvalue(Expr* e) {
-    if (!e) return false;
-    if (e->kind == NK_UNARY) return e->u.un.op == OP_DEREF;
-    return e->kind == NK_IDENT || e->kind == NK_INDEX || e->kind == NK_FIELD;
-}
-
-// 定数式評価(リテラル + sizeof)
-static long long const_eval(Expr* e) {
-    if (!e) return 0;
-    if (e->kind == NK_INT) return e->u.int_v;
-    if (e->kind == NK_CHAR) return e->u.char_v;
-    if (e->kind == NK_SIZEOF) {
-        if (e->cast_ty) return field_size_public(e->cast_ty);
-        if (e->u.sizeof_e.e) {
-            Type* t = e->u.sizeof_e.e->ty;
-            return t ? field_size_public(t) : 8;
-        }
-    }
-    if (e->kind == NK_UNARY && e->u.un.op == OP_NEG) return -const_eval(e->u.un.e);
-    return 0;
 }
 
 static void resolve_auto_type(Type* declared, const char* name, Expr* init, int line, int col) {

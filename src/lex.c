@@ -9,8 +9,6 @@ static const unsigned char g_ccls[256] = {
     0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,1,
     0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,
 };
-static bool is_ident_start(int c) { return g_ccls[(unsigned char)c] == 1; }
-static bool is_ident_char(int c) { return g_ccls[(unsigned char)c] != 0; }
 static bool is_digit(int c) { return g_ccls[(unsigned char)c] == 2; }
 static bool is_hexdigit(int c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
