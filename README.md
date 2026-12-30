@@ -21,8 +21,8 @@ It includes a built-in preprocessor, assembler, and linker, allowing it to compi
   - Supports PIE-safe PC-relative `.long symA - symB` relocations
 - **Optimization Pipeline (`-O0`–`-O3` / `-Ofast`)**
   - `-O1`: Constant folding, algebraic simplification, strength reduction, dead code elimination, peephole optimization
-  - `-O2` / `-Os`: Register allocation (up to 9 registers, preferring caller-saved registers and frameless prologues in leaf functions), base-case early-return shrink-wrapping, tail-recursion & associative-accumulator TCO, loop-invariant code motion (LICM), loop inversion + `.p2align 4`, density-based `switch` jump tables
-  - `-O3` / `-Ofast`: AVX2 2x8-int matrix multiplication vectorization (with runtime alias checks), AVX2 32B/iter byte counting (`vpcmpeqb` + `vpmovmskb` + `popcntl`), byte-fill loop lowering to `memset`, 4x unrolled byte-store loops, pointer strength reduction for dot-product loops
+  - `-O2` / `-Os`: Register allocation (up to 9 GP + 8 XMM registers in leaf functions, preferring caller-saved registers and frameless prologues), native 32-bit `float` codegen, FP constant deduplication, inline `fabs`/`sqrt`, base-case early-return shrink-wrapping, tail-recursion & associative-accumulator TCO, loop-invariant code motion (LICM), loop inversion + `.p2align 4`, density-based `switch` jump tables
+  - `-O3` / `-Ofast`: AVX2 2x unrolled vectorization for integer & FP (`float`/`double`) matrix multiplication (with runtime alias checks) and dot-product/sum loops, AVX2 32B/iter byte counting (`vpcmpeqb` + `vpmovmskb` + `popcntl`), byte-fill loop lowering to `memset`, 4x unrolled byte-store loops, pointer strength reduction for dot-product loops, tiny single-`return` leaf `static` function inlining
 
 ---
 
@@ -34,21 +34,26 @@ Environment: x86-64 Linux (AMD Ryzen 9 7900X with AVX2 / `clang 21.0.0`)
 
 | Benchmark | `cek -O3` | `clang -O0` | `clang -O3` | vs `clang -O3` |
 |---|---:|---:|---:|---|
-| `matmul_ikj(256)` | **1.79 ms** | 22.82 ms | 2.26 ms | **1.26x faster** |
-| `sieve_D(5M)` | **3.21 ms** | 30.51 ms | 4.51 ms | **1.40x faster** |
+| `matmul_ikj(256)` | **0.695 ms** | 22.82 ms | 1.587 ms | **2.28x faster** |
+| `matmul_f32(256)` | **0.770 ms** | 14.39 ms | 0.821 ms | **1.07x faster** |
+| `matmul_f64(256)` | **1.362 ms** | 15.05 ms | 1.629 ms | **1.20x faster** |
+| `sieve_D(5M)` | **2.536 ms** | 30.51 ms | 3.409 ms | **1.34x faster** |
+| `dot_f32(4M, rep=8)` | 2.832 ms | 71.48 ms | 2.204 ms | 1.29x |
 | `sieve_C(5M)` | **3.48 ms** | 23.34 ms | 5.81 ms | **1.67x faster** |
 | `matmul_ijk(256)` | **8.35 ms** | 24.02 ms | 9.27 ms | **1.11x faster** |
-| `fib(36)` | **27.65 ms** | 54.83 ms | 29.08 ms | **1.05x faster** |
+| `fib(36)` | **26.71 ms** | 54.83 ms | 28.22 ms | **1.06x faster** |
+| `mandelbrot_f64(512)` | 57.62 ms | 71.45 ms | 23.50 ms | 2.45x |
+| `nbody(500k)` | 66.68 ms | 53.53 ms | 18.14 ms | 3.68x |
 | `sieve_A(5M)` | 6.77 ms | 23.58 ms | 6.51 ms | 1.04x |
 
-### Self-Compilation Speed (all 15 `src/*.c` files → linked executable, 10 runs)
+### Self-Compilation Speed (all 15 `src/*.c` files → linked executable, 5–10 runs)
 
 | Compiler Build | `-O0` (min / median) | `-O3` (min / median) |
 |---|---:|---:|
-| `cek -O3` (self-hosted build) | **18.82 ms** / 20.06 ms | **25.37 ms** / 27.02 ms |
+| `cek -O3` (self-hosted build) | **18.97 ms** / 19.67 ms | **30.41 ms** / 31.04 ms |
 | `cek -O3` (`clang -O3` build) | 13.91 ms / 14.53 ms | 18.88 ms / 20.54 ms |
 
-> **Real-world note (`ggml` pure-C subset, 4 files / 13 quant·dequant·dot kernels, self-hosted `cek -O3` vs `clang -O3`)**: Build speed **104.3 ms vs 2,818.3 ms (27.0× faster)**; runtime speed ~8.10 s vs ~0.48 s (16.7× slower on unvectorized scalar/FP code, **13/13 bit-exact**).
+> **Real-world note (`ggml` pure-C subset, 4 files incl. `ggml.c` / 13 quant·dequant·dot kernels, self-hosted `cek -O3` vs `clang -O3`)**: Build speed **119.4 ms vs 3,303.2 ms (27.7× faster)**; runtime speed **402.3 ms vs 82.9 ms (4.86×**, down from 16.7× before FP optimizations, **13/13 bit-exact**).
 
 ---
 
