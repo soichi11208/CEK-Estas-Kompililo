@@ -118,25 +118,75 @@ static AsmAlias g_aliases[512];
 static int g_nalias;
 
 static int g_asm_errors;
+static int* g_sym_hash;
+static int g_sym_hash_cap;
+
+static uint32_t asm_hash_str(const char* s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) {
+        h ^= (unsigned char)*s;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void asm_sym_hash_rebuild(int new_cap) {
+    free(g_sym_hash);
+    g_sym_hash_cap = new_cap;
+    g_sym_hash = xmalloc(sizeof(int) * (size_t)new_cap);
+    for (int i = 0; i < new_cap; i++) g_sym_hash[i] = -1;
+    uint32_t mask = (uint32_t)(new_cap - 1);
+    for (int i = 0; i < g_n_syms; i++) {
+        uint32_t idx = asm_hash_str(g_syms[i].name) & mask;
+        while (g_sym_hash[idx] >= 0) idx = (idx + 1) & mask;
+        g_sym_hash[idx] = i;
+    }
+}
+
+static void asm_sym_hash_reset(void) {
+    if (!g_sym_hash || g_sym_hash_cap < 4096) {
+        asm_sym_hash_rebuild(4096);
+    } else {
+        for (int i = 0; i < g_sym_hash_cap; i++) g_sym_hash[i] = -1;
+    }
+}
 
 static int find_sym(const char* name) {
-    for (int i = 0; i < g_n_syms; i++)
-        if (strcmp(g_syms[i].name, name) == 0) return i;
+    if (!g_sym_hash) return -1;
+    uint32_t mask = (uint32_t)(g_sym_hash_cap - 1);
+    uint32_t idx = asm_hash_str(name) & mask;
+    while (g_sym_hash[idx] >= 0) {
+        int slot = g_sym_hash[idx];
+        if (strcmp(g_syms[slot].name, name) == 0) return slot;
+        idx = (idx + 1) & mask;
+    }
     return -1;
 }
 static int add_sym(const char* name) {
-    int i = find_sym(name);
-    if (i >= 0) return i;
+    if (!g_sym_hash) asm_sym_hash_reset();
+    uint32_t mask = (uint32_t)(g_sym_hash_cap - 1);
+    uint32_t idx = asm_hash_str(name) & mask;
+    while (g_sym_hash[idx] >= 0) {
+        int slot = g_sym_hash[idx];
+        if (strcmp(g_syms[slot].name, name) == 0) return slot;
+        idx = (idx + 1) & mask;
+    }
     if (g_n_syms >= g_cap_syms) {
-        g_cap_syms = g_cap_syms ? g_cap_syms * 2 : 256;
+        g_cap_syms = g_cap_syms ? g_cap_syms * 2 : 512;
         g_syms = xrealloc(g_syms, sizeof(Sym) * (size_t)g_cap_syms);
     }
-    Sym* s = &g_syms[g_n_syms];
+    int slot = g_n_syms++;
+    Sym* s = &g_syms[slot];
     memset(s, 0, sizeof(*s));
     snprintf(s->name, sizeof(s->name), "%s", name);
     s->section = SEC_UND;
     s->defined = 0;
-    return g_n_syms++;
+    if (g_n_syms * 2 >= g_sym_hash_cap) {
+        asm_sym_hash_rebuild(g_sym_hash_cap * 2);
+    } else {
+        g_sym_hash[idx] = slot;
+    }
+    return slot;
 }
 static void add_reloc(int section, int offset, const char* sym, int type, long long addend) {
     add_sym(sym);   // 未定義シンボルは UND として登録しておく
@@ -145,12 +195,16 @@ static void add_reloc(int section, int offset, const char* sym, int type, long l
         g_relocs = xrealloc(g_relocs, sizeof(Reloc) * (size_t)g_cap_relocs);
     }
     Reloc* r = &g_relocs[g_n_relocs++];
-    memset(r, 0, sizeof(*r));
     r->section = section;
     r->offset = offset;
-    snprintf(r->sym, sizeof(r->sym), "%s", sym);
+    size_t sl = strlen(sym);
+    if (sl >= MAX_IDENT) sl = MAX_IDENT - 1;
+    memcpy(r->sym, sym, sl);
+    r->sym[sl] = '\0';
     r->type = type;
     r->addend = addend;
+    r->resolved = 0;
+    r->value = 0;
 }
 static void as_err(int line, const char* msg) {
     diag_error(line, 0, "assembler: %s", msg);
@@ -186,18 +240,63 @@ static const char* gp8[]  = { "al","cl","dl","bl","spl","bpl","sil","dil",
 static const char* gp8h[] = { "ah","ch","dh","bh" };
 
 static int reg_lookup(const char* name, int* size, int* cls) {
+    char c0 = name[0];
+    if (c0 == 'r') {
+        char c1 = name[1];
+        if (c1 == 'a' && name[2] == 'x' && !name[3]) { *size = 64; *cls = RK_GP; return 0; }
+        if (c1 == 'c' && name[2] == 'x' && !name[3]) { *size = 64; *cls = RK_GP; return 1; }
+        if (c1 == 'd') {
+            if (name[2] == 'x' && !name[3]) { *size = 64; *cls = RK_GP; return 2; }
+            if (name[2] == 'i' && !name[3]) { *size = 64; *cls = RK_GP; return 7; }
+        }
+        if (c1 == 'b') {
+            if (name[2] == 'p' && !name[3]) { *size = 64; *cls = RK_GP; return 5; }
+            if (name[2] == 'x' && !name[3]) { *size = 64; *cls = RK_GP; return 3; }
+        }
+        if (c1 == 's') {
+            if (name[2] == 'p' && !name[3]) { *size = 64; *cls = RK_GP; return 4; }
+            if (name[2] == 'i' && !name[3]) { *size = 64; *cls = RK_GP; return 6; }
+        }
+        if (c1 >= '8' && c1 <= '9') {
+            int r = c1 - '0';
+            if (!name[2]) { *size = 64; *cls = RK_GP; return r; }
+            if (name[2] == 'd' && !name[3]) { *size = 32; *cls = RK_GP; return r; }
+            if (name[2] == 'w' && !name[3]) { *size = 16; *cls = RK_GP; return r; }
+            if (name[2] == 'b' && !name[3]) { *size = 8;  *cls = RK_GP; return r; }
+        }
+        if (c1 == '1' && name[2] >= '0' && name[2] <= '5') {
+            int r = 10 + (name[2] - '0');
+            if (!name[3]) { *size = 64; *cls = RK_GP; return r; }
+            if (name[3] == 'd' && !name[4]) { *size = 32; *cls = RK_GP; return r; }
+            if (name[3] == 'w' && !name[4]) { *size = 16; *cls = RK_GP; return r; }
+            if (name[3] == 'b' && !name[4]) { *size = 8;  *cls = RK_GP; return r; }
+        }
+    } else if (c0 == 'e') {
+        char c1 = name[1];
+        if (c1 == 'a' && name[2] == 'x' && !name[3]) { *size = 32; *cls = RK_GP; return 0; }
+        if (c1 == 'c' && name[2] == 'x' && !name[3]) { *size = 32; *cls = RK_GP; return 1; }
+        if (c1 == 'd') {
+            if (name[2] == 'x' && !name[3]) { *size = 32; *cls = RK_GP; return 2; }
+            if (name[2] == 'i' && !name[3]) { *size = 32; *cls = RK_GP; return 7; }
+        }
+        if (c1 == 'b') {
+            if (name[2] == 'p' && !name[3]) { *size = 32; *cls = RK_GP; return 5; }
+            if (name[2] == 'x' && !name[3]) { *size = 32; *cls = RK_GP; return 3; }
+        }
+        if (c1 == 's') {
+            if (name[2] == 'p' && !name[3]) { *size = 32; *cls = RK_GP; return 4; }
+            if (name[2] == 'i' && !name[3]) { *size = 32; *cls = RK_GP; return 6; }
+        }
+    } else if (c0 == 'x' && name[1] == 'm' && name[2] == 'm') {
+        int n = atoi(name + 3);
+        if (n >= 0 && n < 16) { *size = 128; *cls = RK_XMM; return n; }
+    }
     for (int i = 0; i < 16; i++) {
-        if (strcmp(name, gp64[i]) == 0) { *size = 64; *cls = RK_GP; return i; }
-        if (strcmp(name, gp32[i]) == 0) { *size = 32; *cls = RK_GP; return i; }
         if (strcmp(name, gp16[i]) == 0) { *size = 16; *cls = RK_GP; return i; }
         if (strcmp(name, gp8[i]) == 0)  { *size = 8;  *cls = RK_GP; return i; }
     }
     for (int i = 0; i < 4; i++)
         if (strcmp(name, gp8h[i]) == 0) { *size = 8; *cls = RK_GP; return 4 + i; }
-    if (strncmp(name, "xmm", 3) == 0) {
-        int n = atoi(name + 3);
-        if (n >= 0 && n < 16) { *size = 128; *cls = RK_XMM; return n; }
-    }
     if (strcmp(name, "st") == 0) { *size = 80; *cls = RK_ST; return 0; }
     if (strncmp(name, "st(", 3) == 0) {
         int n = atoi(name + 3);
@@ -211,17 +310,17 @@ static int split_operands(char* s, char** out, int max) {
     int n = 0, depth = 0;
     char* start = s;
     for (char* p = s;; p++) {
-        if (*p == '(' || *p == '[') depth++;
-        else if (*p == ')' || *p == ']') depth--;
-        else if ((*p == ',' && depth == 0) || *p == '\0') {
-            char save = *p;
-            *p = '\0';
+        char ch = *p;
+        if (ch == '(' || ch == '[') depth++;
+        else if (ch == ')' || ch == ']') depth--;
+        else if ((ch == ',' && depth == 0) || ch == '\0') {
             char* q = start;
-            while (*q == ' ' || *q == '\t') q++;
-            char* e = q + strlen(q);
-            while (e > q && (e[-1] == ' ' || e[-1] == '\t')) *--e = '\0';
+            char* e = p;
+            while (q < e && (*q == ' ' || *q == '\t')) q++;
+            while (e > q && (e[-1] == ' ' || e[-1] == '\t')) e--;
+            *e = '\0';
             if (n < max) out[n++] = q;
-            if (save == '\0') break;
+            if (ch == '\0') break;
             start = p + 1;
         }
     }
@@ -237,17 +336,20 @@ static long long parse_imm_str(const char* s, int* ok) {
     unsigned long long v = 0;
     if (s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) {
         s += 2;
-        while (isxdigit((unsigned char)*s)) {
-            int d = isdigit((unsigned char)*s) ? *s - '0' : tolower((unsigned char)*s) - 'a' + 10;
-            v = v * 16 + (unsigned)d;
+        for (;;) {
+            unsigned char c = (unsigned char)*s;
+            if (c >= '0' && c <= '9') v = (v << 4) + (unsigned)(c - '0');
+            else if (c >= 'a' && c <= 'f') v = (v << 4) + (unsigned)(c - 'a' + 10);
+            else if (c >= 'A' && c <= 'F') v = (v << 4) + (unsigned)(c - 'A' + 10);
+            else break;
             s++;
         }
-    } else if (s[0] == '0' && s[1] != '\0' && isdigit((unsigned char)s[1])) {
+    } else if (s[0] == '0' && s[1] >= '0' && s[1] <= '9') {
         s++;
-        while (*s >= '0' && *s <= '7') { v = v * 8 + (unsigned)(*s - '0'); s++; }
+        while (*s >= '0' && *s <= '7') { v = (v << 3) + (unsigned)(*s - '0'); s++; }
     } else {
-        if (!isdigit((unsigned char)*s)) { *ok = 0; return 0; }
-        while (isdigit((unsigned char)*s)) { v = v * 10 + (unsigned)(*s - '0'); s++; }
+        if (*s < '0' || *s > '9') { *ok = 0; return 0; }
+        while (*s >= '0' && *s <= '9') { v = v * 10 + (unsigned)(*s - '0'); s++; }
     }
     while (*s == ' ') s++;
     if (*s != '\0') *ok = 0;
@@ -255,48 +357,48 @@ static long long parse_imm_str(const char* s, int* ok) {
 }
 
 static void parse_operand(const char* text, Operand* o) {
-    memset(o, 0, sizeof(*o));
     o->kind = OP_NONE;
-    o->base = o->index = -1;
-    o->scale = 1;
+    o->reg = 0; o->regclass = 0; o->size = 0; o->imm = 0;
+    o->base = -1; o->index = -1; o->scale = 1; o->disp = 0;
+    o->sym[0] = '\0'; o->modifier[0] = '\0';
+    o->seg = 0; o->rip = 0; o->indirect = 0;
     const char* p = text;
     while (*p == ' ' || *p == '\t') p++;
     if (*p == '\0') return;
 
     if (*p == '*') { o->indirect = 1; p++; }
 
-    if (p[0] == '%' && (p[1] == 'f' || p[1] == 'g') && p[2] == 's' && p[3] == ':') {
-        o->seg = (p[1] == 'f') ? 0x64 : 0x65;
-        p += 4;
-        while (*p == ' ') p++;
-        int ok = 0;
-        long long disp = parse_imm_str(p, &ok);
-        o->kind = OP_MEM;
-        o->base = -1; o->index = -1; o->scale = 1;
-        o->disp = ok ? (int)disp : 0;
-        return;
-    }
     if (*p == '%') {
+        if ((p[1] == 'f' || p[1] == 'g') && p[2] == 's' && p[3] == ':') {
+            o->seg = (p[1] == 'f') ? 0x64 : 0x65;
+            p += 4;
+            while (*p == ' ') p++;
+            int ok = 0;
+            long long disp = parse_imm_str(p, &ok);
+            o->kind = OP_MEM;
+            o->disp = ok ? (int)disp : 0;
+            return;
+        }
         char name[32];
         int n = 0;
         p++;
-        while ((isalnum((unsigned char)*p) || *p == '(' ) && n < 30) {
-            if (*p == '(') {
+        while (*p && n < 30) {
+            unsigned char ch = (unsigned char)*p;
+            if ((ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || (ch >= 'A' && ch <= 'Z')) {
+                name[n++] = (char)ch; p++;
+            } else if (ch == '(') {
                 name[n++] = *p++;
-                while (*p != ')' && *p) name[n++] = *p++;
-                if (*p == ')') name[n++] = *p++;
+                while (*p != ')' && *p && n < 30) name[n++] = *p++;
+                if (*p == ')' && n < 30) name[n++] = *p++;
                 break;
-            }
-            name[n++] = *p++;
+            } else break;
         }
         name[n] = '\0';
         int sz, cls;
         int r = reg_lookup(name, &sz, &cls);
         if (r < 0) { o->kind = OP_NONE; return; }
         o->kind = OP_REG; o->reg = r; o->size = sz; o->regclass = cls;
-        if (*p == '(') {   // %rax(%rbx) の形は無いが念のため
-            o->kind = OP_MEM;
-        }
+        if (*p == '(') o->kind = OP_MEM;
         return;
     }
 
@@ -305,26 +407,24 @@ static void parse_operand(const char* text, Operand* o) {
         int ok = 0;
         long long v = parse_imm_str(p, &ok);
         if (ok) { o->kind = OP_IMM; o->imm = v; return; }
-        char name[MAX_IDENT];
         int n = 0;
-        while (*p && *p != '+' && *p != '-' && *p != ' ' && *p != '\t') name[n++] = *p++;
-        name[n] = '\0';
+        while (*p && *p != '+' && *p != '-' && *p != ' ' && *p != '\t' && n < MAX_IDENT - 1) o->sym[n++] = *p++;
+        o->sym[n] = '\0';
         o->kind = OP_IMM;
         o->imm = 0;
-        snprintf(o->sym, sizeof(o->sym), "%s", name);
         if (*p == '+' || *p == '-') { int ok2; o->imm = parse_imm_str(p, &ok2); }
         return;
     }
 
-    if (isalpha((unsigned char)*p) || *p == '_' || *p == '.') {
-        char name[MAX_IDENT];
-        int n = 0;
+    unsigned char c0 = (unsigned char)*p;
+    if ((c0 >= 'a' && c0 <= 'z') || (c0 >= 'A' && c0 <= 'Z') || c0 == '_' || c0 == '.') {
         int has_paren = 0;
         const char* q = p;
-        while (*q && *q != ' ' && *q != '\t') { if (*q == '(') has_paren = 1; q++; }
+        while (*q && *q != ' ' && *q != '\t') { if (*q == '(') { has_paren = 1; break; } q++; }
         if (!has_paren) {
-            while (*p && *p != ' ' && *p != '\t' && *p != '@' && n < MAX_IDENT - 1) name[n++] = *p++;
-            name[n] = '\0';
+            int n = 0;
+            while (*p && *p != ' ' && *p != '\t' && *p != '@' && n < MAX_IDENT - 1) o->sym[n++] = *p++;
+            o->sym[n] = '\0';
             if (*p == '@') {   // __tls_get_addr@PLT など
                 p++;
                 int mn = 0;
@@ -333,7 +433,6 @@ static void parse_operand(const char* text, Operand* o) {
                 while (*p == ' ' || *p == '\t') p++;
             }
             o->kind = OP_LABEL;
-            snprintf(o->sym, sizeof(o->sym), "%s", name);
             return;
         }
     }
@@ -342,14 +441,13 @@ static void parse_operand(const char* text, Operand* o) {
     o->kind = OP_MEM;
     int ok = 0;
     long long disp = 0;
-    char sym[256] = {0};
-    if (*p == '-' || *p == '+' || isdigit((unsigned char)*p)) {
+    if (*p == '-' || *p == '+' || (*p >= '0' && *p <= '9')) {
         disp = parse_imm_str(p, &ok);
         while (*p && *p != '(') p++;
     } else if (*p != '(') {
         int n = 0;
-        while (*p && *p != '(' && *p != '+' && *p != '-' && *p != ' ' && *p != '@') sym[n++] = *p++;
-        sym[n] = '\0';
+        while (*p && *p != '(' && *p != '+' && *p != '-' && *p != ' ' && *p != '@' && n < MAX_IDENT - 1) o->sym[n++] = *p++;
+        o->sym[n] = '\0';
         if (*p == '@') {
             p++;
             int mn = 0;
@@ -360,13 +458,12 @@ static void parse_operand(const char* text, Operand* o) {
         while (*p && *p != '(') p++;
     }
     o->disp = (int)disp;
-    snprintf(o->sym, sizeof(o->sym), "%s", sym);
     if (*p == '(') {
         p++;
         char rn[32]; int n = 0;
-        while (*p && *p != ')' && *p != ',') rn[n++] = *p++;
+        while (*p && *p != ')' && *p != ',' && n < 31) rn[n++] = *p++;
         rn[n] = '\0';
-        if (strcmp(rn, "%rip") == 0) { o->rip = 1; }
+        if (rn[0] == '%' && rn[1] == 'r' && rn[2] == 'i' && rn[3] == 'p' && !rn[4]) { o->rip = 1; }
         else {
             int sz, cls;
             int r = reg_lookup(rn[0] == '%' ? rn + 1 : rn, &sz, &cls);
@@ -375,18 +472,17 @@ static void parse_operand(const char* text, Operand* o) {
         if (*p == ',') {
             p++;
             n = 0;
-            while (*p && *p != ')' && *p != ',') rn[n++] = *p++;
+            while (*p && *p != ')' && *p != ',' && n < 31) rn[n++] = *p++;
             rn[n] = '\0';
             int sz, cls;
             int r = reg_lookup(rn[0] == '%' ? rn + 1 : rn, &sz, &cls);
             o->index = (r >= 0) ? r : -1;
             if (*p == ',') {
                 p++;
-                char sc[16]; n = 0;
-                while (*p && *p != ')') sc[n++] = *p++;
-                sc[n] = '\0';
-                o->scale = atoi(sc);
-                if (o->scale == 0) o->scale = 1;
+                int scv = 0;
+                while (*p >= '0' && *p <= '9') { scv = scv * 10 + (*p - '0'); p++; }
+                while (*p && *p != ')') p++;
+                o->scale = scv ? scv : 1;
             }
         }
         if (*p == ')') p++;
@@ -423,7 +519,10 @@ static void inst_reloc(Inst* I, int body_off, const char* sym, int type, long lo
     if (I->n_prel >= 4) return;
     PendingReloc* r = &I->prel[I->n_prel++];
     r->body_off = body_off;
-    snprintf(r->sym, sizeof(r->sym), "%s", sym);
+    size_t sl = strlen(sym);
+    if (sl >= MAX_IDENT) sl = MAX_IDENT - 1;
+    memcpy(r->sym, sym, sl);
+    r->sym[sl] = '\0';
     r->type = type;
     r->addend = addend;
 }
@@ -581,13 +680,9 @@ static int cc_of(const char* name) {
 static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, int sizing) {
     Inst I;
     inst_init(&I);
-    char mnalias[32];
-    snprintf(mnalias, sizeof(mnalias), "%s", mn);
-    if (strcmp(mnalias, "callq") == 0) snprintf(mnalias, sizeof(mnalias), "call");
-    else if (strcmp(mnalias, "jmpq") == 0) snprintf(mnalias, sizeof(mnalias), "jmp");
-    else if (strcmp(mnalias, "retq") == 0) snprintf(mnalias, sizeof(mnalias), "ret");
-    else if (strcmp(mnalias, "push") == 0 || strcmp(mnalias, "pop") == 0) { }
-    mn = mnalias;
+    if (mn[0] == 'c' && strcmp(mn, "callq") == 0) mn = "call";
+    else if (mn[0] == 'j' && strcmp(mn, "jmpq") == 0) mn = "jmp";
+    else if (mn[0] == 'r' && strcmp(mn, "retq") == 0) mn = "ret";
     for (int i = 0; i < n; i++) if (o[i].seg) I.seg = o[i].seg;
 
     if (mn[0] == 'j' && strcmp(mn, "jmp") != 0) {
@@ -655,6 +750,17 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     }
     int w = (osz == 64), sz8 = (osz == 8), sz16 = (osz == 16);
 
+    // Fast bypass past rare 0-operand / x87 / port-IO mnemonics for common instructions
+    if (!(base[0] == 'm' && base[1] == 'o' && base[2] == 'v' &&
+          (base[3] == '\0' || base[3] == 'a' || base[3] == 'z' || (base[3] == 's' && base[4] == 'l'))) &&
+        !(base[0] == 'p' && (base[1] == 'u' || base[1] == 'o')) &&
+        !(base[0] == 'l' && base[1] == 'e' && base[2] == 'a' && !base[3]) &&
+        !(base[0] == 'a' && (base[1] == 'd' || base[1] == 'n')) &&
+        !(base[0] == 's' && (base[1] == 'u' || base[1] == 'h' || base[1] == 'a' || base[1] == 'e')) &&
+        !(base[0] == 'c' && (base[1] == 'm' || base[1] == 'a')) &&
+        !(base[0] == 't' && base[1] == 'e') &&
+        !(base[0] == 'j') &&
+        !(base[0] == 'x' && base[1] == 'o')) {
     if (strcmp(base, "ret") == 0) { i_b(&I, 0xC3); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "leave") == 0) { i_b(&I, 0xC9); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "nop") == 0) { i_b(&I, 0x90); i_emit(&I, sec, sizing); return; }
@@ -734,6 +840,7 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
     if (strcmp(mn, "lock") == 0) { i_b(&I, 0xF0); i_emit(&I, sec, sizing); return; }
     if (strcmp(mn, "lodsq") == 0) { I.rex_w = 1; i_b(&I, 0xAD); i_emit(&I, sec, sizing); return; }
     if (strcmp(base, "pause") == 0) { i_b(&I, 0xF3); i_b(&I, 0x90); i_emit(&I, sec, sizing); return; }
+    } /* end rare mnemonic block */
 
     if (strcmp(base, "push") == 0 || strcmp(base, "pop") == 0) {
         int is_push = (base[1] == 'u');
@@ -1193,7 +1300,42 @@ static char* trim(char* s) {
     return s;
 }
 
+typedef struct { int section; int offset; int lbl_id; } LocalFix;
+static int* g_llbl_off;
+static int* g_llbl_sec;
+static int  g_llbl_cap;
+static LocalFix* g_lfix;
+static int  g_n_lfix, g_cap_lfix;
+
+static int parse_local_lbl_id(const char* name) {
+    if (name[0] != '.' || name[1] != 'L' || name[2] < '0' || name[2] > '9') return -1;
+    int id = 0;
+    for (const char* p = name + 2; *p; p++) {
+        if (*p < '0' || *p > '9') return -1;
+        id = id * 10 + (*p - '0');
+    }
+    return id;
+}
+
+static void llbl_ensure(int id) {
+    if (id < g_llbl_cap) return;
+    int ncap = g_llbl_cap ? g_llbl_cap : 1024;
+    while (ncap <= id) ncap *= 2;
+    g_llbl_off = xrealloc(g_llbl_off, sizeof(int) * (size_t)ncap);
+    g_llbl_sec = xrealloc(g_llbl_sec, sizeof(int) * (size_t)ncap);
+    for (int i = g_llbl_cap; i < ncap; i++) { g_llbl_sec[i] = -1; g_llbl_off[i] = 0; }
+    g_llbl_cap = ncap;
+}
+
 static void define_label(const char* name, int line) {
+    int lid = parse_local_lbl_id(name);
+    if (lid >= 0) {
+        llbl_ensure(lid);
+        g_llbl_sec[lid] = g_cur_sec;
+        g_llbl_off[lid] = (int)g_sec[g_cur_sec].len;
+        (void)line;
+        return;
+    }
     int si = add_sym(name);
     if (g_syms[si].defined && g_syms[si].section != SEC_UND) {
         // 既に定義済み (両パスで同じ)
@@ -1392,6 +1534,9 @@ static void rewrite_numeric_labels(char** lines, int nlines) {
             if (*q == ':' && total[d] < 1000) total[d]++;
         }
     }
+    int any_num = 0;
+    for (int d = 0; d < 10; d++) any_num |= total[d];
+    if (!any_num) return;
     int assigned[10] = {0};
     for (int i = 0; i < nlines; i++) {
         char buf[1024];
@@ -1432,37 +1577,253 @@ static void rewrite_numeric_labels(char** lines, int nlines) {
     }
 }
 
+static void emit_fast_disp_rbp(Buf* b, unsigned char rex, unsigned char op, int disp) {
+    unsigned char tmp[8];
+    int k = 0;
+    if (rex) tmp[k++] = rex;
+    tmp[k++] = op;
+    if (disp >= -128 && disp <= 127) {
+        tmp[k++] = 0x45;
+        tmp[k++] = (unsigned char)(disp & 0xff);
+    } else {
+        tmp[k++] = 0x85;
+        uint32_t d = (uint32_t)disp;
+        tmp[k++] = (unsigned char)(d & 0xff);
+        tmp[k++] = (unsigned char)((d >> 8) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 16) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 24) & 0xff);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_rel32(Buf* b, const char* sym, int rel_type) {
+    int off = (int)b->len;
+    int lid = parse_local_lbl_id(sym);
+    if (lid >= 0) {
+        if (lid < g_llbl_cap && g_llbl_sec[lid] == g_cur_sec) {
+            int32_t v = (int32_t)(g_llbl_off[lid] - (off + 4));
+            buf_bytes(b, &v, 4);
+        } else {
+            static const unsigned char z[4] = {0,0,0,0};
+            buf_bytes(b, z, 4);
+            if (g_n_lfix >= g_cap_lfix) {
+                g_cap_lfix = g_cap_lfix ? g_cap_lfix * 2 : 1024;
+                g_lfix = xrealloc(g_lfix, sizeof(LocalFix) * (size_t)g_cap_lfix);
+            }
+            g_lfix[g_n_lfix].section = g_cur_sec;
+            g_lfix[g_n_lfix].offset = off;
+            g_lfix[g_n_lfix].lbl_id = lid;
+            g_n_lfix++;
+        }
+        return;
+    }
+    int si = find_sym(sym);
+    if (si >= 0 && g_syms[si].defined && g_syms[si].section == g_cur_sec) {
+        int32_t v = (int32_t)(g_syms[si].offset - (long long)(off + 4));
+        buf_bytes(b, &v, 4);
+    } else {
+        static const unsigned char z[4] = {0,0,0,0};
+        buf_bytes(b, z, 4);
+        add_reloc(g_cur_sec, off, sym, rel_type, -4);
+    }
+}
+
+static int parse_fast_rbp_disp(const char* p, int* disp_out, const char** rest_out) {
+    int neg = 0;
+    if (*p == '-') { neg = 1; p++; }
+    if (*p < '0' || *p > '9') return 0;
+    long long v = 0;
+    while (*p >= '0' && *p <= '9') { v = v * 10 + (*p - '0'); p++; }
+    if (p[0] != '(' || p[1] != '%' || p[2] != 'r' || p[3] != 'b' || p[4] != 'p' || p[5] != ')') return 0;
+    *disp_out = (int)(neg ? -v : v);
+    *rest_out = p + 6;
+    return 1;
+}
+
+static int is_simple_sym(const char* s) {
+    if (!*s) return 0;
+    for (const char* p = s; *p; p++) {
+        char c = *p;
+        if (c == ' ' || c == '\t' || c == '(' || c == '*' || c == '@' || c == '+' || c == '-' || c == ',') return 0;
+    }
+    return 1;
+}
+
 static void parse_line(char* line, int lineno) {
     char* s = line;
-    // コメント除去
-    char* hash = strchr(s, '#');
-    if (hash) *hash = '\0';
-    s = trim(s);
+    while (*s == ' ' || *s == '\t' || *s == '\r') s++;
+    if (*s == '\0' || *s == '#') return;
+    // 行末コメント・末尾空白を1パスで処理 (コメントなし・ラベルなしが95%)
+    char* p = s;
+    char* first_colon = NULL;
+    while (*p) {
+        if (*p == '#') { *p = '\0'; break; }
+        if (*p == ':' && !first_colon) first_colon = p;
+        p++;
+    }
+    while (p > s && (p[-1] == ' ' || p[-1] == '\t' || p[-1] == '\r' || p[-1] == '\n')) *--p = '\0';
     if (*s == '\0') return;
 
-    // ラベル (行バッファを壊さないようラベル名はコピーする)
-    char* colon = strchr(s, ':');
-    if (colon && (colon == s || colon[-1] != ')')) {
-        char lbl[256];
-        int ln = (int)(colon - s);
-        if (ln > 0 && ln < 255) {
-            memcpy(lbl, s, (size_t)ln); lbl[ln] = '\0';
-            char* t = trim(lbl);
-            if (*t && strchr(t, ' ') == NULL && strchr(t, '\t') == NULL) {
-                define_label(t, lineno);
-                s = trim(colon + 1);
-                if (*s == '\0') return;
-            }
+    // ラベル判定: 最初の ':' より前に空白・タブ・')'・'%' が無ければラベル
+    if (first_colon && first_colon > s && first_colon[-1] != ')') {
+        int is_lbl = 1;
+        for (char* q = s; q < first_colon; q++) {
+            if (*q == ' ' || *q == '\t' || *q == '%' || *q == ',') { is_lbl = 0; break; }
+        }
+        if (is_lbl) {
+            *first_colon = '\0';
+            define_label(s, lineno);
+            s = first_colon + 1;
+            while (*s == ' ' || *s == '\t') s++;
+            if (*s == '\0') return;
         }
     }
     if (*s == '.') { parse_directive(s, lineno); return; }
 
+    // Ultra-fast direct encoding for the most frequent instructions
+    Buf* secb = &g_sec[g_cur_sec];
+    switch (s[0]) {
+    case 'm':
+        if (s[1] == 'o' && s[2] == 'v') {
+            if (s[3] == 'q' && s[4] == '\t') {
+                const char* op = s + 5;
+                if (op[0] == '%' && op[1] == 'r') {
+                    if (strcmp(op, "%rdx, %rax") == 0) { static const unsigned char b[] = {0x48,0x89,0xd0}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "%rax, %rdx") == 0) { static const unsigned char b[] = {0x48,0x89,0xc2}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "%rax, %rcx") == 0) { static const unsigned char b[] = {0x48,0x89,0xc1}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "%rax, %rdi") == 0) { static const unsigned char b[] = {0x48,0x89,0xc7}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "%rax, %rsi") == 0) { static const unsigned char b[] = {0x48,0x89,0xc6}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "%rsp, %rbp") == 0) { static const unsigned char b[] = {0x48,0x89,0xe5}; buf_bytes(secb, b, 3); return; }
+                    if (op[2] == 'a' && op[3] == 'x' && op[4] == ',' && op[5] == ' ') {
+                        int disp; const char* rest;
+                        if (parse_fast_rbp_disp(op + 6, &disp, &rest) && !*rest) {
+                            emit_fast_disp_rbp(secb, 0x48, 0x89, disp); return;
+                        }
+                    }
+                } else if (op[0] == '(' && op[1] == '%') {
+                    if (strcmp(op, "(%rax), %rax") == 0) { static const unsigned char b[] = {0x48,0x8b,0x00}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "(%rax), %rdx") == 0) { static const unsigned char b[] = {0x48,0x8b,0x10}; buf_bytes(secb, b, 3); return; }
+                } else if (op[0] == '-' || (op[0] >= '0' && op[0] <= '9')) {
+                    int disp; const char* rest;
+                    if (parse_fast_rbp_disp(op, &disp, &rest) && strcmp(rest, ", %rax") == 0) {
+                        emit_fast_disp_rbp(secb, 0x48, 0x8b, disp); return;
+                    }
+                } else if (op[0] == '$') {
+                    const char* p2 = op + 1;
+                    int neg = 0; if (*p2 == '-') { neg = 1; p2++; }
+                    if (*p2 >= '0' && *p2 <= '9') {
+                        long long v = 0;
+                        while (*p2 >= '0' && *p2 <= '9') { v = v * 10 + (*p2 - '0'); p2++; }
+                        if (neg) v = -v;
+                        if (v >= -2147483648LL && v <= 2147483647LL && p2[0] == ',' && p2[1] == ' ' && p2[2] == '%' && p2[3] == 'r') {
+                            int reg = -1;
+                            if (p2[4] == 'a' && p2[5] == 'x' && !p2[6]) reg = 0;
+                            else if (p2[4] == 'c' && p2[5] == 'x' && !p2[6]) reg = 1;
+                            else if (p2[4] == 's' && p2[5] == 'i' && !p2[6]) reg = 6;
+                            if (reg >= 0) {
+                                uint32_t imm = (uint32_t)(int32_t)v;
+                                unsigned char b[7] = {0x48, 0xc7, (unsigned char)(0xc0 + reg),
+                                    (unsigned char)(imm), (unsigned char)(imm>>8), (unsigned char)(imm>>16), (unsigned char)(imm>>24)};
+                                buf_bytes(secb, b, 7); return;
+                            }
+                        }
+                    }
+                }
+            } else if (s[3] == 'l' && s[4] == '\t') {
+                const char* op = s + 5;
+                if (strcmp(op, "$0, %eax") == 0) { static const unsigned char b[] = {0xb8,0x00,0x00,0x00,0x00}; buf_bytes(secb, b, 5); return; }
+                if (op[0] == '%' && op[1] == 'e' && op[2] == 'a' && op[3] == 'x' && op[4] == ',' && op[5] == ' ') {
+                    int disp; const char* rest;
+                    if (parse_fast_rbp_disp(op + 6, &disp, &rest) && !*rest) {
+                        emit_fast_disp_rbp(secb, 0, 0x89, disp); return;
+                    }
+                }
+            } else if (s[3] == 's' && s[4] == 'l' && s[5] == 'q' && s[6] == '\t') {
+                const char* op = s + 7;
+                if (strcmp(op, "%eax, %rax") == 0) { static const unsigned char b[] = {0x48,0x63,0xc0}; buf_bytes(secb, b, 3); return; }
+                if (strcmp(op, "(%rax), %rax") == 0) { static const unsigned char b[] = {0x48,0x63,0x00}; buf_bytes(secb, b, 3); return; }
+                if (strcmp(op, "(%rax), %rdx") == 0) { static const unsigned char b[] = {0x48,0x63,0x10}; buf_bytes(secb, b, 3); return; }
+                if (op[0] == '-' || (op[0] >= '0' && op[0] <= '9')) {
+                    int disp; const char* rest;
+                    if (parse_fast_rbp_disp(op, &disp, &rest) && strcmp(rest, ", %rax") == 0) {
+                        emit_fast_disp_rbp(secb, 0x48, 0x63, disp); return;
+                    }
+                }
+            }
+        }
+        break;
+    case 'j':
+        if (s[1] == 'm' && s[2] == 'p' && s[3] == '\t' && is_simple_sym(s + 4)) {
+            buf_u8(secb, 0xe9); emit_fast_rel32(secb, s + 4, R_X86_64_PC32); return;
+        }
+        if (s[1] == 'e' && s[2] == '\t' && is_simple_sym(s + 3)) {
+            static const unsigned char b[] = {0x0f, 0x84}; buf_bytes(secb, b, 2);
+            emit_fast_rel32(secb, s + 3, R_X86_64_PC32); return;
+        }
+        if (s[1] == 'n' && s[2] == 'e' && s[3] == '\t' && is_simple_sym(s + 4)) {
+            static const unsigned char b[] = {0x0f, 0x85}; buf_bytes(secb, b, 2);
+            emit_fast_rel32(secb, s + 4, R_X86_64_PC32); return;
+        }
+        break;
+    case 'c':
+        if (s[1] == 'a' && s[2] == 'l' && s[3] == 'l' && s[4] == '\t' && is_simple_sym(s + 5)) {
+            buf_u8(secb, 0xe8); emit_fast_rel32(secb, s + 5, R_X86_64_PLT32); return;
+        }
+        break;
+    case 'p':
+        if (s[1] == 'u' && strcmp(s, "pushq\t%rax") == 0) { buf_u8(secb, 0x50); return; }
+        if (s[1] == 'u' && strcmp(s, "pushq\t%rbp") == 0) { buf_u8(secb, 0x55); return; }
+        if (s[1] == 'o' && strcmp(s, "popq\t%rax") == 0)  { buf_u8(secb, 0x58); return; }
+        if (s[1] == 'o' && strcmp(s, "popq\t%rbp") == 0)  { buf_u8(secb, 0x5d); return; }
+        if (s[1] == 'o' && strcmp(s, "popq\t%rcx") == 0)  { buf_u8(secb, 0x59); return; }
+        break;
+    case 't':
+        if (strcmp(s, "testq\t%rax, %rax") == 0) { static const unsigned char b[] = {0x48,0x85,0xc0}; buf_bytes(secb, b, 3); return; }
+        break;
+    case 'a':
+        if (strcmp(s, "addq\t$8, %rsp") == 0)  { static const unsigned char b[] = {0x48,0x83,0xc4,0x08}; buf_bytes(secb, b, 4); return; }
+        if (strcmp(s, "addq\t$16, %rsp") == 0) { static const unsigned char b[] = {0x48,0x83,0xc4,0x10}; buf_bytes(secb, b, 4); return; }
+        break;
+    case 's':
+        if (strcmp(s, "subq\t$8, %rsp") == 0)  { static const unsigned char b[] = {0x48,0x83,0xec,0x08}; buf_bytes(secb, b, 4); return; }
+        break;
+    case 'x':
+        if (strcmp(s, "xorl\t%eax, %eax") == 0) { static const unsigned char b[] = {0x31,0xc0}; buf_bytes(secb, b, 2); return; }
+        break;
+    case 'l':
+        if (s[1] == 'e' && s[2] == 'a') {
+            if (s[3] == 'v' && s[4] == 'e' && !s[5]) { buf_u8(secb, 0xc9); return; }
+            if (s[3] == 'q' && s[4] == '\t') {
+                const char* lp = strchr(s + 5, '(');
+                if (lp && lp > s + 5 && strcmp(lp, "(%rip), %rax") == 0) {
+                    char sym[MAX_IDENT];
+                    size_t sl = (size_t)(lp - (s + 5));
+                    if (sl < MAX_IDENT) {
+                        memcpy(sym, s + 5, sl); sym[sl] = '\0';
+                        if (is_simple_sym(sym)) {
+                            static const unsigned char b[] = {0x48, 0x8d, 0x05}; buf_bytes(secb, b, 3);
+                            emit_fast_rel32(secb, sym, R_X86_64_PC32); return;
+                        }
+                    }
+                }
+            }
+        }
+        break;
+    case 'r':
+        if (s[1] == 'e' && s[2] == 't' && !s[3]) { buf_u8(secb, 0xc3); return; }
+        break;
+    default:
+        break;
+    }
+
     // プレフィックス
     int lock = 0, rep = 0;
-    if (strncmp(s, "lock ", 5) == 0) { lock = 1; s = trim(s + 5); }
-    else if (strncmp(s, "rep ", 4) == 0) { rep = 0xF3; s = trim(s + 4); }
-    else if (strncmp(s, "repz ", 5) == 0) { rep = 0xF3; s = trim(s + 5); }
-    else if (strncmp(s, "repnz ", 6) == 0) { rep = 0xF2; s = trim(s + 6); }
+    if (*s == 'l' && strncmp(s, "lock ", 5) == 0) { lock = 1; s += 5; while (*s == ' ' || *s == '\t') s++; }
+    else if (*s == 'r') {
+        if (strncmp(s, "rep ", 4) == 0) { rep = 0xF3; s += 4; while (*s == ' ' || *s == '\t') s++; }
+        else if (strncmp(s, "repz ", 5) == 0) { rep = 0xF3; s += 5; while (*s == ' ' || *s == '\t') s++; }
+        else if (strncmp(s, "repnz ", 6) == 0) { rep = 0xF2; s += 6; while (*s == ' ' || *s == '\t') s++; }
+    }
 
     char* mnem_end = s;
     while (*mnem_end && *mnem_end != ' ' && *mnem_end != '\t') mnem_end++;
@@ -1481,7 +1842,7 @@ static void parse_line(char* line, int lineno) {
 
     if (lock) buf_u8(&g_sec[g_cur_sec], 0xF0);
     if (rep) buf_u8(&g_sec[g_cur_sec], (unsigned)rep);
-    encode_insn(g_cur_sec, mnem, ops, ni, lineno, g_pass == 1);
+    encode_insn(g_cur_sec, mnem, ops, ni, lineno, 0);
 }
 
 typedef struct { char* data; int len, cap; } StrTab;
@@ -1696,36 +2057,213 @@ static int write_object(const char* path) {
     return 0;
 }
 
-int assemble_file(const char* asm_path, const char* obj_path) {
-    FILE* f = fopen(asm_path, "rb");
-    if (!f) { diag_error(0, 0, "cannot open '%s'", asm_path); return 1; }
-    fseek(f, 0, SEEK_END);
-    long sz = ftell(f);
-    fseek(f, 0, SEEK_SET);
-    char* text = xmalloc((size_t)sz + 2);
-    size_t got = fread(text, 1, (size_t)sz, f);
-    text[got] = '\0';
-    fclose(f);
+static void asm_resolve_and_patch(void) {
+    // ローカル整数ラベル (.L<id>) の前方参照を解決する
+    for (int i = 0; i < g_n_lfix; i++) {
+        LocalFix* lf = &g_lfix[i];
+        if (lf->lbl_id >= 0 && lf->lbl_id < g_llbl_cap && g_llbl_sec[lf->lbl_id] == lf->section) {
+            int32_t v = (int32_t)(g_llbl_off[lf->lbl_id] - (lf->offset + 4));
+            memcpy(g_sec[lf->section].buf + lf->offset, &v, 4);
+        }
+    }
+    // .set の別名を解決する
+    for (int i = 0; i < g_nalias; i++) {
+        int ai = find_sym(g_aliases[i].name);
+        int ti = find_sym(g_aliases[i].target);
+        if (ai < 0 || ti < 0) continue;
+        if (!g_syms[ti].defined) continue;
+        g_syms[ai].defined = 1;
+        g_syms[ai].section = g_syms[ti].section;
+        g_syms[ai].offset = g_syms[ti].offset;
+        g_syms[ai].is_func = g_syms[ti].is_func;
+    }
+    // 前方参照だった同一セクション内シンボル参照を直接解決して再配置から取り除く
+    int out_r = 0;
+    for (int i = 0; i < g_n_relocs; i++) {
+        Reloc* r = &g_relocs[i];
+        if (r->type == R_X86_64_PC32 || r->type == R_X86_64_PLT32) {
+            int lid = parse_local_lbl_id(r->sym);
+            if (lid >= 0 && lid < g_llbl_cap && g_llbl_sec[lid] == r->section) {
+                int32_t v = (int32_t)((long long)g_llbl_off[lid] + r->addend - (long long)r->offset);
+                memcpy(g_sec[r->section].buf + r->offset, &v, 4);
+                continue;
+            }
+            int si = find_sym(r->sym);
+            if (si >= 0 && g_syms[si].defined && g_syms[si].section == r->section) {
+                int32_t v = (int32_t)(g_syms[si].offset + r->addend - (long long)r->offset);
+                memcpy(g_sec[r->section].buf + r->offset, &v, 4);
+                continue;
+            }
+        } else if (r->type == R_X86_64_64) {
+            int si = find_sym(r->sym);
+            if (si >= 0 && g_syms[si].defined && g_syms[si].section == r->section) {
+                int64_t val = g_syms[si].offset + r->addend;
+                memcpy(g_sec[r->section].buf + r->offset, &val, 8);
+                continue;
+            }
+        }
+        if (out_r != i) g_relocs[out_r] = *r;
+        out_r++;
+    }
+    g_n_relocs = out_r;
+}
 
+void asm_stream_begin(void) {
     g_n_syms = 0; g_n_relocs = 0; g_cur_sec = SEC_TEXT; g_asm_errors = 0; g_nalias = 0;
+    g_n_lfix = 0;
+    for (int i = 0; i < g_llbl_cap; i++) g_llbl_sec[i] = -1;
+    asm_sym_hash_reset();
     for (int i = 0; i < SEC_COUNT; i++) g_sec_align[i] = 1;
     for (int s = 0; s < SEC_COUNT; s++) { buf_init(&g_sec[s]); }
+    g_pass = 2; g_quiet = 0;
+}
 
-    // 各パスは個別の行バッファを書き換える。
-    int nlines = 0, cap = 1024;
-    char** lines = xmalloc(sizeof(char*) * (size_t)cap);
-    char* work = xmalloc(got + 1);
-    memcpy(work, text, got + 1);
-    // /* ... */ コメントを空白に置き換える (改行は残す)
-    for (size_t i = 0; i + 1 < got; i++) {
-        if (work[i] == '/' && work[i+1] == '*') {
-            work[i] = ' '; work[i+1] = ' ';
-            i += 2;
-            while (i + 1 < got && !(work[i] == '*' && work[i+1] == '/')) {
-                if (work[i] != '\n') work[i] = ' ';
-                i++;
+void asm_stream_bytes(const void* data, size_t n) {
+    buf_bytes(&g_sec[g_cur_sec], data, n);
+}
+
+void asm_stream_u8(unsigned b) {
+    buf_u8(&g_sec[g_cur_sec], b);
+}
+
+void asm_stream_disp_rbp(unsigned char rex, unsigned char op, int disp) {
+    emit_fast_disp_rbp(&g_sec[g_cur_sec], rex, op, disp);
+}
+
+void asm_stream_local_label(int id) {
+    llbl_ensure(id);
+    g_llbl_sec[id] = g_cur_sec;
+    g_llbl_off[id] = (int)g_sec[g_cur_sec].len;
+}
+
+void asm_stream_jmp_local(unsigned char op1, unsigned char op2, int id) {
+    Buf* b = &g_sec[g_cur_sec];
+    if (op2) {
+        unsigned char pfx[2] = { op1, op2 };
+        buf_bytes(b, pfx, 2);
+    } else {
+        buf_u8(b, op1);
+    }
+    int off = (int)b->len;
+    if (id < g_llbl_cap && g_llbl_sec[id] == g_cur_sec) {
+        int32_t v = (int32_t)(g_llbl_off[id] - (off + 4));
+        buf_bytes(b, &v, 4);
+    } else {
+        static const unsigned char z[4] = {0,0,0,0};
+        buf_bytes(b, z, 4);
+        if (g_n_lfix >= g_cap_lfix) {
+            g_cap_lfix = g_cap_lfix ? g_cap_lfix * 2 : 1024;
+            g_lfix = xrealloc(g_lfix, sizeof(LocalFix) * (size_t)g_cap_lfix);
+        }
+        g_lfix[g_n_lfix].section = g_cur_sec;
+        g_lfix[g_n_lfix].offset = off;
+        g_lfix[g_n_lfix].lbl_id = id;
+        g_n_lfix++;
+    }
+}
+
+void asm_stream_call_sym(const char* sym) {
+    Buf* b = &g_sec[g_cur_sec];
+    buf_u8(b, 0xe8);
+    emit_fast_rel32(b, sym, R_X86_64_PLT32);
+}
+
+void asm_stream_mov_imm32_reg(int reg, int imm) {
+    uint32_t u = (uint32_t)imm;
+    unsigned char b[7] = { 0x48, 0xc7, (unsigned char)(0xc0 + reg),
+        (unsigned char)(u), (unsigned char)(u >> 8), (unsigned char)(u >> 16), (unsigned char)(u >> 24) };
+    buf_bytes(&g_sec[g_cur_sec], b, 7);
+}
+
+void asm_stream_cmp_imm32_rax(int imm) {
+    Buf* b = &g_sec[g_cur_sec];
+    if (imm >= -128 && imm <= 127) {
+        unsigned char tmp[4] = { 0x48, 0x83, 0xf8, (unsigned char)(imm & 0xff) };
+        buf_bytes(b, tmp, 4);
+    } else {
+        uint32_t u = (uint32_t)imm;
+        unsigned char tmp[6] = { 0x48, 0x3d,
+            (unsigned char)(u), (unsigned char)(u >> 8), (unsigned char)(u >> 16), (unsigned char)(u >> 24) };
+        buf_bytes(b, tmp, 6);
+    }
+}
+
+static void parse_line_semi(char* ln, int lineno) {
+    if (!strchr(ln, ';')) { parse_line(ln, lineno); return; }
+    char seg[1024];
+    int si = 0;
+    char pend[32] = {0};
+    for (const char* q = ln;; q++) {
+        if (*q == ';' || *q == '\0' || si >= (int)sizeof(seg) - 2) {
+            seg[si] = '\0';
+            const char* t2 = seg;
+            while (*t2 == ' ' || *t2 == '\t') t2++;
+            size_t tl = strlen(t2);
+            while (tl > 0 && (t2[tl-1] == ' ' || t2[tl-1] == '\t')) tl--;
+            int is_pfx = (tl > 0) && (
+                (tl == 4 && strncmp(t2, "lock", 4) == 0) ||
+                (tl == 3 && strncmp(t2, "rep", 3) == 0) ||
+                (tl == 4 && strncmp(t2, "repz", 4) == 0) ||
+                (tl == 5 && strncmp(t2, "repnz", 5) == 0) ||
+                (tl == 6 && strncmp(t2, "data16", 6) == 0) ||
+                (tl == 7 && strncmp(t2, "notrack", 7) == 0));
+            if (is_pfx) {
+                snprintf(pend, sizeof(pend), "%.*s", (int)tl, t2);
+            } else if (tl > 0) {
+                char joined[1088];
+                snprintf(joined, sizeof(joined), "%s%s%s", pend, pend[0] ? " " : "", t2);
+                parse_line(joined, lineno);
+                pend[0] = '\0';
             }
-            if (i + 1 < got) { work[i] = ' '; work[i+1] = ' '; i++; }
+            si = 0;
+            if (*q == '\0') break;
+            continue;
+        }
+        seg[si++] = *q;
+    }
+}
+
+void asm_stream_text_line(char* line) {
+    char* p = line;
+    for (;;) {
+        char* nl = strchr(p, '\n');
+        if (!nl) { parse_line_semi(p, 0); break; }
+        *nl = '\0';
+        parse_line_semi(p, 0);
+        p = nl + 1;
+    }
+}
+
+int asm_stream_finish(const char* obj_path) {
+    asm_resolve_and_patch();
+    g_pass = 0;
+    int rc = 0;
+    if (g_asm_errors == 0 && diag_errors() == 0) rc = write_object(obj_path);
+    for (int s = 0; s < SEC_COUNT; s++) free(g_sec[s].buf);
+    free(g_syms); g_syms = NULL; g_cap_syms = 0;
+    free(g_relocs); g_relocs = NULL; g_cap_relocs = 0;
+    free(g_llbl_off); g_llbl_off = NULL;
+    free(g_llbl_sec); g_llbl_sec = NULL; g_llbl_cap = 0;
+    free(g_lfix); g_lfix = NULL; g_n_lfix = 0; g_cap_lfix = 0;
+    return rc;
+}
+
+int assemble_memory(char* work, size_t got, const char* obj_path) {
+    asm_stream_begin();
+
+    int nlines = 0, cap = 4096;
+    char** lines = xmalloc(sizeof(char*) * (size_t)cap);
+    if (strstr(work, "/*") != NULL) {
+        for (size_t i = 0; i + 1 < got; i++) {
+            if (work[i] == '/' && work[i+1] == '*') {
+                work[i] = ' '; work[i+1] = ' ';
+                i += 2;
+                while (i + 1 < got && !(work[i] == '*' && work[i+1] == '/')) {
+                    if (work[i] != '\n') work[i] = ' ';
+                    i++;
+                }
+                if (i + 1 < got) { work[i] = ' '; work[i+1] = ' '; i++; }
+            }
         }
     }
     char* p = work;
@@ -1743,130 +2281,22 @@ int assemble_file(const char* asm_path, const char* obj_path) {
         for (int i = 0; i < nlines; i++) fprintf(stderr, "ASM %d: %s\n", i + 1, lines[i]);
     }
 
-    // パス1: サイズとラベル位置
-    g_pass = 1; g_quiet = 1;
-    for (int i = 0; i < nlines; i++) {
-        // ';' は文の区切り (GNU as 互換)
-        char* ln = lines[i];
-        if (!strchr(ln, ';')) { parse_line(ln, i + 1); continue; }
-        char seg[1024];
-        int si = 0;
-        char pend[32] = {0};
-        for (const char* q = ln;; q++) {
-            if (*q == ';' || *q == '\0' || si >= (int)sizeof(seg) - 2) {
-                seg[si] = '\0';
-                const char* t2 = seg;
-                while (*t2 == ' ' || *t2 == '\t') t2++;
-                size_t tl = strlen(t2);
-                while (tl > 0 && (t2[tl-1] == ' ' || t2[tl-1] == '\t')) tl--;
-                int is_pfx = (tl > 0) && (
-                    (tl == 4 && strncmp(t2, "lock", 4) == 0) ||
-                    (tl == 3 && strncmp(t2, "rep", 3) == 0) ||
-                    (tl == 4 && strncmp(t2, "repz", 4) == 0) ||
-                    (tl == 5 && strncmp(t2, "repnz", 5) == 0) ||
-                    (tl == 6 && strncmp(t2, "data16", 6) == 0) ||
-                    (tl == 7 && strncmp(t2, "notrack", 7) == 0));
-                if (is_pfx) {
-                    snprintf(pend, sizeof(pend), "%.*s", (int)tl, t2);
-                } else if (tl > 0) {
-                    char joined[1088];
-                    snprintf(joined, sizeof(joined), "%s%s%s", pend, pend[0] ? " " : "", t2);
-                    parse_line(joined, i + 1);
-                    pend[0] = '\0';
-                }
-                si = 0;
-                if (*q == '\0') break;
-                continue;
-            }
-            seg[si++] = *q;
-        }
-    }
-    rewrite_numeric_labels(lines, nlines);
+    for (int i = 0; i < nlines; i++) parse_line_semi(lines[i], i + 1);
+    free(lines);
+    return asm_stream_finish(obj_path);
+}
 
-    // パス2: 命令とデータの出力
-    for (int s = 0; s < SEC_COUNT; s++) g_sec[s].len = 0;
-    g_n_relocs = 0;
-    free(work);
-    work = xmalloc(got + 1);
-    memcpy(work, text, got + 1);
-    for (size_t ci = 0; ci + 1 < got; ci++) {
-        if (work[ci] == '/' && work[ci+1] == '*') {
-            work[ci] = ' '; work[ci+1] = ' ';
-            ci += 2;
-            while (ci + 1 < got && !(work[ci] == '*' && work[ci+1] == '/')) {
-                if (work[ci] != '\n') work[ci] = ' ';
-                ci++;
-            }
-            if (ci + 1 < got) { work[ci] = ' '; work[ci+1] = ' '; ci++; }
-        }
-    }
-    nlines = 0;
-    p = work;
-    while (*p) {
-        char* e = strchr(p, '\n');
-        if (e) *e = '\0';
-        if (nlines >= cap) { cap *= 2; lines = xrealloc(lines, sizeof(char*) * (size_t)cap); }
-        lines[nlines++] = p;
-        if (!e) break;
-        p = e + 1;
-    }
-    g_pass = 2; g_quiet = 0;
-    for (int i = 0; i < nlines; i++) {
-        char* ln = lines[i];
-        if (!strchr(ln, ';')) { parse_line(ln, i + 1); continue; }
-        char seg[1024];
-        int si = 0;
-        char pend[32] = {0};
-        for (const char* q = ln;; q++) {
-            if (*q == ';' || *q == '\0' || si >= (int)sizeof(seg) - 2) {
-                seg[si] = '\0';
-                const char* t2 = seg;
-                while (*t2 == ' ' || *t2 == '\t') t2++;
-                size_t tl = strlen(t2);
-                while (tl > 0 && (t2[tl-1] == ' ' || t2[tl-1] == '\t')) tl--;
-                int is_pfx = (tl > 0) && (
-                    (tl == 4 && strncmp(t2, "lock", 4) == 0) ||
-                    (tl == 3 && strncmp(t2, "rep", 3) == 0) ||
-                    (tl == 4 && strncmp(t2, "repz", 4) == 0) ||
-                    (tl == 5 && strncmp(t2, "repnz", 5) == 0) ||
-                    (tl == 6 && strncmp(t2, "data16", 6) == 0) ||
-                    (tl == 7 && strncmp(t2, "notrack", 7) == 0));
-                if (is_pfx) {
-                    snprintf(pend, sizeof(pend), "%.*s", (int)tl, t2);
-                } else if (tl > 0) {
-                    char joined[1088];
-                    snprintf(joined, sizeof(joined), "%s%s%s", pend, pend[0] ? " " : "", t2);
-                    parse_line(joined, i + 1);
-                    pend[0] = '\0';
-                }
-                si = 0;
-                if (*q == '\0') break;
-                continue;
-            }
-            seg[si++] = *q;
-        }
-    }
-
-    // .set の別名を解決する (パス2 の後)
-    for (int i = 0; i < g_nalias; i++) {
-        int ai = find_sym(g_aliases[i].name);
-        int ti = find_sym(g_aliases[i].target);
-        if (ai < 0 || ti < 0) continue;
-        if (!g_syms[ti].defined) continue;
-        g_syms[ai].defined = 1;
-        g_syms[ai].section = g_syms[ti].section;
-        g_syms[ai].offset = g_syms[ti].offset;
-        g_syms[ai].is_func = g_syms[ti].is_func;
-    }
-    g_pass = 0;
-    free(work);
-
-    int rc = 0;
-    if (g_asm_errors == 0 && diag_errors() == 0) rc = write_object(obj_path);
-
-    free(lines); free(text);
-    for (int s = 0; s < SEC_COUNT; s++) free(g_sec[s].buf);
-    free(g_syms); g_syms = NULL; g_cap_syms = 0;
-    free(g_relocs); g_relocs = NULL; g_cap_relocs = 0;
+int assemble_file(const char* asm_path, const char* obj_path) {
+    FILE* f = fopen(asm_path, "rb");
+    if (!f) { diag_error(0, 0, "cannot open '%s'", asm_path); return 1; }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    char* text = xmalloc((size_t)sz + 2);
+    size_t got = fread(text, 1, (size_t)sz, f);
+    text[got] = '\0';
+    fclose(f);
+    int rc = assemble_memory(text, got, obj_path);
+    free(text);
     return rc;
 }

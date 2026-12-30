@@ -7,3 +7,6 @@ void link_set_pie(int on);
 void link_set_shared(int on);
 void link_set_prefer_static(int on);
 void link_set_win64(int on);
+int  link_preload_begin(int n_objs);
+int  link_preload_object_at(int idx, const char* path);
+void link_preload_abort(void);

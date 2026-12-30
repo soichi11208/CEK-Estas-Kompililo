@@ -12,6 +12,7 @@ extern bool g_lex_c23;   // C23 の数値リテラル拡張を受理するか(-s
 
 void   lex_init(Lexer* lx, const char* source);
 Token  lex_next(Lexer* lx);
+void   lex_next_into(Lexer* lx, Token* out);
 
 int unescape_char(const char* p, int* advance);
 unsigned decode_utf8(const char* p, int* advance);

@@ -19,6 +19,7 @@ typedef struct {
     int align;
     int offset; // ローカルは %rbp オフセット(負)
     int slot_id; // 翻訳単位内で一意
+    int reg_id;  // 0 = スタック, 1..5 = rbx/r12/r13/r14/r15 (-O2 レジスタ割当)
     bool is_global;
     bool is_thread_local;
     char* asm_name; // static ローカルの実シンボル名(NULL なら name を使う)

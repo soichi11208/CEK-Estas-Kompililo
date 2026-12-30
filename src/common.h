@@ -26,14 +26,14 @@ typedef struct {
     TokKind kind;
     int line;
     int col;
-    const char* start; // NULL なら text 使用
+    const char* start;
     int len;
-    char text[MAX_TOK]; // 正規化テキスト(start 非NULL ならそちら優先)
+    unsigned char punct; // 1-char TK_PUNCT: ASCII code; multi-char: 128+; non-punct: 0
 } Token;
 
-static inline const char* tok_text(const Token* t) { return t->start ? t->start : t->text; }
-static inline int tok_len(const Token* t) { return t->start ? t->len : (int)strlen(t->text); }
-static inline int tok_is(const Token* t, const char* s) { return tok_len(t) == (int)strlen(s) && memcmp(tok_text(t), s, strlen(s)) == 0; }
+static inline const char* tok_text(const Token* t) { return t->start ? t->start : ""; }
+static inline int tok_len(const Token* t) { return t->len; }
+static inline int tok_is(const Token* t, const char* s) { int l = (int)strlen(s); return t->len == l && memcmp(t->start, s, (size_t)l) == 0; }
 
 #define DIAG_MAX_ERRORS 50
 void diag_init(const char* filename, const char* source);

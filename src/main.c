@@ -177,34 +177,48 @@ static int compile_one(const char* input, const char* output, bool only_asm,
 
     if (options->opt_level > 0) optimize_program(prog, options->opt_level);
 
-    char directory[] = "/tmp/cek-asm.XXXXXX";
-    char intermediate[64];
-    const char* asm_path = output;
-    if (!only_asm) {
-        if (!make_temporary_directory(directory)) {
-            free(pre_src);
-            free(expanded);
-            return 1;
+    int rc = 0;
+    if (!only_asm && !options->system_tools && options->opt_level == 0) {
+        if (codegen_emit_obj(prog, output) != 0 || diag_errors() > 0) {
+            fprintf(stderr, "cek: error: codegen/assembler failed\n");
+            rc = 1;
         }
-        snprintf(intermediate, sizeof(intermediate), "%s/input.s", directory);
-        asm_path = intermediate;
-    }
-
-    int rc = codegen_emit(prog, asm_path);
-    if (rc != 0) {
-        rc = 1;
-    } else if (!only_asm) {
-        if (options->system_tools) {
-            rc = assemble_with_system_tools(asm_path, output);
-            if (rc != 0) fprintf(stderr, "cek: error: assembler failed (exit %d)\n", rc);
-        } else if (assemble_file(asm_path, output) != 0 || diag_errors() > 0) {
+    } else if (!only_asm && !options->system_tools) {
+        char* asm_buf = NULL;
+        size_t asm_len = 0;
+        rc = codegen_emit_mem(prog, &asm_buf, &asm_len);
+        if (rc != 0) {
+            rc = 1;
+        } else if (assemble_memory(asm_buf, asm_len, output) != 0 || diag_errors() > 0) {
             fprintf(stderr, "cek: error: assembler failed\n");
             rc = 1;
         }
-    }
-    if (!only_asm) {
-        unlink(asm_path);
-        rmdir(directory);
+        free(asm_buf);
+    } else {
+        char directory[] = "/tmp/cek-asm.XXXXXX";
+        char intermediate[64];
+        const char* asm_path = output;
+        if (!only_asm) {
+            if (!make_temporary_directory(directory)) {
+                free(pre_src);
+                free(expanded);
+                return 1;
+            }
+            snprintf(intermediate, sizeof(intermediate), "%s/input.s", directory);
+            asm_path = intermediate;
+        }
+
+        rc = codegen_emit(prog, asm_path);
+        if (rc != 0) {
+            rc = 1;
+        } else if (!only_asm) {
+            rc = assemble_with_system_tools(asm_path, output);
+            if (rc != 0) fprintf(stderr, "cek: error: assembler failed (exit %d)\n", rc);
+        }
+        if (!only_asm) {
+            unlink(asm_path);
+            rmdir(directory);
+        }
     }
     free(pre_src);
     free(expanded);
@@ -445,17 +459,101 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
     if (!make_temporary_directory(directory)) return 1;
     char objects[MAX_SOURCES][64];
     char* inputs[MAX_SOURCES + MAX_PASSTHRU];
-    int compiled = 0;
-    while (compiled < options->source_count) {
-        char* object = objects[compiled];
-        snprintf(object, sizeof(objects[compiled]), "%s/%d.o", directory, compiled);
-        if (compile_in_child(options->sources[compiled], object, false, standard, options) != 0) {
-            for (int i = 0; i <= compiled; i++) unlink(objects[i]);
-            rmdir(directory);
-            return 1;
-        }
-        inputs[compiled++] = object;
+    pid_t pids[MAX_SOURCES];
+    int nsrc = options->source_count;
+    int max_jobs = 16;
+    int failed = 0;
+    for (int i = 0; i < nsrc; i++) {
+        snprintf(objects[i], sizeof(objects[i]), "%s/%d.o", directory, i);
+        inputs[i] = objects[i];
+        pids[i] = -1;
     }
+    // Sort compilation order by file size descending so the heaviest files start first,
+    // and let the parent compile a medium/light file after launching all heavy children.
+    int order[MAX_SOURCES];
+    long sizes[MAX_SOURCES];
+    for (int i = 0; i < nsrc; i++) {
+        order[i] = i;
+        sizes[i] = 0;
+        FILE* f = fopen(options->sources[i], "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END);
+            sizes[i] = ftell(f);
+            fclose(f);
+        }
+    }
+    for (int i = 1; i < nsrc; i++) {
+        int oi = order[i];
+        long si = sizes[oi];
+        int j = i - 1;
+        while (j >= 0 && sizes[order[j]] < si) {
+            order[j + 1] = order[j];
+            j--;
+        }
+        order[j + 1] = oi;
+    }
+    int parent_idx = (nsrc > 1) ? order[nsrc - 1] : 0;
+    int n_children = 0;
+    int child_idx[MAX_SOURCES];
+    for (int oi = 0; oi < nsrc; oi++) {
+        int i = order[oi];
+        if (i == parent_idx) continue;
+        if (n_children >= max_jobs) {
+            int rc = wait_for_child(pids[child_idx[0]]);
+            if (rc != 0) failed = 1;
+            for (int k = 1; k < n_children; k++) child_idx[k - 1] = child_idx[k];
+            n_children--;
+        }
+        pid_t pid = fork();
+        if (pid < 0) {
+            fprintf(stderr, "cek: error: cannot start compiler process: %s\n", strerror(errno));
+            failed = 1;
+            break;
+        }
+        if (pid == 0) _exit(compile_one(options->sources[i], objects[i], false, standard, options));
+        pids[i] = pid;
+        child_idx[n_children++] = i;
+    }
+    bool preload = !failed && !options->system_tools && nsrc > 0;
+    if (!failed && nsrc > 0) {
+        if (compile_one(options->sources[parent_idx], objects[parent_idx], false, standard, options) != 0)
+            failed = 1;
+    }
+    if (preload && !failed) {
+        if (link_preload_begin(nsrc)) {
+            if (link_preload_object_at(parent_idx, objects[parent_idx]) != 0) failed = 1;
+            unlink(objects[parent_idx]);
+        } else {
+            preload = false;
+        }
+    }
+    int remaining = n_children;
+    while (remaining > 0) {
+        int st = 0;
+        pid_t done = waitpid(-1, &st, 0);
+        if (done < 0) { failed = 1; break; }
+        int child_rc = (WIFEXITED(st) && WEXITSTATUS(st) == 0) ? 0 : 1;
+        if (child_rc != 0) failed = 1;
+        for (int k = 0; k < n_children; k++) {
+            int idx = child_idx[k];
+            if (idx >= 0 && pids[idx] == done) {
+                if (preload && !failed) {
+                    if (link_preload_object_at(idx, objects[idx]) != 0) failed = 1;
+                    unlink(objects[idx]);
+                }
+                child_idx[k] = -1;
+                remaining--;
+                break;
+            }
+        }
+    }
+    if (failed) {
+        if (preload) link_preload_abort();
+        for (int i = 0; i < nsrc; i++) unlink(objects[i]);
+        rmdir(directory);
+        return 1;
+    }
+    int compiled = nsrc;
 
     int input_count = compiled;
     for (int i = 0; i < options->link_argument_count; i++) {
@@ -464,7 +562,9 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
             inputs[input_count++] = argument;
     }
     int rc = link_inputs(options->output ? options->output : "a.out", inputs, input_count, options);
-    for (int i = 0; i < compiled; i++) unlink(objects[i]);
+    if (!preload) {
+        for (int i = 0; i < compiled; i++) unlink(objects[i]);
+    }
     rmdir(directory);
     if (rc != 0) fprintf(stderr, "cek: error: linker failed (exit %d)\n", rc);
     return rc;

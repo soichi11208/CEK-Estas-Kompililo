@@ -3,8 +3,9 @@ project('cek', 'c',
   default_options: ['c_std=c11', 'warning_level=2', 'werror=false'])
 
 sources = files(
-  'src/main.c', 'src/lex.c', 'src/parse.c', 'src/sema.c',
-  'src/opt.c', 'src/codegen.c', 'src/diag.c', 'src/pp.c', 'src/common.c',
+  'src/main.c', 'src/lex.c', 'src/parse.c', 'src/parse_expr.c', 'src/sema.c',
+  'src/opt.c', 'src/codegen.c', 'src/codegen_const.c', 'src/codegen_ext.c', 'src/codegen_stmt.c',
+  'src/diag.c', 'src/pp.c', 'src/common.c',
   'src/asm.c', 'src/link.c',
 )
 libm = meson.get_compiler('c').find_library('m')

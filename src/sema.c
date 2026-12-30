@@ -21,14 +21,51 @@ static FuncInfo* g_funcs;
 static int g_funcs_cap;
 static int g_n_funcs;
 
-static FuncInfo* func_add(void) {
+#define SEMA_VAR_HASH_SZ 4096
+#define SEMA_FUNC_HASH_SZ 2048
+static int g_var_head[SEMA_VAR_HASH_SZ];
+static int g_var_prev[MAX_VARS];
+static uint16_t g_var_bucket[MAX_VARS];
+static int g_func_head[SEMA_FUNC_HASH_SZ];
+static int* g_func_prev;
+static bool g_sema_hash_ready;
+
+static uint32_t sema_hash_str(const char* s) {
+    uint32_t h = 2166136261u;
+    while (*s) { h ^= (unsigned char)*s++; h *= 16777619u; }
+    return h;
+}
+
+static void sema_hash_init_if_needed(void) {
+    if (g_sema_hash_ready) return;
+    for (int i = 0; i < SEMA_VAR_HASH_SZ; i++) g_var_head[i] = -1;
+    for (int i = 0; i < SEMA_FUNC_HASH_SZ; i++) g_func_head[i] = -1;
+    g_sema_hash_ready = true;
+}
+
+static void sema_var_hash_push(int idx, const char* name) {
+    sema_hash_init_if_needed();
+    uint32_t b = sema_hash_str(name) & (SEMA_VAR_HASH_SZ - 1);
+    g_var_bucket[idx] = (uint16_t)b;
+    g_var_prev[idx] = g_var_head[b];
+    g_var_head[b] = idx;
+}
+
+static FuncInfo* func_add(char* name) {
+    sema_hash_init_if_needed();
     if (g_n_funcs >= g_funcs_cap) {
         int cap = g_funcs_cap ? g_funcs_cap * 2 : MAX_FUNCS;
         g_funcs = xrealloc(g_funcs, sizeof(FuncInfo) * (size_t)cap);
+        g_func_prev = xrealloc(g_func_prev, sizeof(int) * (size_t)cap);
         g_funcs_cap = cap;
     }
-    FuncInfo* f = &g_funcs[g_n_funcs++];
+    int idx = g_n_funcs++;
+    FuncInfo* f = &g_funcs[idx];
     memset(f, 0, sizeof(*f));
+    f->name = name;
+    uint32_t b = sema_hash_str(name) & (SEMA_FUNC_HASH_SZ - 1);
+    g_func_prev[idx] = g_func_head[b];
+    g_func_head[b] = idx;
     return f;
 }
 
@@ -54,10 +91,12 @@ static int align_up(int x, int a) { return (x + a - 1) & ~(a - 1); }
 
 static VarInfo* var_add_local(char* name, Type* ty, int alignment) {
     if (g_n_vars >= MAX_VARS) { diag_error(0, 0, "too many variables"); return NULL; }
-    VarInfo* v = &g_vars[g_n_vars++];
+    int idx = g_n_vars++;
+    VarInfo* v = &g_vars[idx];
     if (g_n_vars > g_n_vars_max) g_n_vars_max = g_n_vars;
     memset(v, 0, sizeof(*v));
     v->name = name;
+    sema_var_hash_push(idx, name);
     v->ty = ty;
     v->is_global = false;
     int sz = field_size_public(ty);
@@ -85,17 +124,17 @@ static VarInfo* var_add_local(char* name, Type* ty, int alignment) {
 // static ローカル: スコープはローカル、実体は静的領域(シンボル参照)
 // g_all にコピー済みの VarInfo を最新化する (codegen は g_all を参照する)
 static void sema_sync_all(VarInfo* v) {
-    for (int i = 0; i < g_n_all; i++) {
-        if (g_all[i].slot_id == v->slot_id) { g_all[i] = *v; return; }
-    }
+    if (v->slot_id >= 0 && v->slot_id < g_n_all) g_all[v->slot_id] = *v;
 }
 
 static VarInfo* var_add_static(char* name, Type* ty, char* asm_name) {
     if (g_n_vars >= MAX_VARS) { diag_error(0, 0, "too many variables"); return NULL; }
-    VarInfo* v = &g_vars[g_n_vars++];
+    int idx = g_n_vars++;
+    VarInfo* v = &g_vars[idx];
     if (g_n_vars > g_n_vars_max) g_n_vars_max = g_n_vars;
     memset(v, 0, sizeof(*v));
     v->name = name;
+    sema_var_hash_push(idx, name);
     v->ty = ty;
     v->is_global = true;
     v->asm_name = asm_name;
@@ -114,10 +153,12 @@ static VarInfo* var_add_static(char* name, Type* ty, char* asm_name) {
 
 static VarInfo* var_add_global(char* name, Type* ty) {
     if (g_n_globals >= MAX_VARS) { diag_error(0, 0, "too many globals"); return NULL; }
-    VarInfo* v = &g_vars[g_n_globals++];
+    int idx = g_n_globals++;
+    VarInfo* v = &g_vars[idx];
     memset(v, 0, sizeof(*v));
     if (g_n_vars < g_n_globals) g_n_vars = g_n_globals;   // グローバルは低位スロット
     v->name = name;
+    sema_var_hash_push(idx, name);
     v->ty = ty;
     v->is_global = true;
     v->size = field_size_public(ty);
@@ -133,12 +174,16 @@ static VarInfo* var_add_global(char* name, Type* ty) {
 }
 
 VarInfo* sema_find_local(const char* name) {
-    for (int i = g_n_vars - 1; i >= g_n_globals; i--)
+    if (!g_sema_hash_ready || g_n_vars <= g_n_globals) return NULL;
+    uint32_t b = sema_hash_str(name) & (SEMA_VAR_HASH_SZ - 1);
+    for (int i = g_var_head[b]; i >= g_n_globals; i = g_var_prev[i])
         if (strcmp(g_vars[i].name, name) == 0) return &g_vars[i];
     return NULL;
 }
 int sema_var_index(const char* name) {
-    for (int i = g_n_vars - 1; i >= 0; i--)
+    if (!g_sema_hash_ready) return -1;
+    uint32_t b = sema_hash_str(name) & (SEMA_VAR_HASH_SZ - 1);
+    for (int i = g_var_head[b]; i >= 0; i = g_var_prev[i])
         if (strcmp(g_vars[i].name, name) == 0) return g_vars[i].slot_id;
     return -1;
 }
@@ -148,14 +193,20 @@ VarInfo* sema_var_at(int idx) {
 }
 
 static VarInfo* find_file_object(const char* name) {
-    for (int i = g_n_globals - 1; i >= 0; i--)
-        if (strcmp(g_vars[i].name, name) == 0) return &g_vars[i];
+    if (!g_sema_hash_ready) return NULL;
+    uint32_t b = sema_hash_str(name) & (SEMA_VAR_HASH_SZ - 1);
+    for (int i = g_var_head[b]; i >= 0; i = g_var_prev[i]) {
+        if (i < g_n_globals && strcmp(g_vars[i].name, name) == 0) return &g_vars[i];
+    }
     return NULL;
 }
 
 VarInfo* sema_find_var(const char* name) {
-    VarInfo* local = sema_find_local(name);
-    return local ? local : find_file_object(name);
+    if (!g_sema_hash_ready) return NULL;
+    uint32_t b = sema_hash_str(name) & (SEMA_VAR_HASH_SZ - 1);
+    for (int i = g_var_head[b]; i >= 0; i = g_var_prev[i])
+        if (strcmp(g_vars[i].name, name) == 0) return &g_vars[i];
+    return NULL;
 }
 struct FileObjectType {
     Type* type;
@@ -185,7 +236,9 @@ static void record_file_object_type(VarInfo* var, int line, int col) {
 }
 
 FuncInfo* sema_find_func(const char* name) {
-    for (int i = 0; i < g_n_funcs; i++)
+    if (!g_sema_hash_ready) return NULL;
+    uint32_t b = sema_hash_str(name) & (SEMA_FUNC_HASH_SZ - 1);
+    for (int i = g_func_head[b]; i >= 0; i = g_func_prev[i])
         if (strcmp(g_funcs[i].name, name) == 0) return &g_funcs[i];
     return NULL;
 }
@@ -196,7 +249,14 @@ static void enter_scope(void) {
     g_scope_depth++;
 }
 static void leave_scope(void) {
-    if (g_scope_depth > 0) { g_scope_depth--; g_n_vars = g_scope_stack[g_scope_depth]; }
+    if (g_scope_depth > 0) {
+        g_scope_depth--;
+        int target = g_scope_stack[g_scope_depth];
+        while (g_n_vars > target) {
+            g_n_vars--;
+            g_var_head[g_var_bucket[g_n_vars]] = g_var_prev[g_n_vars];
+        }
+    }
 }
 
 static TypeDef* find_aggregate_def(Type* type) {
@@ -1086,8 +1146,7 @@ static Type* infer(Expr* e) {
             if (!fi && strncmp(fn->u.ident.name, "__builtin_", 10) == 0) {
                 // コンパイラ組み込み関数: 宣言なしで許可し、戻り型を推定する
                 {
-                    FuncInfo* nf = func_add();
-                    nf->name = strdup(fn->u.ident.name);
+                    FuncInfo* nf = func_add(strdup(fn->u.ident.name));
                     if (strcmp(fn->u.ident.name, "__builtin_trap") == 0)
                         nf->ret_ty = ty_void();
                     else if (builtin_returns_double(fn->u.ident.name + 10))
@@ -1109,8 +1168,7 @@ static Type* infer(Expr* e) {
             if (!fi) {
                 diag_error(e->line, e->col, "implicit declaration of function '%s' (calling as extern)", fn->u.ident.name);
                 {
-                    FuncInfo* nf = func_add();
-                    nf->name = strdup(fn->u.ident.name);
+                    FuncInfo* nf = func_add(strdup(fn->u.ident.name));
                     nf->ret_ty = ty_int();
                     nf->variadic = true;
                     fi = nf;
@@ -1674,8 +1732,7 @@ static void register_forward_decls(Program* p) {
         FuncDef* fd = p->functions[i];
         FuncInfo* fi = sema_find_func(fd->name);
         if (!fi) {
-            fi = func_add();
-            fi->name = fd->name;
+            fi = func_add(fd->name);
             fi->ret_ty = fd->ret_ty;
             fi->param_types = fd->param_types;
             fi->declaration = fd;

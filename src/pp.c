@@ -485,10 +485,26 @@ typedef struct {
     const char* text;
     const int* physical;
     long long offset;
+    long long base_line;
+    const char* cached_pos;
+    long long cached_line;
 } ExpansionLines;
 
 static long long expansion_line(ExpansionLines* lines, const char* position) {
-    return lines->offset + lines->physical[position - lines->text];
+    if (lines->physical) return lines->offset + lines->physical[position - lines->text];
+    if (!lines->cached_pos || position < lines->cached_pos) {
+        lines->cached_pos = lines->text;
+        lines->cached_line = lines->base_line;
+    }
+    const char* p = lines->cached_pos;
+    long long ln = lines->cached_line;
+    while (p < position) {
+        if (*p == '\n') ln++;
+        p++;
+    }
+    lines->cached_pos = p;
+    lines->cached_line = ln;
+    return lines->offset + ln;
 }
 
 // Replacement text is rescanned with access to the input that follows it.
@@ -547,39 +563,53 @@ static void expand_into(Buf* out, const char* src, int depth, ExpansionTail* tai
     if (depth <= 0 || !src) { if (src) buf_puts(out, src); return; }
     const char* p = src;
     while (*p) {
-        if (origin)
-            g_source_line = expansion_line(lines, origin + (p - src));
-        if (p[0] == '/' && p[1] == '/') { while (*p && *p != '\n') p++; continue; }
-        if (p[0] == '/' && p[1] == '*') { p += 2; while (*p && !(p[0] == '*' && p[1] == '/')) p++; if (p[0] == '*' && p[1] == '/') p += 2; continue; }
-        const char* number_end = pp_number_end(p);
-        if (number_end != p) {
-            buf_putn(out, p, number_end - p);
-            p = number_end;
-            continue;
-        }
-        const char* quote = pp_literal_quote(p);
-        if (quote) {
-            buf_putn(out, p, quote - p);
-            p = copy_literal(out, quote);
-            continue;
-        }
-        if (isalpha((unsigned char)*p) || *p == '_' || *p == '\x01') {
-            const char* s = p;
-            if (*p == '\x01') p++;
-            while (isalnum((unsigned char)*p) || *p == '_') p++;
-            size_t len = (size_t)(p - s);
-            if (len == 8 && memcmp(s, "__LINE__", 8) == 0) {
-                char line[32];
-                snprintf(line, sizeof(line), "%lld", g_source_line);
-                buf_puts(out, line);
+        unsigned char ch = (unsigned char)*p;
+        if (ch == '/' && p[1] == '/') { while (*p && *p != '\n') p++; continue; }
+        if (ch == '/' && p[1] == '*') { p += 2; while (*p && !(p[0] == '*' && p[1] == '/')) p++; if (p[0] == '*' && p[1] == '/') p += 2; continue; }
+        if ((ch >= '0' && ch <= '9') || (ch == '.' && p[1] >= '0' && p[1] <= '9')) {
+            const char* number_end = pp_number_end(p);
+            if (number_end != p) {
+                buf_putn(out, p, number_end - p);
+                p = number_end;
                 continue;
             }
-            if (len == 8 && memcmp(s, "__FILE__", 8) == 0) {
-                buf_puts(out, g_source_file);
+        }
+        if (ch == '"' || ch == '\'' ||
+            ((ch == 'u' || ch == 'U' || ch == 'L') &&
+             (p[1] == '"' || p[1] == '\'' || (ch == 'u' && p[1] == '8' && (p[2] == '"' || p[2] == '\''))))) {
+            const char* quote = pp_literal_quote(p);
+            if (quote) {
+                buf_putn(out, p, quote - p);
+                p = copy_literal(out, quote);
                 continue;
+            }
+        }
+        if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || ch == '_' || ch == '\x01') {
+            const char* s = p;
+            if (*p == '\x01') p++;
+            for (;;) {
+                unsigned char c2 = (unsigned char)*p;
+                if ((c2 >= 'a' && c2 <= 'z') || (c2 >= 'A' && c2 <= 'Z') ||
+                    (c2 >= '0' && c2 <= '9') || c2 == '_') p++;
+                else break;
+            }
+            size_t len = (size_t)(p - s);
+            if (len == 8 && s[0] == '_' && s[1] == '_') {
+                if (memcmp(s, "__LINE__", 8) == 0) {
+                    if (origin) g_source_line = expansion_line(lines, origin + (s - src));
+                    char line[32];
+                    snprintf(line, sizeof(line), "%lld", g_source_line);
+                    buf_puts(out, line);
+                    continue;
+                }
+                if (memcmp(s, "__FILE__", 8) == 0) {
+                    buf_puts(out, g_source_file);
+                    continue;
+                }
             }
             PpMacro* m = macro_lookup(s, len);
             if (m && !m->expanding) {
+                if (origin) g_source_line = expansion_line(lines, origin + (s - src));
                 long long invocation_line = g_source_line;
                 ExpansionTail following = { &p, tail, src, origin };
                 if (m->is_function) {
@@ -633,7 +663,15 @@ static void expand_into(Buf* out, const char* src, int depth, ExpansionTail* tai
             buf_putn(out, s, len);
             continue;
         }
-        buf_putc(out, *p++);
+        const char* run = p++;
+        for (;;) {
+            unsigned char c2 = (unsigned char)*p;
+            if (!c2 || (c2 >= 'a' && c2 <= 'z') || (c2 >= 'A' && c2 <= 'Z') ||
+                (c2 >= '0' && c2 <= '9') || c2 == '_' || c2 == '/' || c2 == '"' ||
+                c2 == '\'' || c2 == '.' || c2 == '\x01') break;
+            p++;
+        }
+        buf_putn(out, run, (size_t)(p - run));
     }
 }
 
@@ -1552,61 +1590,56 @@ static char* load_file_text(const char* path, bool* ok_out) {
     return buf;
 }
 
-// コメント除去時も改行とリテラルを維持する。
-static char* strip_comments(const char* src) {
-    size_t n = strlen(src);
-    char* out = xmalloc(n + 1);
-    size_t o = 0;
-    size_t i = 0;
-    while (i < n) {
-        if (src[i] == '/' && src[i+1] == '/') {
-            while (i < n && src[i] != '\n') { out[o++] = ' '; i++; }
-            continue;
-        }
-        if (src[i] == '/' && src[i+1] == '*') {
-            out[o++] = ' ';
-            out[o++] = ' ';
-            i += 2;
-            while (i < n && !(src[i] == '*' && src[i+1] == '/')) {
-                if (src[i] == '\n') out[o++] = '\n';
-                else out[o++] = ' ';
-                i++;
+// コメント除去時も改行とリテラルを維持する (インプレース書き換え・ゼロコピー)
+static void strip_comments_inplace(char* buf) {
+    char* p = buf;
+    while (*p) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '/') {
+            if (p[1] == '/') {
+                while (*p && *p != '\n') *p++ = ' ';
+                continue;
             }
-            if (i < n) {
-                out[o++] = ' ';
-                out[o++] = ' ';
-                i += 2;
+            if (p[1] == '*') {
+                *p++ = ' '; *p++ = ' ';
+                while (*p && !(p[0] == '*' && p[1] == '/')) {
+                    if (*p != '\n') *p = ' ';
+                    p++;
+                }
+                if (*p) { *p++ = ' '; *p++ = ' '; }
+                continue;
             }
+            p++;
             continue;
         }
-        const char* number_end = pp_number_end(src + i);
-        if (number_end != src + i) {
-            size_t length = number_end - (src + i);
-            memcpy(out + o, src + i, length);
-            i += length;
-            o += length;
+        if (c >= '0' && c <= '9') {
+            const char* ne = pp_number_end(p);
+            if (ne != p) { p = (char*)ne; continue; }
+            p++;
             continue;
         }
-        if (src[i] == '"' || src[i] == '\'') {
-            char quote = src[i++];
-            out[o++] = quote;
-            while (i < n) {
-                if (src[i] == '\\' && i + 1 < n) { out[o++] = src[i++]; out[o++] = src[i++]; continue; }
-                if (src[i] == quote) { out[o++] = src[i++]; break; }
-                if (src[i] == '\n') { out[o++] = '\n'; i++; break; }
-                out[o++] = src[i++];
+        if (c == '"' || c == '\'') {
+            char quote = *p++;
+            while (*p) {
+                if (*p == '\\' && p[1]) { p += 2; continue; }
+                if (*p == quote) { p++; break; }
+                if (*p == '\n') { p++; break; }
+                p++;
             }
             continue;
         }
-        out[o++] = src[i++];
+        p++;
     }
-    out[o] = '\0';
-    return out;
 }
 
 static char* join_continuations(const char* src, int** physical_lines) {
     size_t n = strlen(src);
     char* out = xmalloc(n + 1);
+    if (!strstr(src, "\\\n") && !strstr(src, "\\\r\n")) {
+        memcpy(out, src, n + 1);
+        *physical_lines = NULL;
+        return out;
+    }
     int* physical_at = xmalloc((n + 2) * sizeof(int));
     int physical = 1;
     size_t o = 0;
@@ -1634,33 +1667,28 @@ static char* join_continuations(const char* src, int** physical_lines) {
     return out;
 }
 
-static char** split_lines(const char* src, int* out_n, size_t** offsets) {
+static char** split_lines_inplace(char* src, int* out_n, size_t** offsets) {
     int n = 1;
     for (const char* p = src; *p; p++) if (*p == '\n') n++;
     char** lines = xmalloc((size_t)n * sizeof(char*));
-    const char* cur = src;
     *offsets = xmalloc((size_t)n * sizeof(size_t));
+    char* cur = src;
     int i = 0;
     while (*cur) {
-        const char* end = strchr(cur, '\n');
-        size_t len;
-        if (end) len = (size_t)(end - cur);
-        else len = strlen(cur);
-        char* line = xmalloc(len + 1);
-        memcpy(line, cur, len); line[len] = '\0';
-        if (len > 0 && line[len - 1] == '\r') line[len - 1] = ' ';
+        char* end = strchr(cur, '\n');
         (*offsets)[i] = (size_t)(cur - src);
-        lines[i++] = line;
-        if (!end) break;
+        lines[i++] = cur;
+        if (!end) {
+            size_t len = strlen(cur);
+            if (len > 0 && cur[len - 1] == '\r') cur[len - 1] = ' ';
+            break;
+        }
+        if (end > cur && end[-1] == '\r') end[-1] = ' ';
+        *end = '\0';
         cur = end + 1;
     }
     *out_n = i;
     return lines;
-}
-
-static void free_lines(char** lines, int n) {
-    for (int i = 0; i < n; i++) free(lines[i]);
-    free(lines);
 }
 
 
@@ -1812,20 +1840,18 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
         return;
     }
     int* physical_lines = NULL;
-    char* joined = join_continuations(src, &physical_lines);
-    char* stripped = strip_comments(joined);
-    free(joined);
+    char* stripped = join_continuations(src, &physical_lines);
+    strip_comments_inplace(stripped);
     int n_lines = 0;
     size_t* offsets = NULL;
-    char** lines = split_lines(stripped, &n_lines, &offsets);
-    free(stripped);
+    char** lines = split_lines_inplace(stripped, &n_lines, &offsets);
 
     diag_push_file(base_path ? base_path : (g_main_filename ? g_main_filename : "<input>"), src);
     char* presumed_file = quote_filename(base_path ? base_path : g_main_filename);
     long long line_offset = 0;
     for (int i = 0; i < n_lines; i++) {
         g_source_file = presumed_file;
-        g_source_line = line_offset + physical_lines[offsets[i]];
+        g_source_line = line_offset + (physical_lines ? physical_lines[offsets[i]] : (i + 1));
         const char* raw_line = lines[i];
         const char* p = skip_ws_comment(raw_line);
 
@@ -1915,7 +1941,7 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
                     if (!next) {
                         if (errs) (*errs)++;
                     } else if (i + 1 < n_lines) {
-                        line_offset = next - (physical_lines[offsets[i + 1] - 1] + 1);
+                        line_offset = next - (physical_lines ? (physical_lines[offsets[i + 1] - 1] + 1) : (i + 2));
                     }
                 }
                 buf_putc(out, '\n');
@@ -1964,7 +1990,7 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
                 bool cond = false;
                 if (evaluate) {
                     char* with_defined = pp_subst_defined(arg, base_dir);
-                    ExpansionLines locations = { with_defined, physical_lines + offsets[i] + arg_offset, line_offset };
+                    ExpansionLines locations = { with_defined, physical_lines ? (physical_lines + offsets[i] + arg_offset) : NULL, line_offset, i + 1, NULL, 0 };
                     Buf expanded;
                     buf_init(&expanded);
                     expand_into(&expanded, with_defined, EXPAND_MAX_DEPTH, NULL, &locations, with_defined);
@@ -2065,15 +2091,12 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
         if (line_active) {
             int end = i + 1;
             while (end < n_lines && *skip_ws_comment(lines[end]) != '#') end++;
-            Buf plain;
-            buf_init(&plain);
-            for (int j = i; j < end; j++) {
-                buf_puts(&plain, lines[j]);
-                buf_putc(&plain, '\n');
+            for (int j = i; j + 1 < end; j++) {
+                lines[j + 1][-1] = '\n';
             }
-            ExpansionLines locations = { plain.text, physical_lines + offsets[i], line_offset };
-            expand_into(out, plain.text, EXPAND_MAX_DEPTH, NULL, &locations, plain.text);
-            free(plain.text);
+            ExpansionLines locations = { lines[i], physical_lines ? (physical_lines + offsets[i]) : NULL, line_offset, i + 1, NULL, 0 };
+            expand_into(out, lines[i], EXPAND_MAX_DEPTH, NULL, &locations, lines[i]);
+            buf_putc(out, '\n');
             i = end - 1;
         } else {
             buf_putc(out, '\n');
@@ -2083,7 +2106,8 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
     free(presumed_file);
     free(physical_lines);
     free(offsets);
-    free_lines(lines, n_lines);
+    free(lines);
+    free(stripped);
     if (g_n_frames != initial_frames) {
         diag_error(n_lines, 0, "preprocessor: unterminated conditional in '%s'",
                    base_path ? base_path : g_main_filename);

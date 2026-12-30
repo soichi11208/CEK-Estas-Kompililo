@@ -3,9 +3,15 @@
 #include <ctype.h>
 #include <string.h>
 
-static bool is_ident_start(int c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
-static bool is_ident_char(int c) { return is_ident_start(c) || (c >= '0' && c <= '9'); }
-static bool is_digit(int c) { return c >= '0' && c <= '9'; }
+static const unsigned char g_ccls[256] = {
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,
+    0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0, 2,2,2,2,2,2,2,2,2,2,0,0,0,0,0,0,
+    0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,1,
+    0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 1,1,1,1,1,1,1,1,1,1,1,0,0,0,0,0,
+};
+static bool is_ident_start(int c) { return g_ccls[(unsigned char)c] == 1; }
+static bool is_ident_char(int c) { return g_ccls[(unsigned char)c] != 0; }
+static bool is_digit(int c) { return g_ccls[(unsigned char)c] == 2; }
 static bool is_hexdigit(int c) { return is_digit(c) || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'); }
 
 void lex_init(Lexer* lx, const char* source) {
@@ -31,84 +37,85 @@ static void skip_space_comment(Lexer* lx) {
     }
 }
 
-static const char* punct_long(const char* p) {
-    if (p[0] == '.' && p[1] == '.' && p[2] == '.') return "...";
-    if (p[0] == '<' && p[1] == '<' && p[2] == '=') return "<<=";
-    if (p[0] == '>' && p[1] == '>' && p[2] == '=') return ">>=";
-    if (p[0] == '+' && p[1] == '+') return "++";
-    if (p[0] == '-' && p[1] == '-') return "--";
-    if (p[0] == '-' && p[1] == '>') return "->";
-    if (p[0] == '=' && p[1] == '=') return "==";
-    if (p[0] == '!' && p[1] == '=') return "!=";
-    if (p[0] == '<' && p[1] == '=') return "<=";
-    if (p[0] == '>' && p[1] == '=') return ">=";
-    if (p[0] == '&' && p[1] == '&') return "&&";
-    if (p[0] == '|' && p[1] == '|') return "||";
-    if (p[0] == '<' && p[1] == '<') return "<<";
-    if (p[0] == '>' && p[1] == '>') return ">>";
-    if (p[0] == '+' && p[1] == '=') return "+=";
-    if (p[0] == '-' && p[1] == '=') return "-=";
-    if (p[0] == '*' && p[1] == '=') return "*=";
-    if (p[0] == '/' && p[1] == '=') return "/=";
-    if (p[0] == '%' && p[1] == '=') return "%=";
-    if (p[0] == '&' && p[1] == '=') return "&=";
-    if (p[0] == '|' && p[1] == '=') return "|=";
-    if (p[0] == '^' && p[1] == '=') return "^=";
-    return NULL;
+static int punct_long_len(const char* p) {
+    char c0 = p[0];
+    char c1 = p[1];
+    switch (c0) {
+    case '.': return (c1 == '.' && p[2] == '.') ? 3 : 1;
+    case '<': return (c1 == '<') ? (p[2] == '=' ? 3 : 2) : (c1 == '=' ? 2 : 1);
+    case '>': return (c1 == '>') ? (p[2] == '=' ? 3 : 2) : (c1 == '=' ? 2 : 1);
+    case '+': return (c1 == '+' || c1 == '=') ? 2 : 1;
+    case '-': return (c1 == '-' || c1 == '>' || c1 == '=') ? 2 : 1;
+    case '=': case '!': case '*': case '/': case '%': case '^':
+        return (c1 == '=') ? 2 : 1;
+    case '&': return (c1 == '&' || c1 == '=') ? 2 : 1;
+    case '|': return (c1 == '|' || c1 == '=') ? 2 : 1;
+    default: return 1;
+    }
 }
 
-static Token string_token(Lexer* lx, char quote) {
+static void string_token_into(Lexer* lx, char quote, Token* out) {
     const char* start = lx->cur;
     lx->cur++; lx->col++;
     for (;;) {
-        if (*lx->cur == '\0') break;   // 未終端(パーサでエラー報告)
-        if (*lx->cur == '\\') {
+        char ch = *lx->cur;
+        if (ch == '\0') break;   // 未終端(パーサでエラー報告)
+        if (ch == '\\') {
             lx->cur++; lx->col++;
             if (*lx->cur == '\0') break;
             if (*lx->cur == '\n') { lx->line++; lx->col = 1; } else lx->col++;
             lx->cur++;
             continue;
         }
-        if (*lx->cur == quote) { lx->cur++; lx->col++; break; }
-        if (*lx->cur == '\n') { lx->line++; lx->col = 1; } else lx->col++;
+        if (ch == quote) { lx->cur++; lx->col++; break; }
+        if (ch == '\n') { lx->line++; lx->col = 1; } else lx->col++;
         lx->cur++;
     }
-    Token t = { quote == '"' ? TK_STR : TK_CHAR, lx->line, lx->col, start, (int)(lx->cur - start), {0} };
-    return t;
+    out->kind = (quote == '"') ? TK_STR : TK_CHAR;
+    out->line = lx->line;
+    out->col = lx->col;
+    out->start = start;
+    out->len = (int)(lx->cur - start);
+    out->punct = 0;
 }
 
-Token lex_next(Lexer* lx) {
+void lex_next_into(Lexer* lx, Token* out) {
+again:
     skip_space_comment(lx);
-    Token t;
-    t.line = lx->line; t.col = lx->col; t.start = lx->cur; t.len = 0; t.text[0] = '\0';
+    int line = lx->line, col = lx->col;
+    const char* cur = lx->cur;
+    int c = (unsigned char)*cur;
+    out->line = line; out->col = col; out->start = cur; out->len = 0; out->punct = 0;
 
-    int c = (unsigned char)*lx->cur;
-    if (c == '\0') { t.kind = TK_EOF; t.start = NULL; return t; }
+    if (c == '\0') { out->kind = TK_EOF; out->start = ""; return; }
 
-    // 接頭辞つき文字列/文字リテラル: u8"..." u"..." U"..." L"..." u8'c'
-    if ((c == 'u' && lx->cur[1] == '8' && (lx->cur[2] == '"' || lx->cur[2] == '\''))
-        || ((c == 'u' || c == 'U' || c == 'L') && (lx->cur[1] == '"' || lx->cur[1] == '\''))) {
-        int plen = (c == 'u' && lx->cur[1] == '8') ? 2 : 1;
-        lx->cur += plen; lx->col += plen;
-        int q = (unsigned char)*lx->cur;
-        Token st = string_token(lx, q);
-        st.start -= plen;
-        st.len += plen;
-        st.line = t.line; st.col = t.col;
-        return st;
-    }
-
-    if (is_ident_start(c)) {
-        const char* start = lx->cur;
-        while (is_ident_char((unsigned char)*lx->cur)) { lx->col++; lx->cur++; }
-        if ((size_t)(lx->cur - start) == 13 && memcmp(start, "__extension__", 13) == 0) {
-            return lex_next(lx);
+    // 識別子 (最頻出パス)
+    if (g_ccls[c] == 1) {
+        // 接頭辞つき文字列/文字リテラル: u8"..." u"..." U"..." L"..." u8'c'
+        if ((c == 'u' && cur[1] == '8' && (cur[2] == '"' || cur[2] == '\''))
+            || ((c == 'u' || c == 'U' || c == 'L') && (cur[1] == '"' || cur[1] == '\''))) {
+            int plen = (c == 'u' && cur[1] == '8') ? 2 : 1;
+            lx->cur += plen; lx->col += plen;
+            string_token_into(lx, *lx->cur, out);
+            out->start -= plen;
+            out->len += plen;
+            out->line = line; out->col = col;
+            return;
         }
-        t.kind = TK_IDENT; t.len = (int)(lx->cur - start);
-        return t;
+        const char* p = cur + 1;
+        while (g_ccls[(unsigned char)*p] != 0) p++;
+        int len = (int)(p - cur);
+        lx->cur = p;
+        lx->col += len;
+        if (len == 13 && cur[0] == '_' && cur[1] == '_' && memcmp(cur, "__extension__", 13) == 0) {
+            goto again;
+        }
+        out->kind = TK_IDENT;
+        out->len = len;
+        return;
     }
 
-    if (is_digit(c) || (c == '.' && is_digit((unsigned char)lx->cur[1]))) {
+    if (g_ccls[c] == 2 || (c == '.' && g_ccls[(unsigned char)cur[1]] == 2)) {
         const char* start = lx->cur;
         bool is_float = false;
         bool seen_sep = false;
@@ -174,9 +181,9 @@ Token lex_next(Lexer* lx) {
                 if (!unsigned_prefix && (*suffix == 'u' || *suffix == 'U')) suffix++;
                 lx->col += (int)(suffix - lx->cur);
                 lx->cur = suffix;
-                t.kind = TK_INT;
-                t.len = (int)(lx->cur - start);
-                return t;
+                out->kind = TK_INT;
+                out->len = (int)(lx->cur - start);
+                return;
             }
         }
         const char* save = lx->cur; int save_col = lx->col;
@@ -200,25 +207,25 @@ Token lex_next(Lexer* lx) {
         } else {
             lx->cur = save; lx->col = save_col;
         }
-        t.kind = is_float ? TK_FLOAT : TK_INT;
-        t.len = (int)(lx->cur - start);
-        return t;
+        out->kind = is_float ? TK_FLOAT : TK_INT;
+        out->len = (int)(lx->cur - start);
+        return;
     }
 
-    if (c == '"') return string_token(lx, '"');
-    if (c == '\'') return string_token(lx, '\'');
+    if (c == '"') { string_token_into(lx, '"', out); return; }
+    if (c == '\'') { string_token_into(lx, '\'', out); return; }
 
-    const char* p_ = punct_long(lx->cur);
-    if (p_) {
-        int plen = (int)strlen(p_);
-        t.kind = TK_PUNCT; t.len = plen;
-        lx->cur += plen; lx->col += plen;
-        return t;
-    }
+    int plen = punct_long_len(cur);
+    out->kind = TK_PUNCT;
+    out->len = plen;
+    out->punct = (plen == 1) ? (unsigned char)c : 128;
+    lx->cur += plen;
+    lx->col += plen;
+}
 
-    // 未知文字も消費(エラーはパーサへ)
-    t.kind = TK_PUNCT; t.len = 1;
-    lx->cur++; lx->col++;
+Token lex_next(Lexer* lx) {
+    Token t;
+    lex_next_into(lx, &t);
     return t;
 }
 
