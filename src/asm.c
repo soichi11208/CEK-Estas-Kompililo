@@ -66,21 +66,21 @@ typedef struct {
 
 enum { SEC_UND, SEC_TEXT, SEC_DATA, SEC_RODATA, SEC_BSS, SEC_TDATA, SEC_TBSS, SEC_COUNT };
 
-typedef struct { char* buf; int len, cap; } Buf;
+typedef struct { char* buf; size_t len, cap; } Buf;
 static void buf_init(Buf* b) { b->buf = NULL; b->len = 0; b->cap = 0; }
-static void buf_grow(Buf* b, int need) {
+static void buf_grow(Buf* b, size_t need) {
     if (b->len + need <= b->cap) return;
-    int cap = b->cap ? b->cap : 256;
+    size_t cap = b->cap ? b->cap : 256;
     while (cap < b->len + need) cap *= 2;
-    b->buf = xrealloc(b->buf, (size_t)cap);
+    b->buf = xrealloc(b->buf, cap);
     b->cap = cap;
 }
 static void buf_u8(Buf* b, unsigned v) { buf_grow(b, 1); b->buf[b->len++] = (char)(v & 0xff); }
 static void buf_u32(Buf* b, uint32_t v) { for (int i = 0; i < 4; i++) buf_u8(b, (unsigned)(v >> (8 * i))); }
 static void buf_u64(Buf* b, uint64_t v) { for (int i = 0; i < 8; i++) buf_u8(b, (unsigned)(v >> (8 * i))); }
-static void buf_bytes(Buf* b, const void* p, int n) { buf_grow(b, n); memcpy(b->buf + b->len, p, (size_t)n); b->len += n; }
-static void buf_zeros(Buf* b, int n) { buf_grow(b, n); memset(b->buf + b->len, 0, (size_t)n); b->len += n; }
-static void buf_pad(Buf* b, int align, unsigned fill) {
+static void buf_bytes(Buf* b, const void* p, size_t n) { buf_grow(b, n); memcpy(b->buf + b->len, p, n); b->len += n; }
+static void buf_zeros(Buf* b, size_t n) { buf_grow(b, n); memset(b->buf + b->len, 0, n); b->len += n; }
+static void buf_pad(Buf* b, size_t align, unsigned fill) {
     if (align < 1) return;
     while (b->len % align) buf_u8(b, fill);
 }
@@ -1323,7 +1323,11 @@ static void parse_directive(char* text, int line) {
             char* f = trim(comma + 1);
             if (*f) { int ok = 0; fill = (unsigned)parse_imm_str(f, &ok) & 0xff; }
         }
-        buf_pad(&g_sec[g_cur_sec], (int)v, fill);
+        if (g_cur_sec == SEC_BSS || g_cur_sec == SEC_TBSS) {
+            if (v > 1) g_sec[g_cur_sec].len = (g_sec[g_cur_sec].len + (size_t)v - 1) & ~((size_t)v - 1);
+        } else {
+            buf_pad(&g_sec[g_cur_sec], (size_t)v, fill);
+        }
         if (v > g_sec_align[g_cur_sec]) g_sec_align[g_cur_sec] = (int)v;
         return;
     }
@@ -1331,7 +1335,8 @@ static void parse_directive(char* text, int line) {
         int ok = 0;
         long long v = parse_imm_str(p, &ok);
         if (v < 0) v = 0;
-        buf_zeros(&g_sec[g_cur_sec], (int)v);
+        if (g_cur_sec == SEC_BSS || g_cur_sec == SEC_TBSS) g_sec[g_cur_sec].len += (size_t)v;
+        else buf_zeros(&g_sec[g_cur_sec], (size_t)v);
         return;
     }
     if (strcmp(name, "byte") == 0 || strcmp(name, "word") == 0 ||

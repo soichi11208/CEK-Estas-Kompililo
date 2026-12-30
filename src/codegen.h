@@ -6,3 +6,4 @@
 int codegen_emit(Program* p, const char* asm_path);
 void codegen_set_pic(int on);
 void codegen_set_opt(int level);
+void codegen_set_win64(int on);

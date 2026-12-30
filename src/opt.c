@@ -96,6 +96,8 @@ static Expr* make_int_like(int64_t val, Type* ty, int line, int col) {
     return r;
 }
 
+static Stmt* opt_stmt(Stmt* s, int level);
+
 static Expr* opt_expr(Expr* e, int level) {
     if (!e) return NULL;
     switch (e->kind) {
@@ -318,6 +320,20 @@ static Expr* opt_expr(Expr* e, int level) {
     case NK_CIMAG:
         e->u.cpart.e = opt_expr(e->u.cpart.e, level);
         return e;
+    case NK_STMT_EXPR: {
+        Stmt* blk = e->u.stmt_expr.block;
+        if (blk && blk->kind == SK_BLOCK && blk->u.block.n > 0) {
+            int last_i = blk->u.block.n - 1;
+            for (int i = 0; i < last_i; i++)
+                blk->u.block.stmts[i] = opt_stmt(blk->u.block.stmts[i], level);
+            Stmt* last = blk->u.block.stmts[last_i];
+            if (last && last->kind == SK_EXPR_STMT)
+                last->u.expr.expr = opt_expr(last->u.expr.expr, level);
+            else if (last)
+                blk->u.block.stmts[last_i] = opt_stmt(last, level);
+        }
+        return e;
+    }
     default:
         return e;
     }

@@ -430,6 +430,7 @@ static Type* conditional_operand_type(Expr* operand, Type* type) {
 }
 
 static Type* infer(Expr* e);
+static void check_block(Stmt* s);
 
 static void check_condition(Expr* expression) {
     Type* type = conditional_operand_type(expression, infer(expression));
@@ -565,6 +566,7 @@ static bool points_to_complete_object(Type* type) {
 }
 
 static Type* infer(Expr* e);
+static void check_block(Stmt* s);
 
 typedef struct {
     InitItem* items;
@@ -1235,6 +1237,21 @@ static Type* infer(Expr* e) {
             diag_error(e->line, e->col, "invalid 'sizeof' of incomplete type");
         }
         return e->ty = ty_ulong();
+    }
+    case NK_STMT_EXPR: {
+        Stmt* blk = e->u.stmt_expr.block;
+        if (blk) check_block(blk);
+        if (blk && blk->kind == SK_BLOCK && blk->u.block.n > 0) {
+            Stmt* last = blk->u.block.stmts[blk->u.block.n - 1];
+            if (last && last->kind == SK_EXPR_STMT && last->u.expr.expr && last->u.expr.expr->ty) {
+                e->ty = last->u.expr.expr->ty;
+                return e->ty;
+            }
+        }
+        Type* vt = ast_calloc(1, sizeof(Type));
+        vt->kind = T_VOID;
+        e->ty = vt;
+        return e->ty;
     }
     default:
         e->ty = ty_int();

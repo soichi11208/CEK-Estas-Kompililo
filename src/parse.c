@@ -1400,6 +1400,78 @@ static Type* unqualified_type(Type* type) {
     return result;
 }
 
+static Type* parse_expr_type_hint(Expr* e) {
+    if (!e) return NULL;
+    if (e->ty) return e->ty;
+    switch (e->kind) {
+    case NK_IDENT: {
+        Type* v = ptvar_lookup(e->u.ident.name, (int)strlen(e->u.ident.name));
+        if (v) return v;
+        for (int i = g_program.n_functions - 1; i >= 0; i--) {
+            FuncDef* fd = g_program.functions[i];
+            if (!fd->name || strcmp(fd->name, e->u.ident.name) != 0) continue;
+            Type* fty = type_make(T_FUNCTION);
+            fty->elem = fd->ret_ty;
+            fty->array_count = fd->n_params;
+            fty->prototype = fd;
+            return fty;
+        }
+        return NULL;
+    }
+    case NK_INT: return type_make(T_INT);
+    case NK_CHAR: return type_make(T_INT);
+    case NK_BOOL: return type_make(T_BOOL);
+    case NK_FLOAT: return type_make(T_DOUBLE);
+    case NK_STR: return type_ptr(type_make(T_CHAR));
+    case NK_NULL: return type_ptr(type_make(T_VOID));
+    case NK_CAST: return e->cast_ty;
+    case NK_SIZEOF: case NK_ALIGNOF: return type_make(T_ULONG);
+    case NK_UNARY: {
+        Type* t = parse_expr_type_hint(e->u.un.e);
+        if (e->u.un.op == OP_NOT) return type_make(T_INT);
+        if (e->u.un.op == OP_ADDR && t) return type_ptr(t);
+        if (e->u.un.op == OP_DEREF && t && (t->kind == T_POINTER || t->kind == T_ARRAY)) return t->elem;
+        if ((e->u.un.op == OP_NEG || e->u.un.op == OP_POS || e->u.un.op == OP_BIT_NOT) && t)
+            return integer_promote(t);
+        return t;
+    }
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        if (op == OP_COMMA) return parse_expr_type_hint(e->u.bin.r);
+        if (op == OP_EQ || op == OP_NE || op == OP_LT || op == OP_LE ||
+            op == OP_GT || op == OP_GE || op == OP_LOG_AND || op == OP_LOG_OR)
+            return type_make(T_INT);
+        Type* lt = parse_expr_type_hint(e->u.bin.l);
+        if (op >= OP_ASSIGN && op <= OP_XOR_ASSIGN) return lt;
+        if (op == OP_SHL || op == OP_SHR) return lt ? integer_promote(lt) : NULL;
+        Type* rt = parse_expr_type_hint(e->u.bin.r);
+        if (lt && rt) return usual_arith(integer_promote(lt), integer_promote(rt));
+        return lt ? lt : rt;
+    }
+    case NK_TERNARY: {
+        Type* tt = parse_expr_type_hint(e->u.ternary.then_);
+        Type* et = parse_expr_type_hint(e->u.ternary.else_);
+        if (tt && et) return usual_arith(integer_promote(tt), integer_promote(et));
+        return tt ? tt : et;
+    }
+    case NK_INDEX: {
+        Type* bt = parse_expr_type_hint(e->u.index.base);
+        if (bt && (bt->kind == T_ARRAY || bt->kind == T_POINTER)) return bt->elem;
+        return NULL;
+    }
+    case NK_STMT_EXPR: {
+        Stmt* blk = e->u.stmt_expr.block;
+        if (blk && blk->kind == SK_BLOCK && blk->u.block.n > 0) {
+            Stmt* last = blk->u.block.stmts[blk->u.block.n - 1];
+            if (last && last->kind == SK_EXPR_STMT)
+                return parse_expr_type_hint(last->u.expr.expr);
+        }
+        return type_make(T_VOID);
+    }
+    default: return NULL;
+    }
+}
+
 static Type* parse_type_inner(bool allow_void) {
     if (check_kw("auto")) {
         if (!g_std_c23)
@@ -1556,30 +1628,8 @@ static Type* parse_type_inner(bool allow_void) {
         g_lx = save_lx; g_cur = save_cur;
         Expr* e = parse_assignment();
         expect_punct(")");
-        if (e && e->kind == NK_IDENT) {
-            Type* v = ptvar_lookup(e->u.ident.name, (int)strlen(e->u.ident.name));
-            if (v) return unqual ? unqualified_type(v) : v;
-            for (int i = g_program.n_functions - 1; i >= 0; i--) {
-                FuncDef* fd = g_program.functions[i];
-                if (!fd->name || strcmp(fd->name, e->u.ident.name) != 0) continue;
-                Type* fty = type_make(T_FUNCTION);
-                fty->elem = fd->ret_ty;
-                fty->array_count = fd->n_params;
-                fty->prototype = fd;
-                return unqual ? unqualified_type(fty) : fty;
-            }
-        }
-        if (e && e->ty) return unqual ? unqualified_type(e->ty) : e->ty;
-        if (e) {
-            switch (e->kind) {
-            case NK_INT: return type_make(T_INT);
-            case NK_CHAR: return type_make(T_INT);
-            case NK_FLOAT: return type_make(T_DOUBLE);
-            case NK_STR: return type_ptr(type_make(T_CHAR));
-            case NK_NULL: return type_ptr(type_make(T_VOID));
-            default: break;
-            }
-        }
+        Type* ht = parse_expr_type_hint(e);
+        if (ht) return unqual ? unqualified_type(ht) : ht;
         diag_warn(g_cur.line, g_cur.col, "typeof of unsupported expression; assuming long");
         return type_make(T_LONG);
     }
@@ -2318,6 +2368,15 @@ static Expr* parse_unary(void) {
         }
         g_lx = save_lx; g_cur = save_cur;
         next_token();
+        if (check_punct("{")) {
+            Stmt* blk = parse_block();
+            expect_punct(")");
+            Expr* se = ast_calloc(1, sizeof(Expr));
+            se->kind = NK_STMT_EXPR;
+            se->line = cline; se->col = ccol;
+            se->u.stmt_expr.block = blk;
+            return parse_postfix(se);
+        }
         Expr* e = parse_expr();   // カンマ演算子を含む完全式
         expect_punct(")");
         return parse_postfix(e);
@@ -2788,6 +2847,15 @@ static Expr* parse_primary(void) {
     }
     if (check_punct("(")) {
         next_token();
+        if (check_punct("{")) {
+            Stmt* blk = parse_block();
+            expect_punct(")");
+            Expr* se = ast_calloc(1, sizeof(Expr));
+            se->kind = NK_STMT_EXPR;
+            se->line = line; se->col = col;
+            se->u.stmt_expr.block = blk;
+            return se;
+        }
         Expr* e = parse_expr();   // カンマ演算子対応
         expect_punct(")");
         return e;

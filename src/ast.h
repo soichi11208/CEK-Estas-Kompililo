@@ -58,10 +58,11 @@ typedef enum {
     NK_CPLX, NK_CREAL, NK_CIMAG,
     NK_WSTR,
     NK_ATOMICRMW, NK_ATOMIC_FENCE, NK_ATOMIC_IS_LOCK_FREE,
-    NK_ASM, NK_BUILTIN1
+    NK_ASM, NK_BUILTIN1, NK_STMT_EXPR
 } NKKind;
 
 typedef struct Expr Expr;
+struct Stmt;
 
 typedef struct {
     char* member;     // .member 指定子 (NULL なら指定子なし)
@@ -115,6 +116,7 @@ struct Expr {
         struct { Expr* order; bool signal; } fence;
         struct { Expr* pointer; bool result; } lock_free;
         struct { Expr* e; } cpart;
+        struct { struct Stmt* block; } stmt_expr;
     } u;
     long double float_ld;   // NK_FLOAT: L 接尾辞付きリテラルの 80bit 値 (union の外)
 };

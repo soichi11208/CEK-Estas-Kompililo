@@ -46,6 +46,7 @@ typedef struct {
     bool pic;
     bool prefer_static;
     bool system_tools;
+    bool target_win64;
     int opt_level;
 } DriverOptions;
 
@@ -95,6 +96,7 @@ static int link_inputs(const char* output, char** inputs, int count, const Drive
     link_set_pie(options->pie);
     link_set_shared(options->shared);
     link_set_prefer_static(options->prefer_static);
+    link_set_win64(options->target_win64);
     return link_executable(inputs, count, output);
 }
 
@@ -128,6 +130,7 @@ static bool make_temporary_directory(char* path) {
 
 static int compile_one(const char* input, const char* output, bool only_asm,
                        const char* std_version, const DriverOptions* options) {
+    pp_set_win64(options->target_win64);
     int perr = 0;
     char* expanded = preprocess_input(input, std_version, &perr);
     if (!expanded) return 1;
@@ -139,16 +142,21 @@ static int compile_one(const char* input, const char* output, bool only_asm,
     }
 
     parse_set_std(strcmp(std_version, "202311L") == 0);
+    pp_set_win64(options->target_win64);
     codegen_set_pic(options->shared || options->pic);
     codegen_set_opt(options->opt_level);
+    codegen_set_win64(options->target_win64);
     diag_init(input, expanded);
-    static const char* kBuiltinPreamble =
+    static const char* kSysvPreamble =
         "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
         " void *__overflow_arg_area; void *__reg_save_area; } __cek_builtin_va_tag;"
         " typedef __cek_builtin_va_tag __builtin_va_list[1];\n";
+    static const char* kWin64Preamble =
+        "typedef char *__builtin_va_list;\n";
+    const char* preamble = options->target_win64 ? kWin64Preamble : kSysvPreamble;
     diag_set_line_offset(-1);
-    char* pre_src = xmalloc(strlen(kBuiltinPreamble) + strlen(expanded) + 1);
-    strcpy(pre_src, kBuiltinPreamble);
+    char* pre_src = xmalloc(strlen(preamble) + strlen(expanded) + 1);
+    strcpy(pre_src, preamble);
     strcat(pre_src, expanded);
     int parse_errs = 0;
     Program* prog = parse_program(input, pre_src, &parse_errs);
@@ -308,6 +316,17 @@ static ArgumentResult parse_arguments(int argc, char** argv, DriverOptions* opti
                  strncmp(arg, "-Wl,", 4) == 0 || strcmp(arg, "-pthread") == 0 ||
                  strncmp(arg, "-framework", 10) == 0 || strcmp(arg, "-rdynamic") == 0) {
             if (!add_link_argument(options, arg)) return ARGUMENT_ERROR;
+        }
+        else if (strcmp(arg, "-target") == 0 || strcmp(arg, "--target") == 0) {
+            const char* tgt = take_option_value(argc, argv, &i);
+            if (!tgt) return ARGUMENT_ERROR;
+            if (strstr(tgt, "win") || strcmp(tgt, "pe") == 0) options->target_win64 = true;
+            else if (strstr(tgt, "linux")) options->target_win64 = false;
+        }
+        else if (strncmp(arg, "--target=", 9) == 0 || strncmp(arg, "-target=", 8) == 0) {
+            const char* tgt = strchr(arg, '=') + 1;
+            if (strstr(tgt, "win") || strcmp(tgt, "pe") == 0) options->target_win64 = true;
+            else if (strstr(tgt, "linux")) options->target_win64 = false;
         }
         else if (strncmp(arg, "-O", 2) == 0) {
             if (arg[2] == '\0' || arg[2] == '1') options->opt_level = 1;
@@ -512,5 +531,9 @@ int main(int argc, char** argv) {
     ArgumentResult result = parse_arguments(argc, argv, &options);
     if (result == ARGUMENT_EXIT) return 0;
     if (result == ARGUMENT_ERROR) return 1;
+    if (!options.target_win64 && options.output) {
+        size_t ol = strlen(options.output);
+        if (ol > 4 && strcmp(options.output + ol - 4, ".exe") == 0) options.target_win64 = true;
+    }
     return run_driver(&options);
 }

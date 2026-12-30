@@ -19,3 +19,4 @@ void pp_set_program_path(const char* path);
 void pp_add_include_file(const char* path);
 void pp_set_pch_input(const char* path);
 int  pp_write_pch(const char* path, const char* expanded);
+void pp_set_win64(int on);

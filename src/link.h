@@ -6,3 +6,4 @@ void link_set_default_libraries(void);   /* libm / libgcc_s を検索対象に�
 void link_set_pie(int on);
 void link_set_shared(int on);
 void link_set_prefer_static(int on);
+void link_set_win64(int on);

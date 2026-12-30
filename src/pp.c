@@ -75,6 +75,9 @@ static int g_pch_macro_start;
 static const char* g_source_file;
 static long long g_source_line;
 static bool g_c23_mode;
+static int g_win64;
+
+void pp_set_win64(int on) { g_win64 = on; }
 
 static uint32_t pp_hash_str(const char* s, size_t len) {
     uint32_t h = 2166136261u;
@@ -2318,12 +2321,19 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     macro_define("__amd64", false, NULL, strdup("1"), 0);
     macro_define("__LP64__", false, NULL, strdup("1"), 0);
     macro_define("_LP64", false, NULL, strdup("1"), 0);
-    macro_define("__linux__", false, NULL, strdup("1"), 0);
-    macro_define("__linux", false, NULL, strdup("1"), 0);
-    macro_define("__unix__", false, NULL, strdup("1"), 0);
-    macro_define("__unix", false, NULL, strdup("1"), 0);
-    macro_define("__gnu_linux__", false, NULL, strdup("1"), 0);
-    macro_define("__ELF__", false, NULL, strdup("1"), 0);
+    if (g_win64) {
+        macro_define("_WIN32", false, NULL, strdup("1"), 0);
+        macro_define("_WIN64", false, NULL, strdup("1"), 0);
+        macro_define("__WIN32__", false, NULL, strdup("1"), 0);
+        macro_define("__WIN64__", false, NULL, strdup("1"), 0);
+    } else {
+        macro_define("__linux__", false, NULL, strdup("1"), 0);
+        macro_define("__linux", false, NULL, strdup("1"), 0);
+        macro_define("__unix__", false, NULL, strdup("1"), 0);
+        macro_define("__unix", false, NULL, strdup("1"), 0);
+        macro_define("__gnu_linux__", false, NULL, strdup("1"), 0);
+        macro_define("__ELF__", false, NULL, strdup("1"), 0);
+    }
     macro_define("__GNUC__", false, NULL, strdup("13"), 0);
     macro_define("__GNUC_MINOR__", false, NULL, strdup("2"), 0);
     macro_define("__GNUC_PATCHLEVEL__", false, NULL, strdup("0"), 0);

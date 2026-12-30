@@ -27,7 +27,11 @@ static int anon_member_containing(TypeDef* td, const char* name);
 
 static FILE* g_out;
 static int g_opt_level;
+static int g_win64;
+static int g_win64_save_off;
 static int g_noopt_depth;
+
+void codegen_set_win64(int on) { g_win64 = on; }
 
 typedef struct {
     char* text;
@@ -1162,7 +1166,7 @@ static void emit_globals(Program* p) {
         if (gd->init && gd->init->kind == NK_FLOAT) has_init = true;
         is_zero_scalar = (gd->init == NULL) || (gd->init->kind == NK_INT && ival == 0);
         if (is_zero_scalar) {
-            emit(gd->is_thread_local ? "\t.section\t.tbss,\"awT\",@nobits" : "\t.data");
+            emit(gd->is_thread_local ? "\t.section\t.tbss,\"awT\",@nobits" : "\t.bss");
             emit("\t.balign\t%d", alignment);
             if (!gd->is_static) emit("\t.globl\t%s", gd->name);
             if (!gd->is_static) emit("\t.type\t%s, @object", gd->name);
@@ -1967,6 +1971,14 @@ static void gen_call(Expr* e) {
         }
     }
     if (fn->kind == NK_IDENT && strcmp(fn->u.ident.name, "__builtin_va_copy") == 0 && n == 2) {
+        if (g_win64) {
+            gen_addr(e->u.call.args[0]);
+            sp_push_rax();
+            gen_expr_int(e->u.call.args[1]);
+            sp_pop_reg("rsi");
+            emit("\tmovq\t%%rax, (%%rsi)");
+            return;
+        }
         gen_expr_int(e->u.call.args[0]);
         sp_push_rax();
         gen_expr_int(e->u.call.args[1]);
@@ -1995,6 +2007,19 @@ static void gen_call(Expr* e) {
         argument_types[i] = type;
         if (is_cplx_ty(type)) ncplx++;
         if (is_x87_ty(type)) { locations[i] = -1 - nstack++; continue; }   // X87 は常にメモリ
+        if (g_win64) {
+            if (is_i128_ty(type)) {
+                if (i + 1 < 4 && ngp <= 2) { locations[i] = i; ngp = i + 2; }
+                else { locations[i] = -1 - nstack++; }
+            } else if (i < 4 && ngp <= i) {
+                locations[i] = i;
+                ngp = i + 1;
+                if (passes_in_xmm(type)) nflt++;
+            } else {
+                locations[i] = -1 - nstack++;
+            }
+            continue;
+        }
         if (is_i128_ty(type)) {   // 128bit は GP 2 個を消費する
             if (ngp + 1 < 6) { locations[i] = ngp; ngp += 2; }
             else { locations[i] = -1 - nstack++; ngp = 6; }
@@ -2111,9 +2136,22 @@ static void gen_call(Expr* e) {
         }
     }
     static const char* argreg[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+    static const char* win_argreg[4] = { "rcx", "rdx", "r8", "r9" };
     for (int i = 0; i < n; i++) {
         int location = locations[i];
         if (location < 0) continue;
+        if (g_win64) {
+            if (is_i128_ty(argument_types[i])) {
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, win_argreg[location + 1]);
+            } else if (passes_in_xmm(argument_types[i])) {
+                emit("\tmovq\t%d(%%rsp), %%xmm%d", stage[i], location);
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
+            } else {
+                emit("\tmovq\t%d(%%rsp), %%%s", stage[i], win_argreg[location]);
+            }
+            continue;
+        }
         if (is_i128_ty(argument_types[i])) {
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, argreg[location + 1]);
@@ -2122,16 +2160,18 @@ static void gen_call(Expr* e) {
         else
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
     }
-    int depth_final = g_sp_depth + nstack;
+    int shadow = g_win64 ? 32 : 0;
+    int total_stack = shadow + nstack;
+    int depth_final = g_sp_depth + total_stack;
     int pad = (depth_final % 16) != 0 ? 8 : 0;
     if (pad) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
-    if (nstack > 0) {
-        emit("\tsubq\t$%d, %%rsp", nstack);
-        g_sp_depth += nstack;
+    if (total_stack > 0) {
+        emit("\tsubq\t$%d, %%rsp", total_stack);
+        g_sp_depth += total_stack;
         for (int i = 0; i < n; i++) {
             if (locations[i] >= 0) continue;
-            int src = stage[i] + nstack + pad;
-            int dst = stack_off[i];
+            int src = stage[i] + total_stack + pad;
+            int dst = shadow + stack_off[i];
             for (int k = 0; k < stack_sz[i]; k += 8) {
                 emit("\tmovq\t%d(%%rsp), %%rax", src + k);
                 emit("\tmovq\t%%rax, %d(%%rsp)", dst + k);
@@ -2139,12 +2179,12 @@ static void gen_call(Expr* e) {
         }
     }
     if (sret_sz && !ret_regs) {
-        int bufoff = nstack + pad + pushed;
+        int bufoff = total_stack + pad + pushed;
         emit("\tleaq\t%d(%%rsp), %%r10", bufoff);   // sret バッファアドレス
     }
-    emit("\tmovl\t$%d, %%eax", nflt);
+    if (!g_win64) emit("\tmovl\t$%d, %%eax", nflt);
     if (indirect) {
-        int offset = nstack + pad + pushed + sret_sz + ncplx * 32;
+        int offset = total_stack + pad + pushed + sret_sz + ncplx * 32;
         emit("\tcallq\t*%d(%%rsp)", offset);
     } else {
         const char* callee = fn->u.ident.name;
@@ -2161,7 +2201,7 @@ static void gen_call(Expr* e) {
         emit("\tcall\t%s", callee);
     }
     if (pad) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
-    if (nstack > 0) { emit("\taddq\t$%d, %%rsp", nstack); g_sp_depth -= nstack; }
+    if (total_stack > 0) { emit("\taddq\t$%d, %%rsp", total_stack); g_sp_depth -= total_stack; }
     emit("\taddq\t$%d, %%rsp", pushed);
     g_sp_depth -= pushed;
     if (sret_sz) {
@@ -2852,6 +2892,17 @@ static void gen_expr_int(Expr* e) {
         return;
     }
     case NK_ASM: g_noopt_depth++; gen_asm(e); g_noopt_depth--; return;
+    case NK_STMT_EXPR: {
+        Stmt* blk = e->u.stmt_expr.block;
+        if (blk && blk->kind == SK_BLOCK && blk->u.block.n > 0) {
+            int last_i = blk->u.block.n - 1;
+            for (int i = 0; i < last_i; i++) gen_stmt(blk->u.block.stmts[i]);
+            Stmt* last = blk->u.block.stmts[last_i];
+            if (last && last->kind == SK_EXPR_STMT) gen_expr_int(last->u.expr.expr);
+            else gen_stmt(last);
+        }
+        return;
+    }
     case NK_BUILTIN1: {
         gen_expr_int(e->u.builtin1.arg);
         int code = e->u.builtin1.code;
@@ -2872,6 +2923,17 @@ static void gen_expr_int(Expr* e) {
         return;
     }
     case NK_VA_START: {
+        if (g_win64) {
+            gen_addr(e->u.va.ap);   // rax = &va_list (char**)
+            if (g_incoming_frame_slot) {
+                emit("\tmovq\t%d(%%rbp), %%rcx", g_incoming_frame_slot);
+                emit("\taddq\t$%d, %%rcx", 16 + g_va_named_gp * 8);
+            } else {
+                emit("\tleaq\t%d(%%rbp), %%rcx", 16 + g_va_named_gp * 8);
+            }
+            emit("\tmovq\t%%rcx, (%%rax)");
+            return;
+        }
         gen_expr_int(e->u.va.ap);   // rax = &va_list
         emit("\tmovl\t$%d, (%%rax)", g_va_named_gp * 8);
         emit("\tmovl\t$%d, 4(%%rax)", 48 + g_va_named_flt * 16);   // SSE 領域は GP 48B の後
@@ -2887,19 +2949,25 @@ static void gen_expr_int(Expr* e) {
         return;
     }
     case NK_VA_ARG: {
-        gen_expr_int(e->u.va.ap);   // rax = &va_list
-        int l_ov = new_label(), l_done = new_label();
-        emit("\tmovl\t(%%rax), %%ecx");
-        emit("\tcmpl\t$48, %%ecx");
-        emit("\tjae\t.L%d", l_ov);
-        emit("\tmovq\t16(%%rax), %%rdx");   // reg_save_area
-        emit("\taddq\t%%rcx, %%rdx");
-        emit("\taddl\t$8, (%%rax)");
-        emit("\tjmp\t.L%d", l_done);
-        emit(".L%d:", l_ov);
-        emit("\tmovq\t8(%%rax), %%rdx");     // overflow_arg_area
-        emit("\taddq\t$8, 8(%%rax)");
-        emit(".L%d:", l_done);
+        if (g_win64) {
+            gen_addr(e->u.va.ap);   // rax = &va_list (char**)
+            emit("\tmovq\t(%%rax), %%rdx");
+            emit("\taddq\t$8, (%%rax)");
+        } else {
+            gen_expr_int(e->u.va.ap);   // rax = &va_list
+            int l_ov = new_label(), l_done = new_label();
+            emit("\tmovl\t(%%rax), %%ecx");
+            emit("\tcmpl\t$48, %%ecx");
+            emit("\tjae\t.L%d", l_ov);
+            emit("\tmovq\t16(%%rax), %%rdx");   // reg_save_area
+            emit("\taddq\t%%rcx, %%rdx");
+            emit("\taddl\t$8, (%%rax)");
+            emit("\tjmp\t.L%d", l_done);
+            emit(".L%d:", l_ov);
+            emit("\tmovq\t8(%%rax), %%rdx");     // overflow_arg_area
+            emit("\taddq\t$8, 8(%%rax)");
+            emit(".L%d:", l_done);
+        }
         bool vsgn = e->cast_ty ? ty_is_signed(e->cast_ty) : true;
         switch (ty_size(e->cast_ty)) {
         case 1: emit("\tmovzbl\t(%%rdx), %%eax"); break;
@@ -3216,6 +3284,14 @@ static void gen_expr_flt(Expr* e) {
         emit("\tcvtsi2sdq\t%%rax, %%xmm0");
         return;
     case NK_VA_ARG: {
+        if (g_win64) {
+            gen_addr(e->u.va.ap);   // rax = &va_list (char**)
+            emit("\tmovq\t(%%rax), %%rdx");
+            emit("\taddq\t$8, (%%rax)");
+            if (e->cast_ty && e->cast_ty->kind == T_FLOAT) emit("\tmovss\t(%%rdx), %%xmm0");
+            else emit("\tmovsd\t(%%rdx), %%xmm0");
+            return;
+        }
         gen_expr_int(e->u.va.ap);   // rax = &va_list
         if (e->ty && e->ty->kind == T_LONGDOUBLE) {
             // X87 引数は overflow_arg_area の 16 バイト境界から 16 バイト読む。
@@ -5186,6 +5262,7 @@ static void gen_stmt(Stmt* s) {
 }
 static int g_func_no;
 static const char* argreg6[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+static const char* win_argreg4[4] = { "rcx", "rdx", "r8", "r9" };
 
 static void gen_function(FuncDef* fd) {
     g_active_vla = g_break_vla = g_continue_vla = NULL;
@@ -5197,7 +5274,9 @@ static void gen_function(FuncDef* fd) {
     // 可変引数関数: レジスタ保存領域(SYSV ABI 準拠: GP 48B + SSE 128B)
     bool variadic = fd->variadic;
     g_va_save_off = 0; g_va_named_gp = 0; g_va_named_flt = 0; g_va_named_stack = 0;
-    if (variadic) {   // g_va_named_stack は「スタック渡し名前付き引数のバイト数」
+    if (variadic && g_win64) {
+        g_va_named_gp = fd->n_params;
+    } else if (variadic) {   // g_va_named_stack は「スタック渡し名前付き引数のバイト数」
         for (int i = 0; i < fd->n_params; i++) {
             Type* pt = fd->param_types[i];
             if (is_x87_ty(pt)) {
@@ -5210,11 +5289,13 @@ static void gen_function(FuncDef* fd) {
             else g_va_named_stack += 8;
         }
     }
-    int va_area = variadic ? 176 : 0;
-    int frame = fd->frame_size + (sret ? 16 : 0) + va_area;
+    int va_area = (variadic && !g_win64) ? 176 : 0;
+    int win_callee_save = g_win64 ? 16 : 0;
+    int frame = fd->frame_size + (sret ? 16 : 0) + va_area + win_callee_save;
+    g_win64_save_off = g_win64 ? -frame : 0;
     // An over-aligned frame keeps the original stack base for arguments and return.
     g_incoming_frame_slot = fd->frame_alignment > 16 ? -(frame + 8) : 0;
-    if (variadic) g_va_save_off = -frame;   // 保存領域はフレーム最下位から
+    if (variadic && !g_win64) g_va_save_off = -frame;   // 保存領域はフレーム最下位から
     emit("\t.text");
     if (!fd->is_static) emit("\t.globl\t%s", fd->name);   // static は内部結合
     emit("\t.type\t%s, @function", fd->name);
@@ -5231,8 +5312,15 @@ static void gen_function(FuncDef* fd) {
     } else if (frame) {
         emit("\tsubq\t$%d, %%rsp", frame);
     }
+    if (g_win64) {
+        emit("\tmovq\t%%rsi, %d(%%rbp)", g_win64_save_off);
+        emit("\tmovq\t%%rdi, %d(%%rbp)", g_win64_save_off + 8);
+    }
     if (sret) emit("\tmovq\t%%r10, %d(%%rbp)", g_sret_save_off);   // sret ポインタ退避
-    if (variadic) {
+    if (variadic && g_win64) {
+        for (int i = 0; i < 4; i++)
+            emit("\tmovq\t%%%s, %d(%%%s)", win_argreg4[i], 16 + 8 * i, g_incoming_frame_slot ? "r11" : "rbp");
+    } else if (variadic) {
         // 可変引数: 到着時点の全レジスタ引数を保存(va_list の reg_save_area)
         for (int i = 0; i < 6; i++)
             emit("\tmovq\t%%%s, %d(%%rbp)", argreg6[i], g_va_save_off + 8 * i);
@@ -5248,24 +5336,50 @@ static void gen_function(FuncDef* fd) {
         bool i128p = is_i128_ty(type);
         int reg = 0;
         bool on_stack;
-        if (x87) { on_stack = true; }                       // X87 は常にメモリ
-        else if (i128p) {                                   // 128bit は GP 2 個
-            if (named_gp + 1 < 6) { reg = named_gp; named_gp += 2; on_stack = false; }
-            else { reg = 6; on_stack = true; named_gp = 6; }
-        } else if (floating) { reg = named_fp++; on_stack = reg >= 8; }
-        else { reg = named_gp++; on_stack = reg >= 6; }
         int incoming = 0;
-        if (x87) {
-            stack_index = (stack_index + 15) & ~15;
-            incoming = 16 + stack_index;
-            stack_index += 16;
-        } else if (i128p && on_stack) {
-            stack_index = (stack_index + 15) & ~15;
-            incoming = 16 + stack_index;
-            stack_index += 16;
-        } else if (on_stack) {
-            incoming = 16 + stack_index;
-            stack_index += 8;
+        if (g_win64) {
+            if (x87) {
+                stack_index = (stack_index + 15) & ~15;
+                incoming = 48 + stack_index;
+                stack_index += 16;
+                on_stack = true;
+            } else if (i128p) {
+                if (i + 1 < 4 && named_gp <= 2) { reg = i; named_gp = i + 2; on_stack = false; }
+                else {
+                    stack_index = (stack_index + 15) & ~15;
+                    incoming = 48 + stack_index;
+                    stack_index += 16;
+                    on_stack = true;
+                    named_gp = 4;
+                }
+            } else if (i < 4 && named_gp <= i) {
+                reg = i;
+                named_gp = i + 1;
+                on_stack = false;
+            } else {
+                incoming = 48 + stack_index;
+                stack_index += 8;
+                on_stack = true;
+            }
+        } else {
+            if (x87) { on_stack = true; }                       // X87 は常にメモリ
+            else if (i128p) {                                   // 128bit は GP 2 個
+                if (named_gp + 1 < 6) { reg = named_gp; named_gp += 2; on_stack = false; }
+                else { reg = 6; on_stack = true; named_gp = 6; }
+            } else if (floating) { reg = named_fp++; on_stack = reg >= 8; }
+            else { reg = named_gp++; on_stack = reg >= 6; }
+            if (x87) {
+                stack_index = (stack_index + 15) & ~15;
+                incoming = 16 + stack_index;
+                stack_index += 16;
+            } else if (i128p && on_stack) {
+                stack_index = (stack_index + 15) & ~15;
+                incoming = 16 + stack_index;
+                stack_index += 16;
+            } else if (on_stack) {
+                incoming = 16 + stack_index;
+                stack_index += 8;
+            }
         }
         VarInfo* v = fd->param_slots[i] ? sema_var_at(fd->param_slots[i] - 1) : NULL;
         if (!v) continue;
@@ -5277,8 +5391,9 @@ static void gen_function(FuncDef* fd) {
                     emit("\tmovq\t%%rax, %d(%%rbp)", v->offset + k);
                 }
             } else {
-                emit("\tmovq\t%%%s, %d(%%rbp)", argreg6[reg], v->offset);
-                emit("\tmovq\t%%%s, %d(%%rbp)", argreg6[reg + 1], v->offset + 8);
+                const char** gr = g_win64 ? win_argreg4 : argreg6;
+                emit("\tmovq\t%%%s, %d(%%rbp)", gr[reg], v->offset);
+                emit("\tmovq\t%%%s, %d(%%rbp)", gr[reg + 1], v->offset + 8);
             }
             continue;
         }
@@ -5291,7 +5406,7 @@ static void gen_function(FuncDef* fd) {
         }
 
         if (type->kind == T_HALF) {
-            static const char* gp[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+            const char** gp = g_win64 ? win_argreg4 : argreg6;
             // GPR(またはスタック)の下位 16bit = binary16
             if (on_stack) emit("\tmovq\t%d(%%%s), %%rax", incoming, g_incoming_frame_slot ? "r11" : "rbp");
             else emit("\tmovq\t%%%s, %%rax", gp[reg]);
@@ -5314,7 +5429,7 @@ static void gen_function(FuncDef* fd) {
         if (on_stack)
             emit("\tmovq\t%d(%%%s), %%rax", incoming, g_incoming_frame_slot ? "r11" : "rbp");
         else
-            emit("\tmovq\t%%%s, %%rax", argreg6[reg]);
+            emit("\tmovq\t%%%s, %%rax", (g_win64 ? win_argreg4 : argreg6)[reg]);
 
         if (type->kind == T_STRUCT || type->kind == T_UNION || is_cplx_ty(type)) {
             int size = ty_size(type);
@@ -5345,6 +5460,10 @@ static void gen_function(FuncDef* fd) {
     // main は暗黙に 0 を返す(C17 15.15.5p2)。
     if (fd->ret_ty->kind == T_INT && strcmp(fd->name, "main") == 0) emit("\txorl\t%%eax, %%eax");
     emit(".Lepi_%d:", g_cur_epilogue);
+    if (g_win64) {
+        emit("\tmovq\t%d(%%rbp), %%rsi", g_win64_save_off);
+        emit("\tmovq\t%d(%%rbp), %%rdi", g_win64_save_off + 8);
+    }
     if (g_incoming_frame_slot) {
         emit("\tmovq\t%d(%%rbp), %%rsp", g_incoming_frame_slot);
         emit("\tpopq\t%%rbp");
