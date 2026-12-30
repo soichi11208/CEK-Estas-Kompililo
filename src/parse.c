@@ -796,7 +796,36 @@ static Type* parse_struct_body(TypeKind kind, char* name) {
                 if (check_punct("*")) {
                     Type* innermost = NULL;
                     Type* grouped = parse_grouped_pointer_chain(&innermost);
-                    if (g_cur.kind == TK_IDENT) {
+                    if (check_punct("(")) {
+                        // (*(*name)(params1))(params2) — 関数ポインタを返す関数ポインタ
+                        next_token();
+                        if (check_punct("*")) {
+                            Type* innermost2 = NULL;
+                            parse_grouped_pointer_chain(&innermost2);
+                            if (g_cur.kind == TK_IDENT) {
+                                accept_ident_name(fname, sizeof(fname));
+                                if (accept_punct(")") && accept_punct("(")) {
+                                    FuncDef* fd1 = parse_params_after_lparen(fty, NULL, g_cur.line, g_cur.col);
+                                    if (accept_punct(")")) {
+                                        Type* ret_ty = fty;
+                                        if (accept_punct("(")) {
+                                            FuncDef* fd2 = parse_params_after_lparen(fty, NULL, g_cur.line, g_cur.col);
+                                            Type* p2 = type_ptr(fty);
+                                            p2->prototype = fd2;
+                                            p2->elem = fty;
+                                            ret_ty = p2;
+                                        }
+                                        Type* p1 = type_ptr(ret_ty);
+                                        fd1->ret_ty = ret_ty;
+                                        p1->prototype = fd1;
+                                        p1->elem = ret_ty;
+                                        fty = p1;
+                                        fnptr_done = true;
+                                    }
+                                }
+                            }
+                        }
+                    } else if (g_cur.kind == TK_IDENT) {
                         accept_ident_name(fname, sizeof(fname));
                         // (*name[N])(args) — 関数ポインタの配列
                         int fdims[8]; int fnd = 0;
@@ -1814,7 +1843,13 @@ Declarator parse_declarator(Type* base) {
                 }
                 d.ty = t;
                 ptvar_add(d.name, d.ty);
-                if (accept_punct("=")) d.init = parse_initializer();
+                if (accept_punct("=")) {
+                    d.init = parse_initializer();
+                    if (d.ty->kind == T_ARRAY && d.ty->array_count == 0 &&
+                        d.init && d.init->kind == NK_INIT_LIST) {
+                        d.ty->array_count = d.init->u.init.n;
+                    }
+                }
                 return d;
             }
         }

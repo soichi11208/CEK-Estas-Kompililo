@@ -5,6 +5,9 @@
 /* glibc の <stdio.h> と同じタグ名にして、両方が見える翻訳単位でも
    FILE が同一型になるようにする(違うタグだと関数宣言が競合する)。 */
 typedef struct _IO_FILE FILE;
+#define _IOFBF 0
+#define _IOLBF 1
+#define _IONBF 2
 #define EOF (-1)
 #define SEEK_SET 0
 #define SEEK_CUR 1

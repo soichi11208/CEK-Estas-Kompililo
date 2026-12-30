@@ -125,6 +125,7 @@ typedef struct {
     int reg;        // レジスタ番号
     int regclass;   // RK_*
     int size;       // 8/16/32/64 (GP), 32/64 (XMM は 128 だが要素幅で 4/8)
+    int is_rex8;    // spl/bpl/sil/dil (要 REX プレフィックス)
     long long imm;
     int base, index, scale;   // base/index = レジスタ番号 (GP), -1 = なし
     int disp;
@@ -311,6 +312,7 @@ static void parse_operand(const char* text, Operand* o) {
         int r = reg_lookup(name, &sz, &cls);
         if (r < 0) { o->kind = OP_NONE; return; }
         o->kind = OP_REG; o->reg = r; o->size = sz; o->regclass = cls;
+        if (cls == RK_GP && sz == 8 && r >= 4 && r < 8 && name[1] != 'h') o->is_rex8 = 1;
         if (*p == '(') o->kind = OP_MEM;
         return;
     }
@@ -455,6 +457,7 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
     if (reg_field >= 8) I->rex_r = 1;
     if (m->kind == OP_REG) {
         if (m->reg >= 8) I->rex_b = 1;
+        else if (m->is_rex8) I->force_rex = 1;
         i_b(I, (unsigned)(0xC0 | ((reg_field & 7) << 3) | (m->reg & 7)));
         return;
     }
@@ -1560,11 +1563,7 @@ static void parse_directive(char* text, int line) {
                 int pos = (int)g_sec[g_cur_sec].len;
                 for (int z = 0; z < sz; z++) buf_u8(&g_sec[g_cur_sec], 0);
                 if (sz == 8 && !has_sub_sym) {
-                    int si = find_sym(nm);
-                    if (si >= 0 && g_syms[si].defined && g_syms[si].section == g_cur_sec && g_pass == 2) {
-                        int64_t val = g_syms[si].offset + off;
-                        memcpy(g_sec[g_cur_sec].buf + pos, &val, 8);
-                    } else if (!g_quiet) {
+                    if (!g_quiet) {
                         add_reloc(g_cur_sec, pos, nm, R_X86_64_64, off);
                     }
                 } else if (sz == 4 && has_sub_sym) {
@@ -2478,13 +2477,6 @@ static void asm_resolve_and_patch(void) {
             if (si >= 0 && g_syms[si].defined && g_syms[si].section == r->section) {
                 int32_t v = (int32_t)(g_syms[si].offset + r->addend - (long long)r->offset);
                 memcpy(g_sec[r->section].buf + r->offset, &v, 4);
-                continue;
-            }
-        } else if (r->type == R_X86_64_64) {
-            int si = find_sym(r->sym);
-            if (si >= 0 && g_syms[si].defined && g_syms[si].section == r->section) {
-                int64_t val = g_syms[si].offset + r->addend;
-                memcpy(g_sec[r->section].buf + r->offset, &val, 8);
                 continue;
             }
         }

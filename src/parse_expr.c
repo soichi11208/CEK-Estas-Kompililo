@@ -700,6 +700,49 @@ Expr* parse_primary(void) {
         fence->u.fence.signal = signal;
         return fence;
     }
+    if (check_kw("__atomic_load_n") || check_kw("__builtin_atomic_load_n")) {
+        int line_a = g_cur.line, col_a = g_cur.col;
+        next_token();
+        expect_punct("(");
+        Expr* addr = parse_assignment();
+        expect_punct(",");
+        Expr* order = parse_assignment();
+        (void)order;
+        expect_punct(")");
+        Expr* deref = ast_calloc(1, sizeof(Expr));
+        deref->kind = NK_UNARY;
+        deref->line = line_a;
+        deref->col = col_a;
+        deref->u.un.op = OP_DEREF;
+        deref->u.un.e = addr;
+        return deref;
+    }
+    if (check_kw("__atomic_store_n") || check_kw("__builtin_atomic_store_n")) {
+        int line_a = g_cur.line, col_a = g_cur.col;
+        next_token();
+        expect_punct("(");
+        Expr* addr = parse_assignment();
+        expect_punct(",");
+        Expr* val = parse_assignment();
+        expect_punct(",");
+        Expr* order = parse_assignment();
+        (void)order;
+        expect_punct(")");
+        Expr* deref = ast_calloc(1, sizeof(Expr));
+        deref->kind = NK_UNARY;
+        deref->line = line_a;
+        deref->col = col_a;
+        deref->u.un.op = OP_DEREF;
+        deref->u.un.e = addr;
+        Expr* assign = ast_calloc(1, sizeof(Expr));
+        assign->kind = NK_BIN;
+        assign->line = line_a;
+        assign->col = col_a;
+        assign->u.bin.op = OP_ASSIGN;
+        assign->u.bin.l = deref;
+        assign->u.bin.r = val;
+        return assign;
+    }
     Op fetch_op = OP_ASSIGN;
     if (check_kw("__atomic_fetch_add") || check_kw("__builtin_atomic_fetch_add")) fetch_op = OP_ADD;
     else if (check_kw("__atomic_fetch_sub") || check_kw("__builtin_atomic_fetch_sub")) fetch_op = OP_SUB;

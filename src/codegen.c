@@ -1349,6 +1349,36 @@ void gen_call(Expr* e) {
             return;
         }
     }
+    if (fn->kind == NK_IDENT && n == 3 &&
+        (strcmp(fn->u.ident.name, "__builtin_add_overflow") == 0 ||
+         strcmp(fn->u.ident.name, "__builtin_sub_overflow") == 0 ||
+         strcmp(fn->u.ident.name, "__builtin_mul_overflow") == 0)) {
+        const char* name = fn->u.ident.name;
+        bool is_add = name[10] == 'a';
+        bool is_sub = name[10] == 's';
+        Type* res_ty = e->u.call.args[2]->ty;
+        Type* elem = (res_ty && res_ty->kind == T_POINTER && res_ty->elem) ? res_ty->elem : NULL;
+        bool is_signed = !elem || ty_is_signed(elem);
+        int sz = elem ? ty_size(elem) : 8;
+        gen_expr_int(e->u.call.args[0]);
+        sp_push_rax();
+        gen_expr_int(e->u.call.args[1]);
+        sp_push_rax();
+        gen_expr_int(e->u.call.args[2]);   // %rax = dst ptr
+        emit("\tmovq\t%%rax, %%rdx");
+        sp_pop_reg("rcx");                 // %rcx = b
+        sp_pop_reg("rax");                 // %rax = a
+        if (is_add) emit("\taddq\t%%rcx, %%rax");
+        else if (is_sub) emit("\tsubq\t%%rcx, %%rax");
+        else emit("\timulq\t%%rcx, %%rax");
+        emit(is_signed ? "\tseto\t%%cl" : "\tsetc\t%%cl");
+        if (sz == 4) emit("\tmovl\t%%eax, (%%rdx)");
+        else if (sz == 2) emit("\tmovw\t%%ax, (%%rdx)");
+        else if (sz == 1) emit("\tmovb\t%%al, (%%rdx)");
+        else emit("\tmovq\t%%rax, (%%rdx)");
+        emit("\tmovzbl\t%%cl, %%eax");
+        return;
+    }
     if (fn->kind == NK_IDENT && strcmp(fn->u.ident.name, "__builtin_va_copy") == 0 && n == 2) {
         if (g_win64) {
             gen_addr(e->u.call.args[0]);

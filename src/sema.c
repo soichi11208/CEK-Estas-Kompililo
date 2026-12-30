@@ -551,6 +551,7 @@ static bool compatible_pointer_comparison(Expr* e, Type* left, Type* right) {
     if (!lp || !rp || !left->elem || !right->elem) return false;
     if (left->prototype || right->prototype)
         return equality && compatible_function_types(left->prototype, right->prototype);
+    if (left->elem->kind == T_VOID && right->elem->kind == T_VOID) return true;
     if (left->elem->kind == T_VOID || right->elem->kind == T_VOID) return equality;
 
     Type a = *left->elem, b = *right->elem;
@@ -1866,8 +1867,17 @@ int sema_program(Program* p) {
         }
         if (var) record_file_object_type(var, gd->line, gd->col);
         // ブロックスコープ static の初期式は関数本体の検査で処理される
-        if (!inferred && gd->init && !gd->is_static_local)
+        if (!inferred && gd->init && !gd->is_static_local) {
             check_initializer(gd->ty, gd->init);
+            if (gd->ty->kind == T_ARRAY && !gd->ty->array_count && !gd->ty->vla_len &&
+                gd->init->kind == NK_INIT_LIST && gd->init->u.init.n > 0) {
+                Type* complete = xmalloc(sizeof(Type));
+                *complete = *gd->ty;
+                complete->array_count = gd->init->u.init.n;
+                gd->ty = complete;
+                update_global_type(var, complete);
+            }
+        }
         if (gd->is_constexpr && !gd->is_static_local)
             bind_integer_constant(var, gd->ty, gd->init);
     }

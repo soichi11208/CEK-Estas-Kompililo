@@ -638,7 +638,13 @@ static void gwrite_flush(int total) {
         GWrite* w = &g_writes[i];
         if (w->off < off) continue;         // 重複は無視
         if (w->off > off) { emit("\t.zero\t%d", w->off - off); off = w->off; }
-        if (w->sym) { emit("\t.quad\t%s", w->sym); off += 8; continue; }
+        if (w->sym) {
+            if (w->val > 0) emit("\t.quad\t%s+%lld", w->sym, w->val);
+            else if (w->val < 0) emit("\t.quad\t%s%lld", w->sym, w->val);
+            else emit("\t.quad\t%s", w->sym);
+            off += 8;
+            continue;
+        }
         switch (w->sz) {
         case 1: emit("\t.byte\t%lld", w->val); break;
         case 2: emit("\t.word\t%lld", w->val); break;
@@ -807,6 +813,86 @@ static bool const_eval_u128(Expr* e, unsigned long long* lo, unsigned long long*
     }
 }
 
+static bool ginit_eval_sym_addr(Expr* v, char** out_sym, long long* out_addend) {
+    if (!v) return false;
+    while (v->kind == NK_CAST) v = v->u.sizeof_e.e;
+    if (v->kind == NK_IDENT) {
+        *out_sym = strdup(v->u.ident.name);
+        *out_addend = 0;
+        return true;
+    }
+    if (v->kind == NK_STR) {
+        char buf[64];
+        snprintf(buf, sizeof(buf), ".LC%d", str_get_id(v));
+        *out_sym = strdup(buf);
+        *out_addend = 0;
+        return true;
+    }
+    if (v->kind == NK_UNARY && v->u.un.op == OP_ADDR) {
+        Expr* inner = v->u.un.e;
+        if (!inner) return false;
+        if (inner->kind == NK_IDENT) {
+            *out_sym = strdup(inner->u.ident.name);
+            *out_addend = 0;
+            return true;
+        }
+        if (inner->kind == NK_INDEX) {
+            char* base_sym = NULL;
+            long long base_add = 0;
+            int64_t idx = 0;
+            if (ginit_eval_sym_addr(inner->u.index.base, &base_sym, &base_add) &&
+                const_eval(inner->u.index.index, &idx)) {
+                int esz = (inner->u.index.base->ty &&
+                           (inner->u.index.base->ty->kind == T_ARRAY || inner->u.index.base->ty->kind == T_POINTER) &&
+                           inner->u.index.base->ty->elem)
+                          ? ty_size(inner->u.index.base->ty->elem) : 1;
+                if (esz <= 0) esz = 1;
+                *out_sym = base_sym;
+                *out_addend = base_add + (long long)idx * esz;
+                return true;
+            }
+            free(base_sym);
+        }
+        if (inner->kind == NK_FIELD) {
+            char* base_sym = NULL;
+            long long base_add = 0;
+            if (inner->u.field.base && inner->u.field.base->ty &&
+                (inner->u.field.base->ty->kind == T_STRUCT || inner->u.field.base->ty->kind == T_UNION) &&
+                ginit_eval_sym_addr(inner->u.field.base, &base_sym, &base_add)) {
+                int sid = inner->u.field.base->ty->struct_id;
+                if (sid >= 0 && sid < g_program.n_type_defs) {
+                    int foff = find_field_offset_rec(&g_program.type_defs[sid], inner->u.field.member, 0);
+                    if (foff >= 0) {
+                        *out_sym = base_sym;
+                        *out_addend = base_add + foff;
+                        return true;
+                    }
+                }
+            }
+            free(base_sym);
+        }
+        return false;
+    }
+    if (v->kind == NK_BIN && (v->u.bin.op == OP_ADD || v->u.bin.op == OP_SUB)) {
+        char* base_sym = NULL;
+        long long base_add = 0;
+        int64_t delta = 0;
+        if (ginit_eval_sym_addr(v->u.bin.l, &base_sym, &base_add) &&
+            const_eval(v->u.bin.r, &delta)) {
+            int esz = (v->u.bin.l->ty &&
+                       (v->u.bin.l->ty->kind == T_ARRAY || v->u.bin.l->ty->kind == T_POINTER) &&
+                       v->u.bin.l->ty->elem)
+                      ? ty_size(v->u.bin.l->ty->elem) : 1;
+            if (esz <= 0) esz = 1;
+            *out_sym = base_sym;
+            *out_addend = base_add + (v->u.bin.op == OP_ADD ? (long long)delta : -(long long)delta) * esz;
+            return true;
+        }
+        free(base_sym);
+    }
+    return false;
+}
+
 static void emit_ginit_scalar(Type* t, int off, Expr* v) {
     int sz = ty_size(t);
     if (sz <= 0) sz = 8;
@@ -924,12 +1010,13 @@ static void emit_ginit_scalar(Type* t, int off, Expr* v) {
         else diag_error(v->line, v->col, "cannot evaluate integer initializer at compile time");
         return;
     }
-    if (v->kind == NK_IDENT || (v->kind == NK_STR && sz == 8)) {
-        char* sym;
-        if (v->kind == NK_STR) { char buf[64]; snprintf(buf, sizeof(buf), ".LC%d", str_get_id(v)); sym = strdup(buf); }
-        else sym = strdup(v->u.ident.name);
-        gwrite_add(off, 8, 0, sym);
-        return;
+    if (sz == 8) {
+        char* sym = NULL;
+        long long addend = 0;
+        if (ginit_eval_sym_addr(v, &sym, &addend)) {
+            gwrite_add(off, 8, addend, sym);
+            return;
+        }
     }
     int64_t val;
     if (const_eval(v, &val)) gwrite_add(off, sz, convert_integer_constant(t, val), NULL);
@@ -1178,6 +1265,17 @@ void emit_globals(Program* p) {
                 case 2: emit("\t.word\t%lld", (long long)ival); break;
                 case 4: emit("\t.long\t%lld", (long long)ival); break;
                 default: emit("\t.quad\t%lld", (long long)ival); break;
+                }
+            } else if (sz == 8) {
+                char* sym = NULL;
+                long long addend = 0;
+                if (ginit_eval_sym_addr(gd->init, &sym, &addend)) {
+                    if (addend > 0) emit("\t.quad\t%s+%lld", sym, addend);
+                    else if (addend < 0) emit("\t.quad\t%s%lld", sym, addend);
+                    else emit("\t.quad\t%s", sym);
+                    free(sym);
+                } else {
+                    emit("\t.quad\t0");
                 }
             } else {
                 emit("\t.quad\t0");
