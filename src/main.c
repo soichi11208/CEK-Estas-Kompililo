@@ -490,12 +490,16 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
     int parent_idx = (nsrc > 1) ? order[nsrc - 1] : 0;
     int n_children = 0;
     int child_idx[MAX_SOURCES];
+    int n_reaped = 0;
+    int reaped_idx[MAX_SOURCES];
     for (int oi = 0; oi < nsrc; oi++) {
         int i = order[oi];
         if (i == parent_idx) continue;
         if (n_children >= max_jobs) {
-            int rc = wait_for_child(pids[child_idx[0]]);
+            int ridx = child_idx[0];
+            int rc = wait_for_child(pids[ridx]);
             if (rc != 0) failed = 1;
+            else reaped_idx[n_reaped++] = ridx;
             for (int k = 1; k < n_children; k++) child_idx[k - 1] = child_idx[k];
             n_children--;
         }
@@ -518,6 +522,11 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
         if (link_preload_begin(nsrc)) {
             if (link_preload_object_at(parent_idx, objects[parent_idx]) != 0) failed = 1;
             unlink(objects[parent_idx]);
+            for (int k = 0; k < n_reaped && !failed; k++) {
+                int ridx = reaped_idx[k];
+                if (link_preload_object_at(ridx, objects[ridx]) != 0) failed = 1;
+                unlink(objects[ridx]);
+            }
         } else {
             preload = false;
         }

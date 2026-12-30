@@ -364,6 +364,127 @@ static void gen_int_to_f32(Expr* e) {
 
 static void gen_expr_flt_core(Expr* e);
 
+static const char* fp_mov_mn(bool single) { return single ? "movss" : "movsd"; }
+
+static void emit_fp_local_load(VarInfo* v, bool single) {
+    const char* mv = fp_mov_mn(single);
+    if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
+        emit("\t%s\t%%%s, %%xmm0", mv, k_xmm[v->reg_id]);
+    else
+        emit("\t%s\t%d(%%rbp), %%xmm0", mv, v->offset);
+}
+
+static void emit_fp_local_store(VarInfo* v, bool single) {
+    const char* mv = fp_mov_mn(single);
+    if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
+        emit("\t%s\t%%xmm0, %%%s", mv, k_xmm[v->reg_id]);
+    else
+        emit("\t%s\t%%xmm0, %d(%%rbp)", mv, v->offset);
+}
+
+static void emit_fp_eval_operand(Expr* e, bool single) {
+    if (single) gen_expr_f32(e);
+    else gen_real_operand(e, false);
+}
+
+static bool emit_fp_local_incdec(Expr* target, Op op, bool single) {
+    VarInfo* lv = fp_local_var(target, single ? T_FLOAT : T_DOUBLE);
+    if (!lv) return false;
+    bool postfix = op == OP_POSTINC || op == OP_POSTDEC;
+    bool increment = op == OP_INC || op == OP_POSTINC;
+    const char* mv = fp_mov_mn(single);
+    const char* mn = single ? (increment ? "addss" : "subss") : (increment ? "addsd" : "subsd");
+    const char* cpre = single ? ".LFs" : ".LF";
+    int one_id = single ? fp_const_f32_id(1.0f) : fp_const_f64_id(1.0);
+    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+        const char* xreg = k_xmm[lv->reg_id];
+        if (postfix) emit("\t%s\t%%%s, %%xmm0", mv, xreg);
+        emit("\t%s\t%s%d(%%rip), %%%s", mn, cpre, one_id, xreg);
+        if (!postfix) emit("\t%s\t%%%s, %%xmm0", mv, xreg);
+    } else {
+        emit("\t%s\t%d(%%rbp), %%xmm0", mv, lv->offset);
+        if (postfix) emit("\t%s\t%%xmm0, %%xmm3", mv);
+        emit("\t%s\t%s%d(%%rip), %%xmm0", mn, cpre, one_id);
+        emit("\t%s\t%%xmm0, %d(%%rbp)", mv, lv->offset);
+        if (postfix) emit("\t%s\t%%xmm3, %%xmm0", mv);
+    }
+    return true;
+}
+
+static bool emit_fp_local_compound_assign(Expr* l, Expr* r, Op plain, bool single) {
+    const char* mn = fp_bin_mn(plain, single);
+    VarInfo* lv = fp_local_var(l, single ? T_FLOAT : T_DOUBLE);
+    if (!lv || !mn) return false;
+    const char* mv = fp_mov_mn(single);
+    char rbuf[64];
+    bool r_direct = fp_direct_operand(r, single, rbuf, sizeof(rbuf));
+    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+        const char* xreg = k_xmm[lv->reg_id];
+        if (r_direct) {
+            emit("\t%s\t%s, %%%s", mn, rbuf, xreg);
+            emit("\t%s\t%%%s, %%xmm0", mv, xreg);
+        } else if (plain == OP_ADD || plain == OP_MUL) {
+            emit_fp_eval_operand(r, single);
+            emit("\t%s\t%%xmm0, %%%s", mn, xreg);
+            emit("\t%s\t%%%s, %%xmm0", mv, xreg);
+        } else {
+            emit_fp_eval_operand(r, single);
+            emit("\t%s\t%%xmm0, %%xmm1", mv);
+            emit("\t%s\t%%%s, %%xmm0", mv, xreg);
+            emit("\t%s\t%%xmm1, %%xmm0", mn);
+            emit("\t%s\t%%xmm0, %%%s", mv, xreg);
+        }
+        return true;
+    }
+    if (r_direct) {
+        emit("\t%s\t%d(%%rbp), %%xmm0", mv, lv->offset);
+        emit("\t%s\t%s, %%xmm0", mn, rbuf);
+        emit("\t%s\t%%xmm0, %d(%%rbp)", mv, lv->offset);
+    } else {
+        emit_fp_eval_operand(r, single);
+        emit("\t%s\t%%xmm0, %%xmm1", mv);
+        emit("\t%s\t%d(%%rbp), %%xmm0", mv, lv->offset);
+        emit("\t%s\t%%xmm1, %%xmm0", mn);
+        emit("\t%s\t%%xmm0, %d(%%rbp)", mv, lv->offset);
+    }
+    return true;
+}
+
+static bool emit_fp_bin_direct(Op op, Expr* l, Expr* r, bool single) {
+    const char* mn = fp_bin_mn(op, single);
+    if (!mn) return false;
+    const char* mv = fp_mov_mn(single);
+    char opbuf[64];
+    if (fp_direct_operand(r, single, opbuf, sizeof(opbuf)) && fp_operand_safe_across(r, l)) {
+        emit_fp_eval_operand(l, single);
+        emit("\t%s\t%s, %%xmm0", mn, opbuf);
+        return true;
+    }
+    if ((op == OP_ADD || op == OP_MUL) &&
+        fp_direct_operand(l, single, opbuf, sizeof(opbuf)) && fp_operand_safe_across(l, r)) {
+        emit_fp_eval_operand(r, single);
+        emit("\t%s\t%s, %%xmm0", mn, opbuf);
+        return true;
+    }
+    if (g_xmm_tmp_depth < 4 && expr_xmm_tmp_safe(l)) {
+        int tmp = 4 + g_xmm_tmp_depth;
+        emit_fp_eval_operand(r, single);
+        emit("\t%s\t%%xmm0, %%xmm%d", mv, tmp);
+        g_xmm_tmp_depth++;
+        emit_fp_eval_operand(l, single);
+        g_xmm_tmp_depth--;
+        emit("\t%s\t%%xmm%d, %%xmm0", mn, tmp);
+        return true;
+    }
+    emit_fp_eval_operand(r, single);
+    emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+    emit("\t%s\t%%xmm0, (%%rsp)", mv);
+    emit_fp_eval_operand(l, single);
+    emit("\t%s\t(%%rsp), %%xmm0", mn);
+    emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+    return true;
+}
+
 void gen_expr_f32(Expr* e) {
     g_discard_val = false;
     if (!e) { emit("\txorps\t%%xmm0, %%xmm0"); return; }
@@ -383,10 +504,7 @@ void gen_expr_f32(Expr* e) {
     case NK_IDENT: {
         VarInfo* v = fp_local_var(e, T_FLOAT);
         if (v) {
-            if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
-                emit("\tmovss\t%%%s, %%xmm0", k_xmm[v->reg_id]);
-            else
-                emit("\tmovss\t%d(%%rbp), %%xmm0", v->offset);
+            emit_fp_local_load(v, true);
             return;
         }
         if (e->ty && e->ty->kind == T_FLOAT) {
@@ -447,26 +565,7 @@ void gen_expr_f32(Expr* e) {
         }
         if ((op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC) &&
             e->ty && e->ty->kind == T_FLOAT && e->u.un.e && e->u.un.e->ty && !e->u.un.e->ty->is_atomic) {
-            VarInfo* lv = fp_local_var(e->u.un.e, T_FLOAT);
-            if (lv) {
-                bool postfix = op == OP_POSTINC || op == OP_POSTDEC;
-                bool increment = op == OP_INC || op == OP_POSTINC;
-                const char* mn = increment ? "addss" : "subss";
-                int one_id = fp_const_f32_id(1.0f);
-                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
-                    const char* xreg = k_xmm[lv->reg_id];
-                    if (postfix) emit("\tmovss\t%%%s, %%xmm0", xreg);
-                    emit("\t%s\t.LFs%d(%%rip), %%%s", mn, one_id, xreg);
-                    if (!postfix) emit("\tmovss\t%%%s, %%xmm0", xreg);
-                } else {
-                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
-                    if (postfix) emit("\tmovss\t%%xmm0, %%xmm3");
-                    emit("\t%s\t.LFs%d(%%rip), %%xmm0", mn, one_id);
-                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
-                    if (postfix) emit("\tmovss\t%%xmm3, %%xmm0");
-                }
-                return;
-            }
+            if (emit_fp_local_incdec(e->u.un.e, op, true)) return;
         }
         break;
     }
@@ -532,10 +631,7 @@ void gen_expr_f32(Expr* e) {
             VarInfo* lv = fp_local_var(l, T_FLOAT);
             if (lv) {
                 gen_expr_f32(r);
-                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id])
-                    emit("\tmovss\t%%xmm0, %%%s", k_xmm[lv->reg_id]);
-                else
-                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
+                emit_fp_local_store(lv, true);
                 return;
             }
             if (emit_fp_index_store(l, r, true)) return;
@@ -556,78 +652,13 @@ void gen_expr_f32(Expr* e) {
             e->ty && e->ty->kind == T_FLOAT &&
             e->u.bin.arithmetic_ty && e->u.bin.arithmetic_ty->kind == T_FLOAT &&
             l->ty && l->ty->kind == T_FLOAT && !l->ty->is_atomic) {
-            Op plain = compound_base_op(op);
-            const char* mn = fp_bin_mn(plain, true);
-            VarInfo* lv = fp_local_var(l, T_FLOAT);
-            if (lv && mn) {
-                char rbuf[64];
-                bool r_direct = fp_direct_operand(r, true, rbuf, sizeof(rbuf));
-                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
-                    const char* xreg = k_xmm[lv->reg_id];
-                    if (r_direct) {
-                        emit("\t%s\t%s, %%%s", mn, rbuf, xreg);
-                        emit("\tmovss\t%%%s, %%xmm0", xreg);
-                    } else if (plain == OP_ADD || plain == OP_MUL) {
-                        gen_expr_f32(r);
-                        emit("\t%s\t%%xmm0, %%%s", mn, xreg);
-                        emit("\tmovss\t%%%s, %%xmm0", xreg);
-                    } else {
-                        gen_expr_f32(r);
-                        emit("\tmovss\t%%xmm0, %%xmm1");
-                        emit("\tmovss\t%%%s, %%xmm0", xreg);
-                        emit("\t%s\t%%xmm1, %%xmm0", mn);
-                        emit("\tmovss\t%%xmm0, %%%s", xreg);
-                    }
-                    return;
-                }
-                if (r_direct) {
-                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
-                    emit("\t%s\t%s, %%xmm0", mn, rbuf);
-                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
-                } else {
-                    gen_expr_f32(r);
-                    emit("\tmovss\t%%xmm0, %%xmm1");
-                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
-                    emit("\t%s\t%%xmm1, %%xmm0", mn);
-                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
-                }
-                return;
-            }
+            if (emit_fp_local_compound_assign(l, r, compound_base_op(op), true)) return;
             break;
         }
-        const char* mn = fp_bin_mn(op, true);
-        if (mn && e->ty && e->ty->kind == T_FLOAT &&
-            (!e->u.bin.arithmetic_ty || e->u.bin.arithmetic_ty->kind == T_FLOAT)) {
-            char opbuf[64];
-            if (fp_direct_operand(r, true, opbuf, sizeof(opbuf)) && fp_operand_safe_across(r, l)) {
-                gen_expr_f32(l);
-                emit("\t%s\t%s, %%xmm0", mn, opbuf);
-                return;
-            }
-            if ((op == OP_ADD || op == OP_MUL) &&
-                fp_direct_operand(l, true, opbuf, sizeof(opbuf)) && fp_operand_safe_across(l, r)) {
-                gen_expr_f32(r);
-                emit("\t%s\t%s, %%xmm0", mn, opbuf);
-                return;
-            }
-            if (g_xmm_tmp_depth < 4 && expr_xmm_tmp_safe(l)) {
-                int tmp = 4 + g_xmm_tmp_depth;
-                gen_expr_f32(r);
-                emit("\tmovss\t%%xmm0, %%xmm%d", tmp);
-                g_xmm_tmp_depth++;
-                gen_expr_f32(l);
-                g_xmm_tmp_depth--;
-                emit("\t%s\t%%xmm%d, %%xmm0", mn, tmp);
-                return;
-            }
-            gen_expr_f32(r);
-            emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
-            emit("\tmovss\t%%xmm0, (%%rsp)");
-            gen_expr_f32(l);
-            emit("\t%s\t(%%rsp), %%xmm0", mn);
-            emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+        if (e->ty && e->ty->kind == T_FLOAT &&
+            (!e->u.bin.arithmetic_ty || e->u.bin.arithmetic_ty->kind == T_FLOAT) &&
+            emit_fp_bin_direct(op, l, r, true))
             return;
-        }
         break;
     }
     default:
@@ -715,10 +746,7 @@ static void gen_expr_flt_core(Expr* e) {
     case NK_IDENT: {
         VarInfo* v = fp_local_var(e, T_DOUBLE);
         if (v) {
-            if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
-                emit("\tmovsd\t%%%s, %%xmm0", k_xmm[v->reg_id]);
-            else
-                emit("\tmovsd\t%d(%%rbp), %%xmm0", v->offset);
+            emit_fp_local_load(v, false);
             return;
         }
         gen_addr_slot(e->u.ident.name, e->var_slot);
@@ -769,24 +797,8 @@ static void gen_expr_flt_core(Expr* e) {
                                        e->ty->kind == T_FLOAT, postfix);
                 return;
             }
-            VarInfo* lv = fp_local_var(e->u.un.e, T_DOUBLE);
-            if (lv && e->ty && e->ty->kind == T_DOUBLE) {
-                const char* mn = increment ? "addsd" : "subsd";
-                int one_id = fp_const_f64_id(1.0);
-                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
-                    const char* xreg = k_xmm[lv->reg_id];
-                    if (postfix) emit("\tmovsd\t%%%s, %%xmm0", xreg);
-                    emit("\t%s\t.LF%d(%%rip), %%%s", mn, one_id, xreg);
-                    if (!postfix) emit("\tmovsd\t%%%s, %%xmm0", xreg);
-                } else {
-                    emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
-                    if (postfix) emit("\tmovsd\t%%xmm0, %%xmm3");
-                    emit("\t%s\t.LF%d(%%rip), %%xmm0", mn, one_id);
-                    emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
-                    if (postfix) emit("\tmovsd\t%%xmm3, %%xmm0");
-                }
+            if (e->ty && e->ty->kind == T_DOUBLE && emit_fp_local_incdec(e->u.un.e, op, false))
                 return;
-            }
             gen_addr(e->u.un.e);
             load_val_from_rax(e->ty);
             if (postfix) emit("\tmovapd\t%%xmm0, %%xmm3");
@@ -843,44 +855,9 @@ static void gen_expr_flt_core(Expr* e) {
                 return;
             }
             if (!single && e->ty && e->ty->kind == T_DOUBLE &&
-                e->u.bin.l->ty && e->u.bin.l->ty->kind == T_DOUBLE) {
-                const char* mn = fp_bin_mn(plain, false);
-                VarInfo* lv = fp_local_var(e->u.bin.l, T_DOUBLE);
-                if (lv && mn) {
-                    char rbuf[64];
-                    bool r_direct = fp_direct_operand(e->u.bin.r, false, rbuf, sizeof(rbuf));
-                    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
-                        const char* xreg = k_xmm[lv->reg_id];
-                        if (r_direct) {
-                            emit("\t%s\t%s, %%%s", mn, rbuf, xreg);
-                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
-                        } else if (plain == OP_ADD || plain == OP_MUL) {
-                            gen_real_operand(e->u.bin.r, false);
-                            emit("\t%s\t%%xmm0, %%%s", mn, xreg);
-                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
-                        } else {
-                            gen_real_operand(e->u.bin.r, false);
-                            emit("\tmovsd\t%%xmm0, %%xmm1");
-                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
-                            emit("\t%s\t%%xmm1, %%xmm0", mn);
-                            emit("\tmovsd\t%%xmm0, %%%s", xreg);
-                        }
-                        return;
-                    }
-                    if (r_direct) {
-                        emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
-                        emit("\t%s\t%s, %%xmm0", mn, rbuf);
-                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
-                    } else {
-                        gen_real_operand(e->u.bin.r, false);
-                        emit("\tmovsd\t%%xmm0, %%xmm1");
-                        emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
-                        emit("\t%s\t%%xmm1, %%xmm0", mn);
-                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
-                    }
-                    return;
-                }
-            }
+                e->u.bin.l->ty && e->u.bin.l->ty->kind == T_DOUBLE &&
+                emit_fp_local_compound_assign(e->u.bin.l, e->u.bin.r, plain, false))
+                return;
             gen_addr(e->u.bin.l);
             sp_push_rax();
             gen_real_operand(e->u.bin.r, single);
@@ -896,10 +873,7 @@ static void gen_expr_flt_core(Expr* e) {
                 VarInfo* lv = fp_local_var(e->u.bin.l, T_DOUBLE);
                 if (lv) {
                     gen_real_operand(e->u.bin.r, false);
-                    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id])
-                        emit("\tmovsd\t%%xmm0, %%%s", k_xmm[lv->reg_id]);
-                    else
-                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
+                    emit_fp_local_store(lv, false);
                     return;
                 }
                 if (emit_fp_index_store(e->u.bin.l, e->u.bin.r, false)) return;
@@ -913,42 +887,8 @@ static void gen_expr_flt_core(Expr* e) {
         }
         // 右辺は左辺を評価する間スタックに保持する。
         bool single = e->ty->kind == T_FLOAT;
-        if (!single) {
-            const char* mn = fp_bin_mn(op, false);
-            if (mn) {
-                char opbuf[64];
-                if (fp_direct_operand(e->u.bin.r, false, opbuf, sizeof(opbuf)) &&
-                    fp_operand_safe_across(e->u.bin.r, e->u.bin.l)) {
-                    gen_real_operand(e->u.bin.l, false);
-                    emit("\t%s\t%s, %%xmm0", mn, opbuf);
-                    return;
-                }
-                if ((op == OP_ADD || op == OP_MUL) &&
-                    fp_direct_operand(e->u.bin.l, false, opbuf, sizeof(opbuf)) &&
-                    fp_operand_safe_across(e->u.bin.l, e->u.bin.r)) {
-                    gen_real_operand(e->u.bin.r, false);
-                    emit("\t%s\t%s, %%xmm0", mn, opbuf);
-                    return;
-                }
-                if (g_xmm_tmp_depth < 4 && expr_xmm_tmp_safe(e->u.bin.l)) {
-                    int tmp = 4 + g_xmm_tmp_depth;
-                    gen_real_operand(e->u.bin.r, false);
-                    emit("\tmovsd\t%%xmm0, %%xmm%d", tmp);
-                    g_xmm_tmp_depth++;
-                    gen_real_operand(e->u.bin.l, false);
-                    g_xmm_tmp_depth--;
-                    emit("\t%s\t%%xmm%d, %%xmm0", mn, tmp);
-                    return;
-                }
-                gen_real_operand(e->u.bin.r, false);
-                emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
-                emit("\tmovsd\t%%xmm0, (%%rsp)");
-                gen_real_operand(e->u.bin.l, false);
-                emit("\t%s\t(%%rsp), %%xmm0", mn);
-                emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
-                return;
-            }
-        }
+        if (!single && emit_fp_bin_direct(op, e->u.bin.l, e->u.bin.r, false))
+            return;
         gen_real_operand(e->u.bin.r, single);
         emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
         emit("\tmovsd\t%%xmm0, (%%rsp)");
