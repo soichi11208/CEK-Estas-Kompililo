@@ -616,13 +616,22 @@ int g_func_no;
 static const char* argreg6[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
 static const char* win_argreg4[4] = { "rcx", "rdx", "r8", "r9" };
 void gen_function(FuncDef* fd) {
-    VarInfo* reg_vars[5];
-    int n_reg_vars = alloc_func_regs(fd, reg_vars);
+    VarInfo* reg_vars[9];
+    bool frameless = false;
+    bool is_leaf = false;
+    int n_reg_vars = alloc_func_regs(fd, reg_vars, &frameless, &is_leaf);
+    VarInfo* callee_vars[5];
+    int n_callee_vars = 0;
+    for (int i = 0; i < n_reg_vars; i++) {
+        if (reg_vars[i]->reg_id >= 1 && reg_vars[i]->reg_id <= 5)
+            callee_vars[n_callee_vars++] = reg_vars[i];
+    }
     g_active_vla = g_break_vla = g_continue_vla = NULL;
     g_return_ty = fd->ret_ty;
     g_cur_epilogue = g_func_no;
     bool sret = fd->ret_ty && (fd->ret_ty->kind == T_STRUCT || fd->ret_ty->kind == T_UNION || is_cplx_ty(fd->ret_ty));
     if (sret && struct_ret_in_regs(fd->ret_ty)) sret = false;   // %rax/%rdx 返し
+    if (sret) frameless = false;
     g_sret_save_off = sret ? -(fd->frame_size + 16) : 0;
     // 可変引数関数: レジスタ保存領域(SYSV ABI 準拠: GP 48B + SSE 128B)
     bool variadic = fd->variadic;
@@ -644,7 +653,7 @@ void gen_function(FuncDef* fd) {
     }
     int va_area = (variadic && !g_win64) ? 176 : 0;
     int win_callee_save = g_win64 ? 16 : 0;
-    int reg_save_bytes = n_reg_vars > 0 ? (((n_reg_vars * 8) + 15) & ~15) : 0;
+    int reg_save_bytes = n_callee_vars > 0 ? (((n_callee_vars * 8) + 15) & ~15) : 0;
     int frame = fd->frame_size + (sret ? 16 : 0) + va_area + win_callee_save + reg_save_bytes;
     int reg_save_off = -frame;
     g_win64_save_off = g_win64 ? -(frame - reg_save_bytes) : 0;
@@ -655,20 +664,27 @@ void gen_function(FuncDef* fd) {
     if (!fd->is_static) emit("\t.globl\t%s", fd->name);   // static は内部結合
     emit("\t.type\t%s, @function", fd->name);
     emit("%s:", fd->name);
-    emit("\tpushq\t%%rbp");
-    if (g_incoming_frame_slot) {
-        emit("\tmovq\t%%rsp, %%r11");
-        emit("\tandq\t$-%d, %%rsp", fd->frame_alignment);
+    bool frameless_align_pad = frameless && !is_leaf && ((n_callee_vars & 1) == 0);
+    if (frameless) {
+        for (int i = 0; i < n_callee_vars; i++)
+            emit("\tpushq\t%%%s", k_reg64[callee_vars[i]->reg_id]);
+        if (frameless_align_pad) emit("\tsubq\t$8, %%rsp");
+    } else {
+        emit("\tpushq\t%%rbp");
+        if (g_incoming_frame_slot) {
+            emit("\tmovq\t%%rsp, %%r11");
+            emit("\tandq\t$-%d, %%rsp", fd->frame_alignment);
+        }
+        emit("\tmovq\t%%rsp, %%rbp");
+        if (g_incoming_frame_slot) {
+            emit("\tsubq\t$%d, %%rsp", frame + 16);
+            emit("\tmovq\t%%r11, %d(%%rbp)", g_incoming_frame_slot);
+        } else if (frame) {
+            emit("\tsubq\t$%d, %%rsp", frame);
+        }
+        for (int i = 0; i < n_callee_vars; i++)
+            emit("\tmovq\t%%%s, %d(%%rbp)", k_reg64[callee_vars[i]->reg_id], reg_save_off + i * 8);
     }
-    emit("\tmovq\t%%rsp, %%rbp");
-    if (g_incoming_frame_slot) {
-        emit("\tsubq\t$%d, %%rsp", frame + 16);
-        emit("\tmovq\t%%r11, %d(%%rbp)", g_incoming_frame_slot);
-    } else if (frame) {
-        emit("\tsubq\t$%d, %%rsp", frame);
-    }
-    for (int i = 0; i < n_reg_vars; i++)
-        emit("\tmovq\t%%%s, %d(%%rbp)", k_reg64[reg_vars[i]->reg_id], reg_save_off + i * 8);
     if (g_win64) {
         emit("\tmovq\t%%rsi, %d(%%rbp)", g_win64_save_off);
         emit("\tmovq\t%%rdi, %d(%%rbp)", g_win64_save_off + 8);
@@ -783,6 +799,12 @@ void gen_function(FuncDef* fd) {
             emit("\tmovsd\t%%xmm%d, %d(%%rbp)", reg, v->offset);
             continue;
         }
+        if (!on_stack && type->kind != T_STRUCT && type->kind != T_UNION && !is_cplx_ty(type)) {
+            const char* src = (g_win64 ? win_argreg4 : argreg6)[reg];
+            if (v->reg_id > 0) emit("\tmovq\t%%%s, %%%s", src, k_reg64[v->reg_id]);
+            else emit("\tmovq\t%%%s, %d(%%rbp)", src, v->offset);
+            continue;
+        }
         if (on_stack)
             emit("\tmovq\t%d(%%%s), %%rax", incoming, g_incoming_frame_slot ? "r11" : "rbp");
         else
@@ -819,17 +841,23 @@ void gen_function(FuncDef* fd) {
     // main は暗黙に 0 を返す(C17 15.15.5p2)。
     if (fd->ret_ty->kind == T_INT && strcmp(fd->name, "main") == 0) emit("\txorl\t%%eax, %%eax");
     emit(".Lepi_%d:", g_cur_epilogue);
-    for (int i = 0; i < n_reg_vars; i++)
-        emit("\tmovq\t%d(%%rbp), %%%s", reg_save_off + i * 8, k_reg64[reg_vars[i]->reg_id]);
-    if (g_win64) {
-        emit("\tmovq\t%d(%%rbp), %%rsi", g_win64_save_off);
-        emit("\tmovq\t%d(%%rbp), %%rdi", g_win64_save_off + 8);
-    }
-    if (g_incoming_frame_slot) {
-        emit("\tmovq\t%d(%%rbp), %%rsp", g_incoming_frame_slot);
-        emit("\tpopq\t%%rbp");
+    if (frameless) {
+        if (frameless_align_pad) emit("\taddq\t$8, %%rsp");
+        for (int i = n_callee_vars - 1; i >= 0; i--)
+            emit("\tpopq\t%%%s", k_reg64[callee_vars[i]->reg_id]);
     } else {
-        emit("\tleave");
+        for (int i = 0; i < n_callee_vars; i++)
+            emit("\tmovq\t%d(%%rbp), %%%s", reg_save_off + i * 8, k_reg64[callee_vars[i]->reg_id]);
+        if (g_win64) {
+            emit("\tmovq\t%d(%%rbp), %%rsi", g_win64_save_off);
+            emit("\tmovq\t%d(%%rbp), %%rdi", g_win64_save_off + 8);
+        }
+        if (g_incoming_frame_slot) {
+            emit("\tmovq\t%d(%%rbp), %%rsp", g_incoming_frame_slot);
+            emit("\tpopq\t%%rbp");
+        } else {
+            emit("\tleave");
+        }
     }
     emit("\tret");
     emit("\t.size\t%s, .-%s", fd->name, fd->name);

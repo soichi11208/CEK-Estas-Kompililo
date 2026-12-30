@@ -178,22 +178,11 @@ static int compile_one(const char* input, const char* output, bool only_asm,
     if (options->opt_level > 0) optimize_program(prog, options->opt_level);
 
     int rc = 0;
-    if (!only_asm && !options->system_tools && options->opt_level == 0) {
+    if (!only_asm && !options->system_tools) {
         if (codegen_emit_obj(prog, output) != 0 || diag_errors() > 0) {
             fprintf(stderr, "cek: error: codegen/assembler failed\n");
             rc = 1;
         }
-    } else if (!only_asm && !options->system_tools) {
-        char* asm_buf = NULL;
-        size_t asm_len = 0;
-        rc = codegen_emit_mem(prog, &asm_buf, &asm_len);
-        if (rc != 0) {
-            rc = 1;
-        } else if (assemble_memory(asm_buf, asm_len, output) != 0 || diag_errors() > 0) {
-            fprintf(stderr, "cek: error: assembler failed\n");
-            rc = 1;
-        }
-        free(asm_buf);
     } else {
         char directory[] = "/tmp/cek-asm.XXXXXX";
         char intermediate[64];

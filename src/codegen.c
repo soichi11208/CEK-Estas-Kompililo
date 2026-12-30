@@ -120,112 +120,106 @@ int g_va_named_stack; // 名前付き引数のうちスタック渡しの個数
 
 void emit(const char* fmt, ...) {
     va_list ap;
-    if (g_opt_level <= 0) {
-        size_t save_len = g_out_len;
-        va_start(ap, fmt);
-        const char* p = fmt;
-        bool fallback = false;
-        while (*p) {
-            const char* pct = strchr(p, '%');
-            if (!pct) {
-                out_bytes(p, strlen(p));
-                break;
-            }
-            if (pct > p) out_bytes(p, (size_t)(pct - p));
-            p = pct + 1;
-            if (*p == '%') { out_char('%'); p++; }
-            else if (*p == 's') {
-                const char* s = va_arg(ap, const char*);
-                if (!s) s = "(null)";
-                out_bytes(s, strlen(s));
-                p++;
-            } else if (*p == 'd' || *p == 'i') {
-                out_i64((long long)va_arg(ap, int));
-                p++;
-            } else if (*p == 'u') {
-                out_u64((unsigned long long)va_arg(ap, unsigned int));
-                p++;
-            } else if (*p == 'x') {
-                out_hex64((unsigned long long)va_arg(ap, unsigned int));
-                p++;
-            } else if (*p == 'c') {
-                out_char((char)va_arg(ap, int));
-                p++;
-            } else if (*p == 'l' && p[1] == 'd') {
-                out_i64((long long)va_arg(ap, long));
-                p += 2;
-            } else if (*p == 'l' && p[1] == 'u') {
-                out_u64((unsigned long long)va_arg(ap, unsigned long));
-                p += 2;
-            } else if (*p == 'l' && p[1] == 'x') {
-                out_hex64((unsigned long long)va_arg(ap, unsigned long));
-                p += 2;
-            } else if (*p == 'l' && p[1] == 'l' && p[2] == 'd') {
-                out_i64(va_arg(ap, long long));
-                p += 3;
-            } else if (*p == 'l' && p[1] == 'l' && p[2] == 'u') {
-                out_u64(va_arg(ap, unsigned long long));
-                p += 3;
-            } else if (*p == 'l' && p[1] == 'l' && p[2] == 'x') {
-                out_hex64(va_arg(ap, unsigned long long));
-                p += 3;
-            } else {
-                fallback = true;
-                break;
-            }
-        }
-        va_end(ap);
-        if (fallback) {
-            g_out_len = save_len;
-            char stack_buf[512];
-            va_start(ap, fmt);
-            int n = vsnprintf(stack_buf, sizeof(stack_buf), fmt, ap);
-            va_end(ap);
-            if (n >= 0 && n < (int)sizeof(stack_buf)) {
-                out_bytes(stack_buf, (size_t)n);
-            } else if (n >= (int)sizeof(stack_buf)) {
-                char* heap_buf = xmalloc((size_t)n + 1);
-                va_start(ap, fmt);
-                vsnprintf(heap_buf, (size_t)n + 1, fmt, ap);
-                va_end(ap);
-                out_bytes(heap_buf, (size_t)n);
-                free(heap_buf);
-            }
-        }
-        if (g_direct_asm) {
-            out_grow(1);
-            g_out_buf[g_out_len] = '\0';
-            asm_stream_text_line(g_out_buf);
-            g_out_len = 0;
-            return;
-        }
-        out_char('\n');
-        return;
-    }
-    char stack_buf[512];
+    size_t save_len = g_out_len;
     va_start(ap, fmt);
-    int n = vsnprintf(stack_buf, sizeof(stack_buf), fmt, ap);
-    va_end(ap);
-    char* buf = stack_buf;
-    char* heap_buf = NULL;
-    if (n >= (int)sizeof(stack_buf)) {
-        heap_buf = xmalloc((size_t)n + 1);
-        va_start(ap, fmt);
-        vsnprintf(heap_buf, (size_t)n + 1, fmt, ap);
-        va_end(ap);
-        buf = heap_buf;
-    }
-    const char* p = buf;
-    for (;;) {
-        const char* nl = strchr(p, '\n');
-        if (!nl) {
-            push_asm_line(p, (int)strlen(p));
+    const char* p = fmt;
+    bool fallback = false;
+    while (*p) {
+        const char* pct = strchr(p, '%');
+        if (!pct) {
+            out_bytes(p, strlen(p));
             break;
         }
-        push_asm_line(p, (int)(nl - p));
-        p = nl + 1;
+        if (pct > p) out_bytes(p, (size_t)(pct - p));
+        p = pct + 1;
+        if (*p == '%') { out_char('%'); p++; }
+        else if (*p == 's') {
+            const char* s = va_arg(ap, const char*);
+            if (!s) s = "(null)";
+            out_bytes(s, strlen(s));
+            p++;
+        } else if (*p == 'd' || *p == 'i') {
+            out_i64((long long)va_arg(ap, int));
+            p++;
+        } else if (*p == 'u') {
+            out_u64((unsigned long long)va_arg(ap, unsigned int));
+            p++;
+        } else if (*p == 'x') {
+            out_hex64((unsigned long long)va_arg(ap, unsigned int));
+            p++;
+        } else if (*p == 'c') {
+            out_char((char)va_arg(ap, int));
+            p++;
+        } else if (*p == 'l' && p[1] == 'd') {
+            out_i64((long long)va_arg(ap, long));
+            p += 2;
+        } else if (*p == 'l' && p[1] == 'u') {
+            out_u64((unsigned long long)va_arg(ap, unsigned long));
+            p += 2;
+        } else if (*p == 'l' && p[1] == 'x') {
+            out_hex64((unsigned long long)va_arg(ap, unsigned long));
+            p += 2;
+        } else if (*p == 'l' && p[1] == 'l' && p[2] == 'd') {
+            out_i64(va_arg(ap, long long));
+            p += 3;
+        } else if (*p == 'l' && p[1] == 'l' && p[2] == 'u') {
+            out_u64(va_arg(ap, unsigned long long));
+            p += 3;
+        } else if (*p == 'l' && p[1] == 'l' && p[2] == 'x') {
+            out_hex64(va_arg(ap, unsigned long long));
+            p += 3;
+        } else {
+            fallback = true;
+            break;
+        }
     }
-    free(heap_buf);
+    va_end(ap);
+    if (fallback) {
+        g_out_len = save_len;
+        char stack_buf[512];
+        va_start(ap, fmt);
+        int n = vsnprintf(stack_buf, sizeof(stack_buf), fmt, ap);
+        va_end(ap);
+        if (n >= 0 && n < (int)sizeof(stack_buf)) {
+            out_bytes(stack_buf, (size_t)n);
+        } else if (n >= (int)sizeof(stack_buf)) {
+            char* heap_buf = xmalloc((size_t)n + 1);
+            va_start(ap, fmt);
+            vsnprintf(heap_buf, (size_t)n + 1, fmt, ap);
+            va_end(ap);
+            out_bytes(heap_buf, (size_t)n);
+            free(heap_buf);
+        }
+    }
+    if (g_opt_level > 0) {
+        out_grow(1);
+        g_out_buf[g_out_len] = '\0';
+        const char* sp = g_out_buf + save_len;
+        const char* nl = memchr(sp, '\n', g_out_len - save_len);
+        if (!nl) {
+            push_asm_line(sp, (int)(g_out_len - save_len));
+        } else {
+            for (;;) {
+                nl = strchr(sp, '\n');
+                if (!nl) {
+                    push_asm_line(sp, (int)strlen(sp));
+                    break;
+                }
+                push_asm_line(sp, (int)(nl - sp));
+                sp = nl + 1;
+            }
+        }
+        g_out_len = save_len;
+        return;
+    }
+    if (g_direct_asm) {
+        out_grow(1);
+        g_out_buf[g_out_len] = '\0';
+        asm_stream_text_line(g_out_buf);
+        g_out_len = 0;
+        return;
+    }
+    out_char('\n');
 }
 
 int new_label(void) { return g_label_count++; }
@@ -319,10 +313,10 @@ static int global_is_preemptible(VarInfo* v) {
     return 1;
 }
 
-const char* k_reg64[6] = { NULL, "rbx", "r12", "r13", "r14", "r15" };
-static const char* k_reg32[6] = { NULL, "ebx", "r12d", "r13d", "r14d", "r15d" };
-static const char* k_reg16[6] = { NULL, "bx", "r12w", "r13w", "r14w", "r15w" };
-static const char* k_reg8[6]  = { NULL, "bl", "r12b", "r13b", "r14b", "r15b" };
+const char* k_reg64[10] = { NULL, "rbx", "r12", "r13", "r14", "r15", "r10", "r11", "r8", "r9" };
+static const char* k_reg32[10] = { NULL, "ebx", "r12d", "r13d", "r14d", "r15d", "r10d", "r11d", "r8d", "r9d" };
+static const char* k_reg16[10] = { NULL, "bx", "r12w", "r13w", "r14w", "r15w", "r10w", "r11w", "r8w", "r9w" };
+static const char* k_reg8[10]  = { NULL, "bl", "r12b", "r13b", "r14b", "r15b", "r10b", "r11b", "r8b", "r9b" };
 
 static void emit_load_local_var(VarInfo* v, const char* dst64, const char* dst32) {
     Type* t = v->ty;
@@ -1126,13 +1120,63 @@ static bool emit_int_cmp_flags(Expr* e, bool* uns_out) {
                (left_type && !left_type->is_signed) ||
                (right_type && !right_type->is_signed);
     Type* converted = e->u.bin.arithmetic_ty;
+    bool no_bitint = !converted || converted->kind != T_BITINT;
     long long imm;
+    VarInfo* lv = simple_local_var(e->u.bin.l);
+    VarInfo* rv = simple_local_var(e->u.bin.r);
+    // 1. レジスタ割り当て済みローカル変数 vs 即値 (1命令)
+    if (!g_direct_asm && no_bitint && lv && lv->reg_id > 0 && expr_simple_imm32(e->u.bin.r, &imm)) {
+        if (converted) uns = !converted->is_signed;
+        int lsz = ty_size(lv->ty);
+        if (lsz == 8 && (!converted || converted->kind != T_UINT)) {
+            emit("\tcmpq\t$%lld, %%%s", imm, k_reg64[lv->reg_id]);
+            *uns_out = uns;
+            return true;
+        }
+        if (lsz == 4 && ty_is_signed(lv->ty) && !uns && (!converted || converted->kind != T_UINT)) {
+            emit("\tcmpl\t$%lld, %%%s", imm, k_reg32[lv->reg_id]);
+            *uns_out = false;
+            return true;
+        }
+        if (lsz == 4 && !ty_is_signed(lv->ty) && uns && imm >= 0 && imm <= 2147483647LL &&
+            converted && converted->kind == T_UINT) {
+            emit("\tcmpl\t$%lld, %%%s", imm, k_reg32[lv->reg_id]);
+            *uns_out = true;
+            return true;
+        }
+    }
+    // 2. レジスタ割り当て済みローカル変数 vs ローカル変数 (1命令)
+    if (!g_direct_asm && no_bitint && lv && lv->reg_id > 0 && rv) {
+        if (converted) uns = !converted->is_signed;
+        int lsz = ty_size(lv->ty), rsz = ty_size(rv->ty);
+        if (lsz == 8 && rsz == 8 && (!converted || converted->kind != T_UINT)) {
+            if (rv->reg_id > 0) emit("\tcmpq\t%%%s, %%%s", k_reg64[rv->reg_id], k_reg64[lv->reg_id]);
+            else emit("\tcmpq\t%d(%%rbp), %%%s", rv->offset, k_reg64[lv->reg_id]);
+            *uns_out = uns;
+            return true;
+        }
+        if (lsz == 4 && rsz == 4 && ty_is_signed(lv->ty) == ty_is_signed(rv->ty) &&
+            (ty_is_signed(lv->ty) ? !uns : (uns && (!converted || converted->kind == T_UINT)))) {
+            if (rv->reg_id > 0) emit("\tcmpl\t%%%s, %%%s", k_reg32[rv->reg_id], k_reg32[lv->reg_id]);
+            else emit("\tcmpl\t%d(%%rbp), %%%s", rv->offset, k_reg32[lv->reg_id]);
+            *uns_out = uns;
+            return true;
+        }
+    }
     if ((!converted || (converted->kind != T_UINT && converted->kind != T_BITINT)) &&
         expr_simple_imm32(e->u.bin.r, &imm)) {
         gen_expr_int(e->u.bin.l);
         if (converted) uns = !converted->is_signed;
         if (g_direct_asm) asm_stream_cmp_imm32_rax((int32_t)imm);
         else emit("\tcmpq\t$%lld, %%rax", imm);
+        *uns_out = uns;
+        return true;
+    }
+    if (!g_direct_asm && no_bitint && rv && rv->reg_id > 0 && ty_size(rv->ty) == 8 &&
+        (!converted || converted->kind != T_UINT)) {
+        gen_expr_int(e->u.bin.l);
+        if (converted) uns = !converted->is_signed;
+        emit("\tcmpq\t%%%s, %%rax", k_reg64[rv->reg_id]);
         *uns_out = uns;
         return true;
     }
@@ -2810,8 +2854,47 @@ void gen_expr_int(Expr* e) {
             Type* converted = e->u.bin.arithmetic_ty;
             long long imm;
             bool ok_conv = !converted || (converted->kind != T_UINT && converted->kind != T_BITINT);
+            bool uns_op = (converted ? !ty_is_signed(converted) : (e->ty && !ty_is_signed(e->ty)));
             if (ok_conv && expr_simple_imm32(e->u.bin.r, &imm)) {
-                bool handled = true;
+                if (!g_direct_asm && (op == OP_ADD || op == OP_SUB)) {
+                    VarInfo* lv_i = simple_local_var(e->u.bin.l);
+                    long long delta = (op == OP_ADD) ? imm : -imm;
+                    if (lv_i && lv_i->reg_id > 0 && delta >= -2147483648LL && delta <= 2147483647LL) {
+                        int lsz = ty_size(lv_i->ty), rsz = ty_size(e->ty);
+                        if (lsz == 8 && rsz == 8) {
+                            emit("\tleaq\t%lld(%%%s), %%rax", delta, k_reg64[lv_i->reg_id]);
+                            return;
+                        }
+                        if (lsz == 4 && rsz == 4 && ty_is_signed(e->ty)) {
+                            emit("\tleal\t%lld(%%%s), %%eax", delta, k_reg64[lv_i->reg_id]);
+                            emit("\tmovslq\t%%eax, %%rax");
+                            return;
+                        }
+                    }
+                }
+                if (op == OP_MUL && imm > 0 && (imm & (imm - 1)) == 0) {
+                    int sh = 0;
+                    long long t = imm;
+                    while (t > 1) { t >>= 1; sh++; }
+                    gen_expr_int(e->u.bin.l);
+                    if (sh > 0) emit("\tsalq\t$%d, %%rax", sh);
+                    convert_integer_rax(e->ty);
+                    return;
+                }
+                if (uns_op && (op == OP_DIV || op == OP_MOD) && imm > 0 && (imm & (imm - 1)) == 0 &&
+                    (!converted || converted->kind != T_BITINT)) {
+                    int sh = 0;
+                    long long t = imm;
+                    while (t > 1) { t >>= 1; sh++; }
+                    gen_expr_int(e->u.bin.l);
+                    if (op == OP_DIV) {
+                        if (sh > 0) emit("\tshrq\t$%d, %%rax", sh);
+                    } else {
+                        emit("\tandq\t$%lld, %%rax", imm - 1);
+                    }
+                    convert_integer_rax(e->ty);
+                    return;
+                }
                 if (op == OP_ADD || op == OP_SUB || op == OP_MUL ||
                     op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR) {
                     gen_expr_int(e->u.bin.l);
@@ -2824,14 +2907,44 @@ void gen_expr_int(Expr* e) {
                     convert_integer_rax(e->ty);
                     return;
                 } else if ((op == OP_SHL || op == OP_SHR) && imm >= 0 && imm < 64) {
-                    bool uns = (converted ? !ty_is_signed(converted) : (e->ty && !ty_is_signed(e->ty)));
                     gen_expr_int(e->u.bin.l);
                     if (op == OP_SHL) emit("\tsalq\t$%lld, %%rax", imm);
-                    else emit(uns ? "\tshrq\t$%lld, %%rax" : "\tsarq\t$%lld, %%rax", imm);
+                    else emit(uns_op ? "\tshrq\t$%lld, %%rax" : "\tsarq\t$%lld, %%rax", imm);
                     convert_integer_rax(e->ty);
                     return;
                 }
-                (void)handled;
+            }
+            // レジスタ割り当て済み右辺との直接 ALU (movslq/movq %rcx 省略)
+            if (!g_direct_asm && ok_conv &&
+                (op == OP_ADD || op == OP_SUB || op == OP_MUL ||
+                 op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR)) {
+                VarInfo* rv_reg = simple_local_var(e->u.bin.r);
+                if (rv_reg && rv_reg->reg_id > 0) {
+                    int rsz = ty_size(rv_reg->ty), esz = ty_size(e->ty);
+                    if (rsz == 8 && esz == 8) {
+                        gen_expr_int(e->u.bin.l);
+                        const char* rr = k_reg64[rv_reg->reg_id];
+                        if (op == OP_ADD) emit("\taddq\t%%%s, %%rax", rr);
+                        else if (op == OP_SUB) emit("\tsubq\t%%%s, %%rax", rr);
+                        else if (op == OP_MUL) emit("\timulq\t%%%s, %%rax", rr);
+                        else if (op == OP_BIT_AND) emit("\tandq\t%%%s, %%rax", rr);
+                        else if (op == OP_BIT_OR) emit("\torq\t%%%s, %%rax", rr);
+                        else emit("\txorq\t%%%s, %%rax", rr);
+                        return;
+                    }
+                    if (rsz == 4 && esz == 4) {
+                        gen_expr_int(e->u.bin.l);
+                        const char* rr = k_reg32[rv_reg->reg_id];
+                        if (op == OP_ADD) emit("\taddl\t%%%s, %%eax", rr);
+                        else if (op == OP_SUB) emit("\tsubl\t%%%s, %%eax", rr);
+                        else if (op == OP_MUL) emit("\timull\t%%%s, %%eax", rr);
+                        else if (op == OP_BIT_AND) emit("\tandl\t%%%s, %%eax", rr);
+                        else if (op == OP_BIT_OR) emit("\torl\t%%%s, %%eax", rr);
+                        else emit("\txorl\t%%%s, %%eax", rr);
+                        convert_integer_rax(e->ty);
+                        return;
+                    }
+                }
             }
             bool comm = (op == OP_ADD || op == OP_MUL || op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR);
             if (comm && !expr_simple_imm32(e->u.bin.r, &imm) && !simple_local_var(e->u.bin.r)) {
@@ -2844,6 +2957,28 @@ void gen_expr_int(Expr* e) {
                 }
                 if (lv_c) {
                     gen_expr_int(e->u.bin.r);
+                    if (!g_direct_asm && ok_conv && lv_c->reg_id > 0) {
+                        int lsz = ty_size(lv_c->ty), esz = ty_size(e->ty);
+                        if (lsz == 8 && esz == 8) {
+                            const char* lr = k_reg64[lv_c->reg_id];
+                            if (op == OP_ADD) emit("\taddq\t%%%s, %%rax", lr);
+                            else if (op == OP_MUL) emit("\timulq\t%%%s, %%rax", lr);
+                            else if (op == OP_BIT_AND) emit("\tandq\t%%%s, %%rax", lr);
+                            else if (op == OP_BIT_OR) emit("\torq\t%%%s, %%rax", lr);
+                            else emit("\txorq\t%%%s, %%rax", lr);
+                            return;
+                        }
+                        if (lsz == 4 && esz == 4) {
+                            const char* lr = k_reg32[lv_c->reg_id];
+                            if (op == OP_ADD) emit("\taddl\t%%%s, %%eax", lr);
+                            else if (op == OP_MUL) emit("\timull\t%%%s, %%eax", lr);
+                            else if (op == OP_BIT_AND) emit("\tandl\t%%%s, %%eax", lr);
+                            else if (op == OP_BIT_OR) emit("\torl\t%%%s, %%eax", lr);
+                            else emit("\txorl\t%%%s, %%eax", lr);
+                            convert_integer_rax(e->ty);
+                            return;
+                        }
+                    }
                     emit_load_local_var(lv_c, "rcx", "ecx");
                     gen_integer_arithmetic(e, op, e->ty);
                     return;
@@ -2916,9 +3051,31 @@ int codegen_emit_obj(Program* p, const char* obj_path) {
     g_out_len = 0;
     g_out_cap = 0;
     out_grow(4096);
-    g_direct_asm = 1;
+    g_direct_asm = (g_opt_level <= 0);
     asm_stream_begin();
     codegen_emit_body(p);
+    if (g_opt_level > 0) {
+        peephole_optimize();
+        char lbuf[512];
+        for (int i = 0; i < g_n_asm_lines; i++) {
+            const char* s = g_asm_lines[i].text;
+            size_t l = strlen(s);
+            if (l < sizeof(lbuf)) {
+                memcpy(lbuf, s, l + 1);
+                asm_stream_text_line(lbuf);
+            } else {
+                g_out_len = 0;
+                out_bytes(s, l);
+                out_char('\0');
+                asm_stream_text_line(g_out_buf);
+            }
+        }
+        arena_free(&g_peep_arena);
+        free(g_asm_lines);
+        g_asm_lines = NULL;
+        g_n_asm_lines = 0;
+        g_cap_asm_lines = 0;
+    }
     g_direct_asm = 0;
     free(g_out_buf);
     g_out_buf = NULL;

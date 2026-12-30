@@ -1093,6 +1093,9 @@ typedef struct {
     RegCand cands[512];
     int n;
     bool abort_all;
+    bool has_call;
+    bool no_caller_regs;
+    bool has_stack_use;
 } RegScan;
 
 static RegCand* regscan_find(RegScan* rs, int slot) {
@@ -1114,8 +1117,16 @@ static void regscan_mark_bad(RegScan* rs, Expr* e) {
 
 static void regscan_stmt(RegScan* rs, Stmt* s, int weight);
 
+static bool regscan_ty_needs_scratch(Type* t) {
+    if (!t) return false;
+    return t->kind == T_STRUCT || t->kind == T_UNION || t->kind == T_LONGDOUBLE ||
+           t->kind == T_HALF || t->kind == T_BITINT || is_cplx_ty(t) || is_i128_ty(t) ||
+           t->is_atomic;
+}
+
 static void regscan_expr(RegScan* rs, Expr* e, int weight) {
     if (!e || rs->abort_all) return;
+    if (regscan_ty_needs_scratch(e->ty)) rs->no_caller_regs = true;
     switch (e->kind) {
     case NK_IDENT:
         if (e->var_slot > 0) {
@@ -1127,6 +1138,8 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
         rs->abort_all = true;
         return;
     case NK_CALL:
+        rs->has_call = true;
+        rs->no_caller_regs = true;
         if (e->u.call.fn && e->u.call.fn->kind == NK_IDENT) {
             const char* fn = e->u.call.fn->u.ident.name;
             if (strcmp(fn, "setjmp") == 0 || strcmp(fn, "_setjmp") == 0 ||
@@ -1135,6 +1148,8 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
                 rs->abort_all = true;
                 return;
             }
+            if (strcmp(fn, "alloca") == 0 || strcmp(fn, "__builtin_alloca") == 0)
+                rs->has_stack_use = true;
         }
         regscan_expr(rs, e->u.call.fn, weight);
         for (int i = 0; i < e->u.call.n_args; i++) regscan_expr(rs, e->u.call.args[i], weight);
@@ -1149,6 +1164,8 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
                     (e->ty->kind == T_POINTER && has_evaluated_array_bound(e->ty->elem)))
                     regscan_mark_bad(rs, e->u.un.e);
             }
+            if ((op == OP_POSTINC || op == OP_POSTDEC) && !simple_local_var(e->u.un.e))
+                rs->no_caller_regs = true;
         }
         regscan_expr(rs, e->u.un.e, weight);
         return;
@@ -1181,29 +1198,40 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
         regscan_expr(rs, e->u.index.index, weight);
         return;
     case NK_FIELD:
+        if (e->u.field.bit_width > 0) rs->no_caller_regs = true;
         if (!e->u.field.base || !e->u.field.base->ty || e->u.field.base->ty->kind != T_POINTER)
             regscan_mark_bad(rs, e->u.field.base);
         regscan_expr(rs, e->u.field.base, weight);
         return;
     case NK_INIT_LIST:
+        rs->no_caller_regs = true;
+        rs->has_stack_use = true;
         for (int i = 0; i < e->u.init.n; i++) regscan_expr(rs, e->u.init.items[i].value, weight);
         return;
     case NK_COMPOUND:
+        rs->no_caller_regs = true;
+        rs->has_stack_use = true;
         regscan_expr(rs, e->u.compound.init, weight);
         return;
     case NK_STMT_EXPR:
+        rs->no_caller_regs = true;
+        rs->has_stack_use = true;
         regscan_stmt(rs, e->u.stmt_expr.block, weight);
         return;
     case NK_VA_START:
     case NK_VA_ARG:
+        rs->no_caller_regs = true;
+        rs->has_stack_use = true;
         regscan_mark_bad(rs, e->u.va.ap);
         regscan_expr(rs, e->u.va.ap, weight);
         return;
     case NK_CREAL:
     case NK_CIMAG:
+        rs->no_caller_regs = true;
         regscan_expr(rs, e->u.cpart.e, weight);
         return;
     case NK_ATOMICRMW:
+        rs->no_caller_regs = true;
         regscan_mark_bad(rs, e->u.armw.addr);
         regscan_mark_bad(rs, e->u.armw.expected);
         regscan_expr(rs, e->u.armw.addr, weight);
@@ -1278,12 +1306,23 @@ static void regscan_stmt(RegScan* rs, Stmt* s, int weight) {
     }
 }
 
-int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[5]) {
+int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool* out_is_leaf) {
+    *out_frameless = false;
+    *out_is_leaf = false;
     if (g_opt_level < 2 || !fd->body) return 0;
     RegScan rs;
     rs.n = 0;
     rs.abort_all = false;
+    rs.has_call = false;
+    rs.no_caller_regs = g_win64 || fd->variadic || fd->frame_alignment > 16 || regscan_ty_needs_scratch(fd->ret_ty);
+    rs.has_stack_use = g_win64 || fd->variadic || fd->frame_alignment > 16 || fd->n_params > 6 ||
+                       regscan_ty_needs_scratch(fd->ret_ty);
     for (int i = 0; i < fd->n_params; i++) {
+        Type* pt = fd->param_types[i];
+        if (regscan_ty_needs_scratch(pt)) rs.no_caller_regs = true;
+        if (!pt || !is_int_ty(pt) || is_i128_ty(pt) || pt->kind == T_BITINT || pt->kind == T_HALF ||
+            passes_in_xmm(pt) || is_x87_ty(pt) || fd->param_array_bounds[i])
+            rs.has_stack_use = true;
         if (fd->param_slots[i] > 0) {
             RegCand* c = regscan_find(&rs, fd->param_slots[i]);
             if (c) c->count += 1;
@@ -1291,13 +1330,30 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[5]) {
     }
     regscan_stmt(&rs, fd->body, 1);
     if (rs.abort_all) return 0;
+    *out_is_leaf = !rs.has_call;
 
-    // 候補を検証し、参照回数上位 5 個を選ぶ
+    // 割り当て可能レジスタプールを構築 (純粋リーフ関数は caller-saved %r10,%r11,%r8,%r9 を優先)
+    int pool[9];
+    int pool_n = 0;
+    if (!rs.no_caller_regs) {
+        pool[pool_n++] = 6; // r10
+        pool[pool_n++] = 7; // r11
+        if (fd->n_params < 5) pool[pool_n++] = 8; // r8
+        if (fd->n_params < 6) pool[pool_n++] = 9; // r9
+    }
+    pool[pool_n++] = 1; // rbx
+    pool[pool_n++] = 2; // r12
+    pool[pool_n++] = 3; // r13
+    pool[pool_n++] = 4; // r14
+    pool[pool_n++] = 5; // r15
+
     int n_alloc = 0;
-    for (int pick = 0; pick < 5; pick++) {
+    for (int pick = 0; pick < pool_n; pick++) {
+        int reg_id = pool[pick];
+        int min_count = (reg_id >= 6) ? 1 : 2;
         int best = -1;
         for (int i = 0; i < rs.n; i++) {
-            if (rs.cands[i].bad || rs.cands[i].count < 3) continue;
+            if (rs.cands[i].bad || rs.cands[i].count < min_count) continue;
             VarInfo* v = sema_var_at(rs.cands[i].slot - 1);
             if (!v || v->reg_id > 0 || v->is_global || v->is_thread_local || v->fn || v->vla_object_type) continue;
             Type* t = v->ty;
@@ -1307,8 +1363,20 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[5]) {
         }
         if (best < 0) break;
         VarInfo* v = sema_var_at(rs.cands[best].slot - 1);
-        v->reg_id = n_alloc + 1;
+        v->reg_id = reg_id;
         out_vars[n_alloc++] = v;
+    }
+
+    // 全ローカル変数がレジスタに収まり、スタックフレーム不要ならフレームレス化
+    if (!rs.has_stack_use && rs.n < 512) {
+        bool all_in_regs = true;
+        for (int i = 0; i < rs.n; i++) {
+            VarInfo* v = sema_var_at(rs.cands[i].slot - 1);
+            if (!v || v->is_global || v->is_thread_local || v->fn) continue;
+            if (v->global_decl && (v->global_decl->is_static || v->global_decl->is_extern)) continue;
+            if (v->reg_id == 0) { all_in_regs = false; break; }
+        }
+        if (all_in_regs) *out_frameless = true;
     }
     return n_alloc;
 }
@@ -1428,6 +1496,19 @@ void peephole_optimize(void) {
                 }
             }
 
+            // 2b. Dead movslq %eax, %rax before 32-bit %eax ALU (addl/subl/imull/andl/orl/xorl ..., %eax)
+            if (g_opt_level >= 2 && strcmp(cur.text, "\tmovslq\t%eax, %rax") == 0 &&
+                i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1])) {
+                const char* n1 = g_asm_lines[i + 1].text;
+                if (asm_ends_with(n1, ", %eax") &&
+                    (asm_starts_with(n1, "\taddl\t") || asm_starts_with(n1, "\tsubl\t") ||
+                     asm_starts_with(n1, "\timull\t") || asm_starts_with(n1, "\tandl\t") ||
+                     asm_starts_with(n1, "\torl\t") || asm_starts_with(n1, "\txorl\t"))) {
+                    changed = true;
+                    continue;
+                }
+            }
+
             // 3. pushq %rax + popq ...
             if (strcmp(cur.text, "\tpushq\t%rax") == 0 && i + 1 < g_n_asm_lines &&
                 asm_is_inst(&g_asm_lines[i + 1])) {
@@ -1532,7 +1613,8 @@ void peephole_optimize(void) {
                     continue;
                 }
                 if (strcmp(cur.text, "\tmovslq\t%eax, %rax") == 0 &&
-                    asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rax")) {
+                    ((asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rax")) ||
+                     strcmp(prev, "\txorl\t%eax, %eax") == 0)) {
                     changed = true;
                     continue;
                 }

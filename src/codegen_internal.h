@@ -35,7 +35,7 @@ extern int g_va_named_gp;
 extern int g_va_named_flt;
 extern int g_va_named_stack;
 extern bool g_keep_st0;
-extern const char* k_reg64[6];
+extern const char* k_reg64[10];
 extern int g_func_no;
 
 // Core helpers (codegen.c)
@@ -82,7 +82,7 @@ void gen_atomic_exchange(Expr* e);
 int str_get_id(Expr* literal);
 int wstr_get_id(Expr* literal);
 void emit_globals(Program* p);
-int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[5]);
+int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool* out_is_leaf);
 void peephole_optimize(void);
 void codegen_rodata_reset(void);
 void codegen_rodata_finish(void);
