@@ -14,6 +14,7 @@ void gen_expr(Expr* e) {
         emit("\tfstp\t%%st(0)");   // 文脈では値を使わない: x87 を空に戻す
     }
     else if (e && e->ty && is_i128_ty(e->ty)) gen_expr_i128(e);
+    else if (e && e->ty && e->ty->kind == T_FLOAT) gen_expr_f32(e);
     else if (e && e->ty && is_flt_ty(e->ty)) gen_expr_flt(e);
     else { g_discard_val = discard; gen_expr_int(e); }
 }
@@ -283,6 +284,7 @@ static Stmt* g_break_vla;
 static Stmt* g_continue_vla;
 static Stmt* g_cur_func_body;
 static int g_cur_caller_reg_mask;
+static int g_cur_xmm_reg_mask;
 static int g_cur_rsp_mod16;
 
 static const char* stmt_reg32(int id) {
@@ -324,6 +326,19 @@ static bool is_int32_any_sign_ty(Type* t) {
            !t->is_atomic && !(t->qualifiers & QUAL_VOLATILE);
 }
 
+extern VarInfo* fp_local_var(Expr* e, TypeKind kind);
+
+static VarInfo* strict_fp_local_var(Expr* e) {
+    if (!e || e->var_slot <= 0 || !e->ty) return NULL;
+    if (e->ty->kind != T_FLOAT && e->ty->kind != T_DOUBLE) return NULL;
+    VarInfo* v = fp_local_var(e, e->ty->kind);
+    if (!v || v->vla_object_type || !v->ty || v->ty->is_atomic ||
+        (v->ty->qualifiers & QUAL_VOLATILE) ||
+        (v->ty->kind != T_FLOAT && v->ty->kind != T_DOUBLE))
+        return NULL;
+    return v;
+}
+
 static VarInfo* strict_local_var(Expr* e) {
     if (!e || e->var_slot <= 0) return NULL;
     VarInfo* v = simple_local_var(e);
@@ -334,6 +349,20 @@ static VarInfo* strict_local_var(Expr* e) {
 static bool is_ptr_to_plain_int32(Type* t) {
     return t && t->kind == T_POINTER && !t->is_atomic && !(t->qualifiers & QUAL_VOLATILE) &&
            t->elem && is_plain_int32_ty(t->elem) && !has_evaluated_array_bound(t->elem);
+}
+
+static bool is_plain_fp_ty(Type* t) {
+    return t && (t->kind == T_FLOAT || t->kind == T_DOUBLE) &&
+           !t->is_atomic && !(t->qualifiers & QUAL_VOLATILE);
+}
+
+static bool is_ptr_to_plain_fp(Type* t, TypeKind* out_kind) {
+    if (!t || t->kind != T_POINTER || t->is_atomic || (t->qualifiers & QUAL_VOLATILE))
+        return false;
+    if (!t->elem || !is_plain_fp_ty(t->elem) || has_evaluated_array_bound(t->elem))
+        return false;
+    if (out_kind) *out_kind = t->elem->kind;
+    return true;
 }
 
 static bool is_ptr_to_byte(Type* t) {
@@ -443,7 +472,8 @@ static bool expr_takes_addr_of(Expr* e, VarInfo* target) {
     if (!e) return false;
     switch (e->kind) {
     case NK_UNARY:
-        if (e->u.un.op == OP_ADDR && simple_local_var(e->u.un.e) == target) return true;
+        if (e->u.un.op == OP_ADDR && e->u.un.e && e->u.un.e->kind == NK_IDENT &&
+            var_of(e->u.un.e->u.ident.name, e->u.un.e->var_slot) == target) return true;
         return expr_takes_addr_of(e->u.un.e, target);
     case NK_BIN:
         return expr_takes_addr_of(e->u.bin.l, target) || expr_takes_addr_of(e->u.bin.r, target);
@@ -888,9 +918,255 @@ static bool match_int32_for_bounds(Stmt* s, VarInfo** out_i, VarInfo** out_lim_v
     return true;
 }
 
+static bool match_int32_lt_for_bounds(Stmt* s, VarInfo** out_i, VarInfo** out_n_var,
+                                      long long* out_n_imm) {
+    Expr* cond = s->u.for_.cond;
+    if (!cond || cond->kind != NK_BIN || cond->u.bin.op != OP_LT) return false;
+    if (!is_plain_int32_ty(cond->u.bin.arithmetic_ty)) return false;
+    VarInfo* i = strict_local_var(cond->u.bin.l);
+    if (!i || !is_plain_int32_ty(i->ty) || !var_unaliased(i)) return false;
+    if (!is_unit_inc_expr(s->u.for_.post, i)) return false;
+
+    VarInfo* n_var = strict_local_var(cond->u.bin.r);
+    long long n_imm = 0;
+    if (n_var) {
+        if (n_var == i || !is_plain_int32_ty(n_var->ty) || !var_unaliased(n_var)) return false;
+    } else {
+        if (!eval_const_int(cond->u.bin.r, &n_imm)) return false;
+        if (n_imm < -2147483648LL || n_imm > 2147483647LL) return false;
+    }
+
+    *out_i = i;
+    *out_n_var = n_var;
+    *out_n_imm = n_imm;
+    return true;
+}
+
+// -O3 AVX2 FP auto-vectorization preheader for c[idx_c] += s * b[idx_b]; returns scalar tail label or -1
+static int try_emit_avx2_fp_mac_for(Stmt* s) {
+    VarInfo* j = NULL;
+    VarInfo* n_var = NULL;
+    long long n_imm = 0;
+    if (!match_int32_lt_for_bounds(s, &j, &n_var, &n_imm)) return -1;
+
+    Stmt* bs = unwrap_single_stmt(s->u.for_.body);
+    if (!bs || bs->kind != SK_EXPR_STMT || !bs->u.expr.expr) return -1;
+    Expr* be = bs->u.expr.expr;
+    if (be->kind != NK_BIN || be->u.bin.op != OP_ADD_ASSIGN) return -1;
+    if (!be->u.bin.l || be->u.bin.l->kind != NK_INDEX) return -1;
+
+    VarInfo* c_var = strict_local_var(be->u.bin.l->u.index.base);
+    TypeKind elem_kind = T_VOID;
+    if (!c_var || c_var == j || c_var == n_var || !is_ptr_to_plain_fp(c_var->ty, &elem_kind) ||
+        !var_unaliased(c_var))
+        return -1;
+    VecIdx idx_c;
+    if (!match_vec_idx(be->u.bin.l->u.index.index, j, &idx_c)) return -1;
+
+    Expr* rhs = be->u.bin.r;
+    if (!rhs || rhs->kind != NK_BIN || rhs->u.bin.op != OP_MUL || !rhs->ty || rhs->ty->kind != elem_kind)
+        return -1;
+    VarInfo* s_var = strict_fp_local_var(rhs->u.bin.l);
+    Expr* b_expr = rhs->u.bin.r;
+    if (!s_var) {
+        s_var = strict_fp_local_var(rhs->u.bin.r);
+        b_expr = rhs->u.bin.l;
+    }
+    if (!s_var || s_var == j || s_var == c_var || s_var == n_var ||
+        !is_plain_fp_ty(s_var->ty) || s_var->ty->kind != elem_kind || !var_unaliased(s_var))
+        return -1;
+    if (!b_expr || b_expr->kind != NK_INDEX) return -1;
+    VarInfo* b_var = strict_local_var(b_expr->u.index.base);
+    TypeKind b_kind = T_VOID;
+    if (!b_var || b_var == j || b_var == n_var || !is_ptr_to_plain_fp(b_var->ty, &b_kind) ||
+        b_kind != elem_kind || !var_unaliased(b_var))
+        return -1;
+    VecIdx idx_b;
+    if (!match_vec_idx(b_expr->u.index.index, j, &idx_b)) return -1;
+
+    bool is_f32 = (elem_kind == T_FLOAT);
+    int elem_sz = is_f32 ? 4 : 8;
+    int step = is_f32 ? 16 : 8;
+    const char* vmov = is_f32 ? "vmovups" : "vmovupd";
+    const char* vmul = is_f32 ? "vmulps"  : "vmulpd";
+    const char* vadd = is_f32 ? "vaddps"  : "vaddpd";
+    const char* vbcast = is_f32 ? "vbroadcastss" : "vbroadcastsd";
+
+    int l_scalar = new_label();
+    int l_vec_ok = new_label();
+    int l_vec = new_label();
+
+    if (n_var) stmt_load_int32_to(n_var, "rdx");
+    else emit("\tmovq\t$%lld, %%rdx", n_imm);
+    stmt_load_int32_to(j, "rax");
+    emit("\tsubq\t%%rax, %%rdx");
+    emit("\tcmpq\t$%d, %%rdx", step);
+    emit("\tjl\t.L%d", l_scalar);
+
+    emit_vec_idx_into_rcx(&idx_c);
+    stmt_load_ptr_to(c_var, "rdi");
+    emit("\tleaq\t(%%rdi,%%rcx,%d), %%rdi", elem_sz);
+    emit_vec_idx_into_rcx(&idx_b);
+    stmt_load_ptr_to(b_var, "rsi");
+    emit("\tleaq\t(%%rsi,%%rcx,%d), %%rsi", elem_sz);
+
+    emit("\tleaq\t(%%rdi,%%rdx,%d), %%rax", elem_sz);
+    emit("\tleaq\t(%%rsi,%%rdx,%d), %%rcx", elem_sz);
+    emit("\tcmpq\t%%rcx, %%rdi");
+    emit("\tjae\t.L%d", l_vec_ok);
+    emit("\tcmpq\t%%rax, %%rsi");
+    emit("\tjb\t.L%d", l_scalar);
+    emit_local_label(l_vec_ok);
+
+    if (s_var->reg_id >= 10 && s_var->reg_id < 18 && k_xmm[s_var->reg_id])
+        emit("\t%s\t%%%s, %%ymm0", vbcast, k_xmm[s_var->reg_id]);
+    else
+        emit("\t%s\t%d(%%rbp), %%ymm0", vbcast, s_var->offset);
+
+    emit("\txorl\t%%ecx, %%ecx");
+    emit("\tleaq\t-%d(%%rdx), %%rax", step - 1);
+    emit("\t.p2align\t4");
+    emit_local_label(l_vec);
+    emit("\t%s\t(%%rsi,%%rcx,%d), %%ymm1", vmov, elem_sz);
+    emit("\t%s\t32(%%rsi,%%rcx,%d), %%ymm2", vmov, elem_sz);
+    emit("\t%s\t%%ymm0, %%ymm1, %%ymm1", vmul);
+    emit("\t%s\t%%ymm0, %%ymm2, %%ymm2", vmul);
+    emit("\t%s\t(%%rdi,%%rcx,%d), %%ymm1, %%ymm1", vadd, elem_sz);
+    emit("\t%s\t32(%%rdi,%%rcx,%d), %%ymm2, %%ymm2", vadd, elem_sz);
+    emit("\t%s\t%%ymm1, (%%rdi,%%rcx,%d)", vmov, elem_sz);
+    emit("\t%s\t%%ymm2, 32(%%rdi,%%rcx,%d)", vmov, elem_sz);
+    emit("\taddq\t$%d, %%rcx", step);
+    emit("\tcmpq\t%%rax, %%rcx");
+    emit("\tjl\t.L%d", l_vec);
+    emit("\tvzeroupper");
+    if (j->reg_id > 0) emit("\taddl\t%%ecx, %%%s", stmt_reg32(j->reg_id));
+    else emit("\taddl\t%%ecx, %d(%%rbp)", j->offset);
+    return l_scalar;
+}
+
+static bool vec_idx_valid_for_dot(const VecIdx* idx, VarInfo* sum_var);
+
+// -O3 AVX2 FP auto-vectorization preheader for sum += a[idx_a] (* b[idx_b]); returns scalar tail label or -1
+static int try_emit_avx2_fp_dot_for(Stmt* s) {
+    VarInfo* i = NULL;
+    VarInfo* n_var = NULL;
+    long long n_imm = 0;
+    if (!match_int32_lt_for_bounds(s, &i, &n_var, &n_imm)) return -1;
+
+    Stmt* bs = unwrap_single_stmt(s->u.for_.body);
+    if (!bs || bs->kind != SK_EXPR_STMT || !bs->u.expr.expr) return -1;
+    Expr* be = bs->u.expr.expr;
+    if (be->kind != NK_BIN || be->u.bin.op != OP_ADD_ASSIGN) return -1;
+
+    VarInfo* sum_var = strict_fp_local_var(be->u.bin.l);
+    if (!sum_var || sum_var == i || sum_var == n_var ||
+        !is_plain_fp_ty(sum_var->ty) || !var_unaliased(sum_var))
+        return -1;
+    TypeKind elem_kind = sum_var->ty->kind;
+
+    Expr* rhs = be->u.bin.r;
+    if (!rhs || !rhs->ty || rhs->ty->kind != elem_kind) return -1;
+    VarInfo* a_var = NULL;
+    VarInfo* b_var = NULL;
+    VecIdx idx_a, idx_b;
+
+    if (rhs->kind == NK_INDEX) {
+        TypeKind a_kind = T_VOID;
+        a_var = strict_local_var(rhs->u.index.base);
+        if (!a_var || a_var == i || a_var == n_var || a_var == sum_var ||
+            !is_ptr_to_plain_fp(a_var->ty, &a_kind) || a_kind != elem_kind || !var_unaliased(a_var))
+            return -1;
+        if (!match_vec_idx(rhs->u.index.index, i, &idx_a) || !vec_idx_valid_for_dot(&idx_a, sum_var))
+            return -1;
+    } else if (rhs->kind == NK_BIN && rhs->u.bin.op == OP_MUL) {
+        Expr* el = rhs->u.bin.l;
+        Expr* er = rhs->u.bin.r;
+        if (!el || el->kind != NK_INDEX || !er || er->kind != NK_INDEX) return -1;
+        TypeKind a_kind = T_VOID, b_kind = T_VOID;
+        a_var = strict_local_var(el->u.index.base);
+        b_var = strict_local_var(er->u.index.base);
+        if (!a_var || a_var == i || a_var == n_var || a_var == sum_var ||
+            !is_ptr_to_plain_fp(a_var->ty, &a_kind) || a_kind != elem_kind || !var_unaliased(a_var))
+            return -1;
+        if (!b_var || b_var == i || b_var == n_var || b_var == sum_var ||
+            !is_ptr_to_plain_fp(b_var->ty, &b_kind) || b_kind != elem_kind || !var_unaliased(b_var))
+            return -1;
+        if (!match_vec_idx(el->u.index.index, i, &idx_a) || !vec_idx_valid_for_dot(&idx_a, sum_var))
+            return -1;
+        if (!match_vec_idx(er->u.index.index, i, &idx_b) || !vec_idx_valid_for_dot(&idx_b, sum_var))
+            return -1;
+    } else {
+        return -1;
+    }
+
+    bool is_f32 = (elem_kind == T_FLOAT);
+    int elem_sz = is_f32 ? 4 : 8;
+    int step = is_f32 ? 16 : 8;
+    const char* vxor = is_f32 ? "vxorps"  : "vxorpd";
+    const char* vmov = is_f32 ? "vmovups" : "vmovupd";
+    const char* vmul = is_f32 ? "vmulps"  : "vmulpd";
+    const char* vadd = is_f32 ? "vaddps"  : "vaddpd";
+    const char* hadd = is_f32 ? "haddps"  : "haddpd";
+    const char* adds = is_f32 ? "addss"   : "addsd";
+    const char* movs = is_f32 ? "movss"   : "movsd";
+
+    int l_scalar = new_label();
+    int l_vec = new_label();
+
+    if (n_var) stmt_load_int32_to(n_var, "rdx");
+    else emit("\tmovq\t$%lld, %%rdx", n_imm);
+    stmt_load_int32_to(i, "rax");
+    emit("\tsubq\t%%rax, %%rdx");
+    emit("\tcmpq\t$%d, %%rdx", step);
+    emit("\tjl\t.L%d", l_scalar);
+
+    emit_vec_idx_into_rcx(&idx_a);
+    stmt_load_ptr_to(a_var, "rdi");
+    emit("\tleaq\t(%%rdi,%%rcx,%d), %%rdi", elem_sz);
+    if (b_var) {
+        emit_vec_idx_into_rcx(&idx_b);
+        stmt_load_ptr_to(b_var, "rsi");
+        emit("\tleaq\t(%%rsi,%%rcx,%d), %%rsi", elem_sz);
+    }
+
+    emit("\t%s\t%%ymm0, %%ymm0, %%ymm0", vxor);
+    emit("\t%s\t%%ymm1, %%ymm1, %%ymm1", vxor);
+    emit("\txorl\t%%ecx, %%ecx");
+    emit("\tleaq\t-%d(%%rdx), %%rax", step - 1);
+    emit("\t.p2align\t4");
+    emit_local_label(l_vec);
+    emit("\t%s\t(%%rdi,%%rcx,%d), %%ymm2", vmov, elem_sz);
+    emit("\t%s\t32(%%rdi,%%rcx,%d), %%ymm3", vmov, elem_sz);
+    if (b_var) {
+        emit("\t%s\t(%%rsi,%%rcx,%d), %%ymm2, %%ymm2", vmul, elem_sz);
+        emit("\t%s\t32(%%rsi,%%rcx,%d), %%ymm3, %%ymm3", vmul, elem_sz);
+    }
+    emit("\t%s\t%%ymm2, %%ymm0, %%ymm0", vadd);
+    emit("\t%s\t%%ymm3, %%ymm1, %%ymm1", vadd);
+    emit("\taddq\t$%d, %%rcx", step);
+    emit("\tcmpq\t%%rax, %%rcx");
+    emit("\tjl\t.L%d", l_vec);
+
+    emit("\t%s\t%%ymm1, %%ymm0, %%ymm0", vadd);
+    emit("\tvextractf128\t$1, %%ymm0, %%xmm1");
+    emit("\t%s\t%%xmm1, %%xmm0, %%xmm0", vadd);
+    emit("\tvzeroupper");
+    emit("\t%s\t%%xmm0, %%xmm0", hadd);
+    if (is_f32) emit("\t%s\t%%xmm0, %%xmm0", hadd);
+    if (sum_var->reg_id >= 10 && sum_var->reg_id < 18 && k_xmm[sum_var->reg_id]) {
+        emit("\t%s\t%%xmm0, %%%s", adds, k_xmm[sum_var->reg_id]);
+    } else {
+        emit("\t%s\t%d(%%rbp), %%xmm0", adds, sum_var->offset);
+        emit("\t%s\t%%xmm0, %d(%%rbp)", movs, sum_var->offset);
+    }
+    if (i->reg_id > 0) emit("\taddl\t%%ecx, %%%s", stmt_reg32(i->reg_id));
+    else emit("\taddl\t%%ecx, %d(%%rbp)", i->offset);
+    return l_scalar;
+}
+
 // -O3 byte-fill for -> call memset (full replacement jumping to l_end)
 static bool try_emit_memset_for(Stmt* s, int l_end) {
-    if (g_win64 || (g_cur_rsp_mod16 & 7) != 0) return false;
+    if (g_win64 || g_cur_xmm_reg_mask != 0 || (g_cur_rsp_mod16 & 7) != 0) return false;
     VarInfo* i = NULL;
     VarInfo* limit_var = NULL;
     long long limit_imm = 0;
@@ -1322,9 +1598,25 @@ void gen_stmt(Stmt* s) {
                 gen_expr_ld(s->u.decl.init);
                 emit("\tfstpt\t%d(%%rbp)", v->offset);
             } else if (is_flt_ty(s->u.decl.ty)) {
-                gen_real_operand(s->u.decl.init, s->u.decl.ty->kind == T_FLOAT);
-                emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
-                store_val_to_rax_addr(s->u.decl.ty, "rdx");
+                if (v->reg_id >= 10 && s->u.decl.ty->kind == T_FLOAT) {
+                    bool save_f32 = g_keep_f32;
+                    g_keep_f32 = false;
+                    if (s->u.decl.init->ty && s->u.decl.init->ty->kind == T_FLOAT) {
+                        gen_expr_f32(s->u.decl.init);
+                    } else {
+                        gen_real_operand(s->u.decl.init, true);
+                        emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+                    }
+                    g_keep_f32 = save_f32;
+                    emit("\tmovss\t%%xmm0, %%%s", k_xmm[v->reg_id]);
+                } else if (v->reg_id >= 10 && s->u.decl.ty->kind == T_DOUBLE) {
+                    gen_real_operand(s->u.decl.init, false);
+                    emit("\tmovsd\t%%xmm0, %%%s", k_xmm[v->reg_id]);
+                } else {
+                    gen_real_operand(s->u.decl.init, s->u.decl.ty->kind == T_FLOAT);
+                    emit("\tleaq\t%d(%%rbp), %%rax", v->offset);
+                    store_val_to_rax_addr(s->u.decl.ty, "rdx");
+                }
             } else if (is_i128_ty(s->u.decl.ty)) {
                 gen_expr_i128(s->u.decl.init);
                 i128_norm(s->u.decl.ty);
@@ -1440,6 +1732,8 @@ void gen_stmt(Stmt* s) {
             }
             l_scalar = try_emit_unrolled_byte_for(s);
             if (l_scalar < 0) l_scalar = try_emit_avx2_int32_for(s);
+            if (l_scalar < 0) l_scalar = try_emit_avx2_fp_mac_for(s);
+            if (l_scalar < 0) l_scalar = try_emit_avx2_fp_dot_for(s);
         }
         if (l_scalar >= 0) emit_local_label(l_scalar);
         if (can_invert) {
@@ -1613,10 +1907,19 @@ void gen_stmt(Stmt* s) {
             else if (g_return_ty->kind == T_LONGDOUBLE) {
                 gen_expr_ld(s->u.return_.expr);   // そのまま %st(0) で返す
             }
+            else if (g_return_ty->kind == T_FLOAT) {
+                bool save_f32 = g_keep_f32;
+                g_keep_f32 = false;
+                if (rt && rt->kind == T_FLOAT) {
+                    gen_expr_f32(s->u.return_.expr);
+                } else {
+                    gen_real_operand(s->u.return_.expr, true);
+                    emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+                }
+                g_keep_f32 = save_f32;
+            }
             else if (is_flt_ty(g_return_ty)) {
-                bool single = g_return_ty->kind == T_FLOAT;
-                gen_real_operand(s->u.return_.expr, single);
-                if (single) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+                gen_real_operand(s->u.return_.expr, false);
             } else if (cplx_ld_elem(g_return_ty)) {
                 gen_expr_cld(s->u.return_.expr);
                 emit("\tmovq\t%d(%%rbp), %%rdx", g_sret_save_off);
@@ -1782,21 +2085,20 @@ static bool try_emit_shrink_wrap(FuncDef* fd) {
 }
 
 void gen_function(FuncDef* fd) {
-    VarInfo* reg_vars[9];
+    VarInfo* reg_vars[17];
     bool frameless = false;
     bool is_leaf = false;
     int n_reg_vars = alloc_func_regs(fd, reg_vars, &frameless, &is_leaf);
     VarInfo* callee_vars[5];
     int n_callee_vars = 0;
-    for (int i = 0; i < n_reg_vars; i++) {
-        if (reg_vars[i]->reg_id >= 1 && reg_vars[i]->reg_id <= 5)
-            callee_vars[n_callee_vars++] = reg_vars[i];
-    }
     g_cur_func_body = fd->body;
     g_cur_caller_reg_mask = 0;
+    g_cur_xmm_reg_mask = 0;
     for (int i = 0; i < n_reg_vars; i++) {
-        if (reg_vars[i]->reg_id >= 6 && reg_vars[i]->reg_id <= 9)
-            g_cur_caller_reg_mask |= (1 << reg_vars[i]->reg_id);
+        int rid = reg_vars[i]->reg_id;
+        if (rid >= 1 && rid <= 5) callee_vars[n_callee_vars++] = reg_vars[i];
+        else if (rid >= 6 && rid <= 9) g_cur_caller_reg_mask |= (1 << rid);
+        else if (rid >= 10 && rid <= 17) g_cur_xmm_reg_mask |= (1 << rid);
     }
     g_active_vla = g_break_vla = g_continue_vla = NULL;
     g_return_ty = fd->ret_ty;
@@ -1965,16 +2267,31 @@ void gen_function(FuncDef* fd) {
             continue;
         }
         if (type->kind == T_FLOAT) {
-            if (on_stack)
-                emit("\tmovss\t%d(%%%s), %%xmm8", incoming, g_incoming_frame_slot ? "r11" : "rbp");
-            else
-                emit("\tmovss\t%%xmm%d, %%xmm8", reg);
-            emit("\tmovss\t%%xmm8, %d(%%rbp)", v->offset);
+            if (v->reg_id >= 10) {
+                if (on_stack)
+                    emit("\tmovss\t%d(%%%s), %%%s", incoming, g_incoming_frame_slot ? "r11" : "rbp", k_xmm[v->reg_id]);
+                else
+                    emit("\tmovss\t%%xmm%d, %%%s", reg, k_xmm[v->reg_id]);
+            } else if (on_stack) {
+                emit("\tmovl\t%d(%%%s), %%eax", incoming, g_incoming_frame_slot ? "r11" : "rbp");
+                emit("\tmovl\t%%eax, %d(%%rbp)", v->offset);
+            } else {
+                emit("\tmovss\t%%xmm%d, %d(%%rbp)", reg, v->offset);
+            }
             continue;
         }
-        if (floating && !on_stack) {
-            emit("\tmovsd\t%%xmm%d, %d(%%rbp)", reg, v->offset);
-            continue;
+        if (floating) {
+            if (v->reg_id >= 10) {
+                if (on_stack)
+                    emit("\tmovsd\t%d(%%%s), %%%s", incoming, g_incoming_frame_slot ? "r11" : "rbp", k_xmm[v->reg_id]);
+                else
+                    emit("\tmovsd\t%%xmm%d, %%%s", reg, k_xmm[v->reg_id]);
+                continue;
+            }
+            if (!on_stack) {
+                emit("\tmovsd\t%%xmm%d, %d(%%rbp)", reg, v->offset);
+                continue;
+            }
         }
         if (!on_stack && type->kind != T_STRUCT && type->kind != T_UNION && !is_cplx_ty(type)) {
             const char* src = (g_win64 ? win_argreg4 : argreg6)[reg];
@@ -2041,6 +2358,7 @@ void gen_function(FuncDef* fd) {
     for (int i = 0; i < n_reg_vars; i++) reg_vars[i]->reg_id = 0;
     g_cur_func_body = NULL;
     g_cur_caller_reg_mask = 0;
+    g_cur_xmm_reg_mask = 0;
     g_cur_rsp_mod16 = 0;
 }
 

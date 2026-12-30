@@ -709,6 +709,10 @@ static void gen_asm(Expr* e) {
 void gen_expr_i128(Expr* e); // 128bit 整数→%rax(下位)/%rdx(上位)
 void gen_expr_int(Expr* e);  // 整数として %rax
 void gen_expr_flt(Expr* e);  // 浮動として %xmm0
+void gen_expr_f32(Expr* e);  // 32bit float として %xmm0
+VarInfo* fp_local_var(Expr* e, TypeKind kind);
+bool fp_direct_operand(Expr* e, bool single, char* buf, size_t cap);
+bool fp_operand_safe_across(Expr* op_expr, Expr* other_expr);
 void gen_expr_ld(Expr* e);   // long double として %st(0) (80bit)
 void gen_expr_cld(Expr* e);  // long double _Complex として一時領域のアドレスを %rax へ
 void gen_cld_eq(Expr* e);    // long double _Complex の ==/!= 比較
@@ -748,7 +752,7 @@ void gen_array_bounds(Type* type, const void* owner) {
 
 static bool expr_simple_imm32(Expr* e, long long* out);
 
-static int find_field_offset_rec(TypeDef* td, const char* name, int base_off) {
+int find_field_offset_rec(TypeDef* td, const char* name, int base_off) {
     extern Program g_program;
     if (!td || !name) return -1;
     for (int i = 0; i < td->n_fields; i++) {
@@ -1400,6 +1404,70 @@ void gen_call(Expr* e) {
     int locations[MAX_CALL_ARGS];
     int nflt = 0, ngp = 0, nstack = 0, ncplx = 0;
     bool indirect = fn->kind != NK_IDENT || fn->var_slot > 0;
+    bool save_keep_f32 = g_keep_f32;
+    g_keep_f32 = false;
+    if (!g_win64 && g_opt_level >= 2 && !indirect && n == 1) {
+        const char* callee = fn->u.ident.name;
+        Expr* a0 = e->u.call.args[0];
+        bool is_fabsf = (strcmp(callee, "fabsf") == 0 && e->ty && e->ty->kind == T_FLOAT);
+        bool is_fabs = (strcmp(callee, "fabs") == 0 && e->ty && e->ty->kind == T_DOUBLE);
+        bool is_sqrtf = (strcmp(callee, "sqrtf") == 0 && e->ty && e->ty->kind == T_FLOAT);
+        bool is_sqrt = (strcmp(callee, "sqrt") == 0 && e->ty && e->ty->kind == T_DOUBLE);
+        if ((is_fabsf || is_fabs || is_sqrtf || is_sqrt) &&
+            a0 && a0->ty && !is_cplx_ty(a0->ty) && !is_i128_ty(a0->ty) &&
+            (e->u.call.n_parameters == 0 ||
+             (e->u.call.parameter_types[0] &&
+              e->u.call.parameter_types[0]->kind == ((is_fabsf || is_sqrtf) ? T_FLOAT : T_DOUBLE)))) {
+            if (is_fabsf) {
+                gen_expr_f32(a0);
+                emit("\tandps\t.LCabsf(%%rip), %%xmm0");
+                if (!save_keep_f32) emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+                g_keep_f32 = save_keep_f32;
+                return;
+            }
+            if (is_fabs) {
+                gen_expr_flt(a0);
+                emit("\tandpd\t.LCabsd(%%rip), %%xmm0");
+                g_keep_f32 = save_keep_f32;
+                return;
+            }
+            if (is_sqrtf) {
+                int l_libm = new_label(), l_done = new_label();
+                int pad = (g_sp_depth % 16) != 0 ? 8 : 0;
+                gen_expr_f32(a0);
+                emit("\txorps\t%%xmm1, %%xmm1");
+                emit("\tucomiss\t%%xmm1, %%xmm0");
+                emit("\tjb\t.L%d", l_libm);
+                emit("\tsqrtss\t%%xmm0, %%xmm0");
+                emit("\tjmp\t.L%d", l_done);
+                emit(".L%d:", l_libm);
+                if (pad) emit("\tsubq\t$8, %%rsp");
+                emit(g_pic ? "\tcall\tsqrtf@PLT" : "\tcall\tsqrtf");
+                if (pad) emit("\taddq\t$8, %%rsp");
+                emit(".L%d:", l_done);
+                if (!save_keep_f32) emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+                g_keep_f32 = save_keep_f32;
+                return;
+            }
+            if (is_sqrt) {
+                int l_libm = new_label(), l_done = new_label();
+                int pad = (g_sp_depth % 16) != 0 ? 8 : 0;
+                gen_expr_flt(a0);
+                emit("\txorpd\t%%xmm1, %%xmm1");
+                emit("\tucomisd\t%%xmm1, %%xmm0");
+                emit("\tjb\t.L%d", l_libm);
+                emit("\tsqrtsd\t%%xmm0, %%xmm0");
+                emit("\tjmp\t.L%d", l_done);
+                emit(".L%d:", l_libm);
+                if (pad) emit("\tsubq\t$8, %%rsp");
+                emit(g_pic ? "\tcall\tsqrt@PLT" : "\tcall\tsqrt");
+                if (pad) emit("\taddq\t$8, %%rsp");
+                emit(".L%d:", l_done);
+                g_keep_f32 = save_keep_f32;
+                return;
+            }
+        }
+    }
     // Fast path for direct SysV calls with 0-2 simple integer/pointer args
     if (!g_win64 && !indirect && n <= 2 &&
         (!e->ty || (e->ty->kind != T_STRUCT && e->ty->kind != T_UNION &&
@@ -1649,8 +1717,12 @@ void gen_call(Expr* e) {
             pushed += 16;
         } else if (passes_in_xmm(type)) {
             bool single = i < e->u.call.n_parameters && type->kind == T_FLOAT;
-            gen_real_operand(a, single);
-            if (single) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+            if (single && a->ty && a->ty->kind == T_FLOAT) {
+                gen_expr_f32(a);
+            } else {
+                gen_real_operand(a, single);
+                if (single) emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+            }
             emit("\tsubq\t$8, %%rsp");
             emit("\tmovq\t%%xmm0, (%%rsp)");
             g_sp_depth += 8;
@@ -1778,8 +1850,9 @@ void gen_call(Expr* e) {
             emit("\tmovsd\t(%%rsp), %%xmm0");
             emit("\taddq\t$8, %%rsp");
         }
-    } else if (e->ty && e->ty->kind == T_FLOAT)
+    } else if (e->ty && e->ty->kind == T_FLOAT && !save_keep_f32)
         emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+    g_keep_f32 = save_keep_f32;
     return;
 }
 
@@ -1895,11 +1968,69 @@ void gen_real_operand(Expr* operand, bool single_precision) {
         return;
     }
 
+    if (single_precision && operand->ty && operand->ty->kind == T_FLOAT) {
+        gen_expr_f32(operand);
+        emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+        return;
+    }
+    if (!single_precision && operand->ty && operand->ty->kind == T_DOUBLE) {
+        gen_expr_flt(operand);
+        return;
+    }
     gen_expr_flt(operand);
     if (single_precision || operand->ty->kind == T_FLOAT) {
         emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
         emit("\tcvtss2sd\t%%xmm0, %%xmm0");
     }
+}
+
+static bool is_sse_fp_cmp(Expr* l, Expr* r) {
+    if (!l || !r || !l->ty || !r->ty) return false;
+    if (!is_flt_ty(l->ty) && !is_flt_ty(r->ty)) return false;
+    if (is_cplx_ty(l->ty) || is_cplx_ty(r->ty)) return false;
+    if (cplx_ld_elem(l->ty) || cplx_ld_elem(r->ty)) return false;
+    if (is_i128_ty(l->ty) || is_i128_ty(r->ty)) return false;
+    if (l->ty->kind == T_LONGDOUBLE || r->ty->kind == T_LONGDOUBLE) return false;
+    if (l->ty->kind == T_HALF || r->ty->kind == T_HALF) return false;
+    return true;
+}
+
+static void emit_sse_cmp_val(Expr* x, bool single) {
+    if (single) gen_expr_f32(x);
+    else gen_real_operand(x, false);
+}
+
+static void emit_sse_cmp_operands(Expr* left, Expr* right, Op op, bool single) {
+    bool flip_for_order = (op == OP_LT || op == OP_LE);
+    Expr* first = flip_for_order ? right : left;
+    Expr* second = flip_for_order ? left : right;
+    const char* cmp_mn = single ? "ucomiss" : "ucomisd";
+    const char* mov_mn = single ? "movss" : "movsd";
+    char opbuf[64];
+    if (fp_direct_operand(second, single, opbuf, sizeof(opbuf)) &&
+        fp_operand_safe_across(second, first)) {
+        emit_sse_cmp_val(first, single);
+        emit("\t%s\t%s, %%xmm0", cmp_mn, opbuf);
+        return;
+    }
+    if (fp_direct_operand(first, single, opbuf, sizeof(opbuf)) &&
+        fp_operand_safe_across(first, second)) {
+        emit_sse_cmp_val(second, single);
+        if (op == OP_EQ || op == OP_NE) {
+            emit("\t%s\t%s, %%xmm0", cmp_mn, opbuf);
+        } else {
+            emit("\t%s\t%s, %%xmm1", mov_mn, opbuf);
+            emit("\t%s\t%%xmm0, %%xmm1", cmp_mn);
+        }
+        return;
+    }
+    emit_sse_cmp_val(second, single);
+    emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+    emit("\t%s\t%%xmm0, (%%rsp)", mov_mn);
+    emit_sse_cmp_val(first, single);
+    emit("\t%s\t(%%rsp), %%xmm1", mov_mn);
+    emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+    emit("\t%s\t%%xmm1, %%xmm0", cmp_mn);
 }
 
 static void gen_floating_comparison(Expr* e) {
@@ -1941,27 +2072,30 @@ static void gen_floating_comparison(Expr* e) {
     }
     bool single_precision = (left->ty->kind == T_FLOAT || is_integer_type(left->ty)) &&
                             (right->ty->kind == T_FLOAT || is_integer_type(right->ty));
-    gen_real_operand(left, single_precision);
-    emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
-    emit("\tmovsd\t%%xmm0, (%%rsp)");
-    gen_real_operand(right, single_precision);
-    emit("\tmovsd\t(%%rsp), %%xmm1");
-    emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
-
     Op op = e->u.bin.op;
-    if (op == OP_LT || op == OP_LE) {
-        emit("\tucomisd\t%%xmm1, %%xmm0");
-        emit(op == OP_LT ? "\tseta\t%%al" : "\tsetae\t%%al");
-    } else {
-        emit("\tucomisd\t%%xmm0, %%xmm1");
-        emit("\t%s\t%%al", setcc_for(op, true));
-        if (op == OP_EQ) {
-            emit("\tsetnp\t%%dl");
-            emit("\tandb\t%%dl, %%al");
-        } else if (op == OP_NE) {
-            emit("\tsetp\t%%dl");
-            emit("\torb\t%%dl, %%al");
-        }
+    emit_sse_cmp_operands(left, right, op, single_precision);
+    switch (op) {
+    case OP_LT:
+    case OP_GT:
+        emit("\tseta\t%%al");
+        break;
+    case OP_LE:
+    case OP_GE:
+        emit("\tsetae\t%%al");
+        break;
+    case OP_EQ:
+        emit("\tsete\t%%al");
+        emit("\tsetnp\t%%dl");
+        emit("\tandb\t%%dl, %%al");
+        break;
+    case OP_NE:
+        emit("\tsetne\t%%al");
+        emit("\tsetp\t%%dl");
+        emit("\torb\t%%dl, %%al");
+        break;
+    default:
+        emit("\txorl\t%%eax, %%eax");
+        break;
     }
     emit("\tmovzbq\t%%al, %%rax");
 }
@@ -2071,6 +2205,40 @@ void gen_branch_if(Expr* e, int target, bool jump_if_true) {
             return;
         }
         if (op == OP_EQ || op == OP_NE || op == OP_LT || op == OP_LE || op == OP_GT || op == OP_GE) {
+            if (is_sse_fp_cmp(e->u.bin.l, e->u.bin.r)) {
+                Expr* l = e->u.bin.l;
+                Expr* r = e->u.bin.r;
+                bool single = (l->ty->kind == T_FLOAT && r->ty->kind == T_FLOAT) ||
+                              (l->ty->kind == T_FLOAT && is_integer_type(r->ty)) ||
+                              (is_integer_type(l->ty) && r->ty->kind == T_FLOAT);
+                emit_sse_cmp_operands(l, r, op, single);
+                if (op == OP_LT || op == OP_GT) {
+                    emit(jump_if_true ? "\tja\t.L%d" : "\tjbe\t.L%d", target);
+                } else if (op == OP_LE || op == OP_GE) {
+                    emit(jump_if_true ? "\tjae\t.L%d" : "\tjb\t.L%d", target);
+                } else if (op == OP_EQ) {
+                    if (jump_if_true) {
+                        int skip = new_label();
+                        emit("\tjp\t.L%d", skip);
+                        emit("\tje\t.L%d", target);
+                        emit(".L%d:", skip);
+                    } else {
+                        emit("\tjp\t.L%d", target);
+                        emit("\tjne\t.L%d", target);
+                    }
+                } else {
+                    if (jump_if_true) {
+                        emit("\tjp\t.L%d", target);
+                        emit("\tjne\t.L%d", target);
+                    } else {
+                        int skip = new_label();
+                        emit("\tjp\t.L%d", skip);
+                        emit("\tje\t.L%d", target);
+                        emit(".L%d:", skip);
+                    }
+                }
+                return;
+            }
             bool uns = false;
             if (emit_int_cmp_flags(e, &uns)) {
                 if (g_direct_asm) asm_stream_jmp_local(0x0f, jcc_code_for(op, uns, !jump_if_true), target);
@@ -2161,6 +2329,16 @@ void gen_integer_conversion(Expr* operand, Type* target) {
     if (operand->ty && operand->ty->kind == T_LONGDOUBLE) {
         gen_expr_ld(operand);
         ld_to_rax_int(target);
+        return;
+    }
+    if (operand->ty && operand->ty->kind == T_FLOAT && target->kind != T_BOOL &&
+        (ty_is_signed(target) || ty_size(target) < 8)) {
+        gen_expr_f32(operand);
+        if (ty_is_signed(target) && ty_size(target) <= 4)
+            emit("\tcvttss2sil\t%%xmm0, %%eax");
+        else
+            emit("\tcvttss2siq\t%%xmm0, %%rax");
+        convert_integer_rax(target);
         return;
     }
     gen_expr_flt(operand);

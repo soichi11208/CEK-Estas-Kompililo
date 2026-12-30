@@ -35,7 +35,9 @@ extern int g_va_named_gp;
 extern int g_va_named_flt;
 extern int g_va_named_stack;
 extern bool g_keep_st0;
+extern bool g_keep_f32;
 extern const char* k_reg64[10];
+extern const char* k_xmm[18];
 extern int g_func_no;
 
 // Core helpers (codegen.c)
@@ -81,8 +83,10 @@ void gen_atomic_exchange(Expr* e);
 // Const/global/rodata/regalloc/peephole (codegen_const.c)
 int str_get_id(Expr* literal);
 int wstr_get_id(Expr* literal);
+int fp_const_f64_id(double v);
+int fp_const_f32_id(float v);
 void emit_globals(Program* p);
-int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool* out_is_leaf);
+int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[17], bool* out_frameless, bool* out_is_leaf);
 void peephole_optimize(void);
 void codegen_rodata_reset(void);
 void codegen_rodata_finish(void);
@@ -90,6 +94,7 @@ void codegen_rodata_finish(void);
 // Float / long double / complex / i128 (codegen_ext.c)
 void gen_real_arithmetic(Op op, bool single);
 void gen_expr_flt(Expr* e);
+void gen_expr_f32(Expr* e);
 void ld_to_rax_int(Type* t);
 void gen_expr_ld(Expr* e);
 void cld_copy(const char* dst, int doff, const char* src, int soff);

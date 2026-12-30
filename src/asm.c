@@ -287,9 +287,13 @@ static int reg_lookup(const char* name, int* size, int* cls) {
             if (name[2] == 'p' && !name[3]) { *size = 32; *cls = RK_GP; return 4; }
             if (name[2] == 'i' && !name[3]) { *size = 32; *cls = RK_GP; return 6; }
         }
-    } else if (c0 == 'x' && name[1] == 'm' && name[2] == 'm') {
-        int n = atoi(name + 3);
-        if (n >= 0 && n < 16) { *size = 128; *cls = RK_XMM; return n; }
+    } else if (c0 == 'x' && name[1] == 'm' && name[2] == 'm' && name[3] >= '0' && name[3] <= '9') {
+        int n = name[3] - '0';
+        if (!name[4]) { *size = 128; *cls = RK_XMM; return n; }
+        if (name[4] >= '0' && name[4] <= '9' && !name[5]) {
+            n = n * 10 + (name[4] - '0');
+            if (n < 16) { *size = 128; *cls = RK_XMM; return n; }
+        }
     } else if (c0 == 'y' && name[1] == 'm' && name[2] == 'm' && name[3] >= '0' && name[3] <= '9') {
         int n = name[3] - '0';
         if (!name[4]) { *size = 256; *cls = RK_YMM; return n; }
@@ -592,10 +596,12 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_d32(I, (uint32_t)m->disp);
         return;
     }
+    int no_base_sib = (m->base < 0 && m->index >= 0);
     int tls_rel = modifier_reloc(m->modifier);
     int is_tpoff = (tls_rel == R_X86_64_TPOFF32 || tls_rel == R_X86_64_DTPOFF32);
     int mod = 0;
-    if (is_tpoff) mod = 2;   // disp32 に再配置を置く
+    if (no_base_sib) mod = 0;
+    else if (is_tpoff) mod = 2;   // disp32 に再配置を置く
     else if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5) mod = 0;
     else if (m->disp >= -128 && m->disp <= 127) mod = 1;
     else mod = 2;
@@ -610,7 +616,7 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
         i_b(I, (unsigned)((ss << 6) | (idx << 3) | bs));
     }
     if (mod == 1) i_b(I, (unsigned)(m->disp & 0xff));
-    else if (mod == 2) {
+    else if (mod == 2 || no_base_sib) {
         int pos = I->body.len;
         i_d32(I, (uint32_t)m->disp);
         if (is_tpoff && !sizing) inst_reloc(I, pos, m->sym, tls_rel, m->disp);
@@ -657,13 +663,22 @@ static void i_emit(Inst* I, int sec, int sizing) {
     }
 }
 
-static void emit_vex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv,
-                     unsigned opcode, int reg, Operand* rm, int line) {
+static void emit_vex_ex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv,
+                        unsigned opcode, int reg, Operand* rm, int has_imm, unsigned imm,
+                        int line) {
     Inst I;
     inst_init(&I);
     if (rm && rm->seg) I.seg = rm->seg;
     i_b(&I, opcode);
     i_rm(&I, reg, rm, line, sec, sizing);
+    if (has_imm) {
+        i_b(&I, imm & 0xff);
+        for (int k = 0; k < I.n_prel; k++) {
+            int t = I.prel[k].type;
+            if (t == R_X86_64_PC32 || t == R_X86_64_GOTPCREL || t == 0xFFFF)
+                I.prel[k].addend -= 1;
+        }
+    }
     int vex_r = I.rex_r;
     int vex_x = I.rex_x;
     int vex_b = I.rex_b;
@@ -677,6 +692,11 @@ static void emit_vex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv
         i_pre(&I, (unsigned)(((W & 1) << 7) | ((~vvvv & 0xF) << 3) | ((L & 1) << 2) | (pp & 0x3)));
     }
     i_emit(&I, sec, sizing);
+}
+
+static void emit_vex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv,
+                     unsigned opcode, int reg, Operand* rm, int line) {
+    emit_vex_ex(sec, sizing, mm, pp, W, L, vvvv, opcode, reg, rm, 0, 0, line);
 }
 
 static int gp_rex(int r) { return r >= 8 ? 1 : 0; }
@@ -801,16 +821,33 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
             emit_vex(sec, sizing, 1, 1, 0, L, 0, 0xD7, o[1].reg, &o[0], line);
             return;
         }
+        if (strcmp(mn, "vextractf128") == 0) {
+            if (n < 3 || o[0].kind != OP_IMM || o[1].kind != OP_REG ||
+                o[1].regclass != RK_YMM ||
+                (o[2].kind != OP_REG && o[2].kind != OP_MEM) ||
+                (o[2].kind == OP_REG && o[2].regclass != RK_XMM)) {
+                as_err(line, "invalid vextractf128 operand");
+                return;
+            }
+            emit_vex_ex(sec, sizing, 3, 1, 0, 1, 0, 0x19, o[1].reg, &o[2],
+                        1, (unsigned)(o[0].imm & 0xFF), line);
+            return;
+        }
         if (strcmp(mn, "vpmulld") == 0 || strcmp(mn, "vpaddd") == 0 ||
             strcmp(mn, "vpsubd") == 0 || strcmp(mn, "vpxor") == 0 ||
             strcmp(mn, "vpcmpeqb") == 0 ||
             strcmp(mn, "vmulps") == 0 || strcmp(mn, "vaddps") == 0 ||
-            strcmp(mn, "vmulpd") == 0 || strcmp(mn, "vaddpd") == 0) {
+            strcmp(mn, "vmulpd") == 0 || strcmp(mn, "vaddpd") == 0 ||
+            strcmp(mn, "vsubps") == 0 || strcmp(mn, "vsubpd") == 0 ||
+            strcmp(mn, "vdivps") == 0 || strcmp(mn, "vdivpd") == 0 ||
+            strcmp(mn, "vxorps") == 0 || strcmp(mn, "vxorpd") == 0 ||
+            strcmp(mn, "vaddss") == 0 || strcmp(mn, "vaddsd") == 0) {
             if (n < 3 || o[1].kind != OP_REG || o[2].kind != OP_REG) {
                 as_err(line, "expected 3 operands for VEX instruction");
                 return;
             }
             int mm = 1, pp = 1;
+            int force_l0 = 0;
             unsigned op = 0;
             if (strcmp(mn, "vpmulld") == 0)       { mm = 2; pp = 1; op = 0x40; }
             else if (strcmp(mn, "vpaddd") == 0)   { mm = 1; pp = 1; op = 0xFE; }
@@ -820,8 +857,16 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
             else if (strcmp(mn, "vmulps") == 0)   { mm = 1; pp = 0; op = 0x59; }
             else if (strcmp(mn, "vaddps") == 0)   { mm = 1; pp = 0; op = 0x58; }
             else if (strcmp(mn, "vmulpd") == 0)   { mm = 1; pp = 1; op = 0x59; }
-            else                                  { mm = 1; pp = 1; op = 0x58; }
-            int L = (o[2].regclass == RK_YMM) ? 1 : 0;
+            else if (strcmp(mn, "vaddpd") == 0)   { mm = 1; pp = 1; op = 0x58; }
+            else if (strcmp(mn, "vsubps") == 0)   { mm = 1; pp = 0; op = 0x5C; }
+            else if (strcmp(mn, "vsubpd") == 0)   { mm = 1; pp = 1; op = 0x5C; }
+            else if (strcmp(mn, "vdivps") == 0)   { mm = 1; pp = 0; op = 0x5E; }
+            else if (strcmp(mn, "vdivpd") == 0)   { mm = 1; pp = 1; op = 0x5E; }
+            else if (strcmp(mn, "vxorps") == 0)   { mm = 1; pp = 0; op = 0x57; }
+            else if (strcmp(mn, "vxorpd") == 0)   { mm = 1; pp = 1; op = 0x57; }
+            else if (strcmp(mn, "vaddss") == 0)   { mm = 1; pp = 2; op = 0x58; force_l0 = 1; }
+            else                                  { mm = 1; pp = 3; op = 0x58; force_l0 = 1; }
+            int L = force_l0 ? 0 : ((o[2].regclass == RK_YMM) ? 1 : 0);
             emit_vex(sec, sizing, mm, pp, 0, L, o[1].reg, op, o[2].reg, &o[0], line);
             return;
         }
@@ -1206,6 +1251,9 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         {"subsd",0xF2,0x5C},{"subss",0xF3,0x5C},
         {"mulsd",0xF2,0x59},{"mulss",0xF3,0x59},
         {"divsd",0xF2,0x5E},{"divss",0xF3,0x5E},
+        {"maxsd",0xF2,0x5F},{"maxss",0xF3,0x5F},
+        {"minsd",0xF2,0x5D},{"minss",0xF3,0x5D},
+        {"haddpd",0x66,0x7C},{"haddps",0xF2,0x7C},
         {"sqrtsd",0xF2,0x51},{"sqrtss",0xF3,0x51},
         {"cvtsd2ss",0xF2,0x5A},{"cvtss2sd",0xF3,0x5A},
         {"cvtsi2sd",0xF2,0x2A},{"cvtsi2ss",0xF3,0x2A},
@@ -1241,8 +1289,10 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         int is_store = (strcmp(base, "movsd") == 0 || strcmp(base, "movss") == 0 ||
                         strcmp(base, "movapd") == 0 || strcmp(base, "movaps") == 0);
         if (sse2[i].pfx) i_pre(&I, sse2[i].pfx);
-        if (w && strncmp(base, "cvtsi2s", 7) == 0) I.rex_w = 1;
-        if (w && strncmp(base, "cvtt", 4) == 0) I.rex_w = 1;
+        if (w && (strncmp(base, "cvtsi2s", 7) == 0 ||
+                  strncmp(base, "cvtt", 4) == 0 ||
+                  strncmp(base, "cvtsd2si", 8) == 0 ||
+                  strncmp(base, "cvtss2si", 8) == 0)) I.rex_w = 1;
         if (is_store && o[1].kind == OP_MEM) {   // メモリへ格納 (0x11/0x29)
             i_b(&I, 0x0F); i_b(&I, sse2[i].op + 1);
             i_rm(&I, o[0].reg, &o[1], line, sec, sizing);

@@ -97,6 +97,7 @@ static Expr* make_int_like(int64_t val, Type* ty, int line, int col) {
 }
 
 static Stmt* opt_stmt(Stmt* s, int level);
+static Expr* try_inline_call(Expr* e, int level);
 
 static Expr* opt_expr(Expr* e, int level) {
     if (!e) return NULL;
@@ -301,6 +302,10 @@ static Expr* opt_expr(Expr* e, int level) {
         e->u.call.fn = opt_expr(e->u.call.fn, level);
         for (int i = 0; i < e->u.call.n_args; i++)
             e->u.call.args[i] = opt_expr(e->u.call.args[i], level);
+        if (level >= 3) {
+            Expr* inlined = try_inline_call(e, level);
+            if (inlined) return inlined;
+        }
         return e;
     case NK_INDEX:
         e->u.index.base = opt_expr(e->u.index.base, level);
@@ -1836,8 +1841,343 @@ static void licm_func(FuncDef* fd) {
     fd->body = licm_stmt(fd, fd->body, &addr_taken);
 }
 
+/* ================= 3. Tiny Single-Return Leaf Static Inlining ================= */
+
+enum {
+    INLINE_MAX_PARAMS = 6,
+    INLINE_MAX_COST   = 20,
+    INLINE_MAX_DEPTH  = 2,
+    INLINE_MAX_PER_FN = 64
+};
+
+typedef struct {
+    FuncDef* fd;
+    Stmt* ret_stmt;
+    int param_uses[INLINE_MAX_PARAMS];
+    bool param_cond[INLINE_MAX_PARAMS];
+} InlineCand;
+
+typedef struct {
+    InlineCand* items;
+    int n;
+} InlineTable;
+
+typedef struct {
+    const InlineTable* tab;
+    FuncDef* cur_fn;
+    int depth;
+    int count;
+} InlineState;
+
+static InlineState* g_inline_state = NULL;
+
+static bool is_inline_scalar_type(Type* t) {
+    if (!t || t->is_atomic || is_volatile_type(t) || t->vla_len)
+        return false;
+    switch (t->kind) {
+    case T_BOOL:
+    case T_CHAR: case T_SCHAR: case T_UCHAR:
+    case T_SHORT: case T_USHORT:
+    case T_INT: case T_UINT:
+    case T_LONG: case T_ULONG:
+    case T_LLONG: case T_ULLONG:
+    case T_ENUM:
+        return t->size >= 1 && t->size <= 8;
+    case T_POINTER:
+        return t->size == 8;
+    case T_FLOAT:
+        return t->size == 4;
+    case T_DOUBLE:
+        return t->size == 8;
+    default:
+        return false;
+    }
+}
+
+static bool same_inline_type(Type* a, Type* b) {
+    if (!a || !b) return false;
+    if (a == b) return true;
+    if (a->kind != b->kind || a->size != b->size || a->is_signed != b->is_signed)
+        return false;
+    if (a->is_atomic != b->is_atomic)
+        return false;
+    if ((a->qualifiers & QUAL_VOLATILE) != (b->qualifiers & QUAL_VOLATILE))
+        return false;
+    if (a->kind == T_POINTER) {
+        if (!a->elem && !b->elem) return true;
+        if (!a->elem || !b->elem) return false;
+        return a->elem->kind == b->elem->kind &&
+               a->elem->size == b->elem->size &&
+               a->elem->struct_id == b->elem->struct_id;
+    }
+    return true;
+}
+
+static bool is_inline_trivial_pure_arg(Expr* e) {
+    if (!e || is_volatile_type(e->ty)) return false;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_FLOAT:
+    case NK_CHAR:
+    case NK_BOOL:
+    case NK_IDENT:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static Stmt* unwrap_nested_single_return(Stmt* s) {
+    while (s && s->kind == SK_BLOCK && s->u.block.n == 1)
+        s = s->u.block.stmts[0];
+    if (s && s->kind == SK_RETURN && s->u.return_.expr)
+        return s;
+    return NULL;
+}
+
+static bool inline_check_expr(Expr* e, const FuncDef* fd, int* cost,
+                              int* param_uses, bool* param_cond, bool in_cond) {
+    if (!e || !e->ty) return false;
+    if (++(*cost) > INLINE_MAX_COST) return false;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_FLOAT:
+    case NK_CHAR:
+    case NK_BOOL:
+    case NK_NULL:
+    case NK_STR:
+    case NK_WSTR:
+        return true;
+    case NK_IDENT: {
+        if (e->var_slot <= 0) return false;
+        for (int k = 0; k < fd->n_params; k++) {
+            if (fd->param_slots[k] == e->var_slot) {
+                param_uses[k]++;
+                if (in_cond) param_cond[k] = true;
+                return true;
+            }
+        }
+        VarInfo* v = sema_var_at(e->var_slot - 1);
+        return v && v->is_global && !v->fn && !v->asm_name;
+    }
+    case NK_CAST:
+        if (!e->cast_ty || !is_inline_scalar_type(e->cast_ty)) return false;
+        return inline_check_expr(e->u.sizeof_e.e, fd, cost, param_uses, param_cond, in_cond);
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC)
+            return false;
+        if (op == OP_ADDR) {
+            int root = addr_taken_root_slot(e->u.un.e);
+            if (root > 0 && is_param_slot(fd, root))
+                return false;
+        }
+        return inline_check_expr(e->u.un.e, fd, cost, param_uses, param_cond, in_cond);
+    }
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        if (op >= OP_ASSIGN && op <= OP_XOR_ASSIGN)
+            return false;
+        if (!inline_check_expr(e->u.bin.l, fd, cost, param_uses, param_cond, in_cond))
+            return false;
+        bool r_cond = in_cond || op == OP_LOG_AND || op == OP_LOG_OR;
+        return inline_check_expr(e->u.bin.r, fd, cost, param_uses, param_cond, r_cond);
+    }
+    case NK_TERNARY:
+        return inline_check_expr(e->u.ternary.cond, fd, cost, param_uses, param_cond, in_cond) &&
+               inline_check_expr(e->u.ternary.then_, fd, cost, param_uses, param_cond, true) &&
+               inline_check_expr(e->u.ternary.else_, fd, cost, param_uses, param_cond, true);
+    case NK_INDEX:
+        return inline_check_expr(e->u.index.base, fd, cost, param_uses, param_cond, in_cond) &&
+               inline_check_expr(e->u.index.index, fd, cost, param_uses, param_cond, in_cond);
+    case NK_FIELD:
+        return inline_check_expr(e->u.field.base, fd, cost, param_uses, param_cond, in_cond);
+    case NK_SIZEOF:
+    case NK_ALIGNOF:
+        return e->u.sizeof_e.e == NULL && e->var_slot == 0 &&
+               e->cast_ty && !e->cast_ty->vla_len;
+    default:
+        return false;
+    }
+}
+
+static Expr* inline_clone_expr(Expr* e, const InlineCand* cand, Expr** subst_args) {
+    if (!e) return NULL;
+    if (cand && subst_args && e->kind == NK_IDENT && e->var_slot > 0) {
+        for (int k = 0; k < cand->fd->n_params; k++) {
+            if (cand->fd->param_slots[k] == e->var_slot) {
+                Expr* arg = (cand->param_uses[k] == 1)
+                    ? subst_args[k]
+                    : inline_clone_expr(subst_args[k], NULL, NULL);
+                if (!arg) return NULL;
+                if (!same_inline_type(arg->ty, cand->fd->param_types[k]))
+                    arg = make_cast_expr(cand->fd->param_types[k], arg, e->line, e->col);
+                return arg;
+            }
+        }
+    }
+    Expr* c = ast_calloc(1, sizeof(Expr));
+    *c = *e;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_FLOAT:
+    case NK_CHAR:
+    case NK_BOOL:
+    case NK_NULL:
+    case NK_STR:
+    case NK_WSTR:
+    case NK_IDENT:
+    case NK_SIZEOF:
+    case NK_ALIGNOF:
+        return c;
+    case NK_CAST:
+        c->u.sizeof_e.e = inline_clone_expr(e->u.sizeof_e.e, cand, subst_args);
+        return c->u.sizeof_e.e ? c : NULL;
+    case NK_UNARY:
+        c->u.un.e = inline_clone_expr(e->u.un.e, cand, subst_args);
+        return c->u.un.e ? c : NULL;
+    case NK_BIN:
+        c->u.bin.l = inline_clone_expr(e->u.bin.l, cand, subst_args);
+        c->u.bin.r = inline_clone_expr(e->u.bin.r, cand, subst_args);
+        return (c->u.bin.l && c->u.bin.r) ? c : NULL;
+    case NK_TERNARY:
+        c->u.ternary.cond = inline_clone_expr(e->u.ternary.cond, cand, subst_args);
+        c->u.ternary.then_ = inline_clone_expr(e->u.ternary.then_, cand, subst_args);
+        c->u.ternary.else_ = inline_clone_expr(e->u.ternary.else_, cand, subst_args);
+        return (c->u.ternary.cond && c->u.ternary.then_ && c->u.ternary.else_) ? c : NULL;
+    case NK_INDEX:
+        c->u.index.base = inline_clone_expr(e->u.index.base, cand, subst_args);
+        c->u.index.index = inline_clone_expr(e->u.index.index, cand, subst_args);
+        return (c->u.index.base && c->u.index.index) ? c : NULL;
+    case NK_FIELD:
+        c->u.field.base = inline_clone_expr(e->u.field.base, cand, subst_args);
+        return c->u.field.base ? c : NULL;
+    default:
+        return NULL;
+    }
+}
+
+static const InlineCand* inline_find_cand(const InlineTable* tab, const char* name) {
+    if (!tab || !name) return NULL;
+    for (int i = 0; i < tab->n; i++) {
+        const char* cname = tab->items[i].fd->name;
+        if (cname[0] == name[0] && strcmp(cname, name) == 0)
+            return &tab->items[i];
+    }
+    return NULL;
+}
+
+static InlineCand* inline_find_cand_mut(InlineTable* tab, const FuncDef* fd) {
+    if (!tab || !fd) return NULL;
+    for (int i = 0; i < tab->n; i++) {
+        if (tab->items[i].fd == fd)
+            return &tab->items[i];
+    }
+    return NULL;
+}
+
+static bool inline_analyze_cand(InlineCand* cand) {
+    Stmt* ret_stmt = unwrap_nested_single_return(cand->fd->body);
+    if (!ret_stmt || !ret_stmt->u.return_.expr ||
+        !is_inline_scalar_type(ret_stmt->u.return_.expr->ty)) {
+        cand->ret_stmt = NULL;
+        return false;
+    }
+    memset(cand->param_uses, 0, sizeof(cand->param_uses));
+    memset(cand->param_cond, 0, sizeof(cand->param_cond));
+    int cost = 0;
+    if (!inline_check_expr(ret_stmt->u.return_.expr, cand->fd, &cost,
+                           cand->param_uses, cand->param_cond, false)) {
+        cand->ret_stmt = NULL;
+        return false;
+    }
+    cand->ret_stmt = ret_stmt;
+    return true;
+}
+
+static void inline_build_table(Program* prog, InlineTable* tab) {
+    tab->items = NULL;
+    tab->n = 0;
+    if (!prog || prog->n_functions <= 0) return;
+    tab->items = ast_calloc((size_t)prog->n_functions, sizeof(InlineCand));
+    for (int i = 0; i < prog->n_functions; i++) {
+        FuncDef* fd = prog->functions[i];
+        if (!fd || !fd->is_definition || !fd->is_static ||
+            fd->variadic || fd->no_prototype || !fd->name || !fd->name[0] ||
+            fd->n_params < 0 || fd->n_params > INLINE_MAX_PARAMS || !fd->body)
+            continue;
+        if (!is_inline_scalar_type(fd->ret_ty)) continue;
+        if (inline_find_cand(tab, fd->name)) continue;
+        bool params_ok = true;
+        for (int k = 0; k < fd->n_params; k++) {
+            if (!fd->param_types || !is_inline_scalar_type(fd->param_types[k]) ||
+                !fd->param_slots || fd->param_slots[k] <= 0 ||
+                (fd->param_array_bounds && fd->param_array_bounds[k])) {
+                params_ok = false;
+                break;
+            }
+        }
+        if (!params_ok) continue;
+        InlineCand cand;
+        memset(&cand, 0, sizeof(cand));
+        cand.fd = fd;
+        if (!inline_analyze_cand(&cand))
+            continue;
+        tab->items[tab->n++] = cand;
+    }
+}
+
+static Expr* try_inline_call(Expr* e, int level) {
+    InlineState* st = g_inline_state;
+    if (!st || !st->tab || st->depth >= INLINE_MAX_DEPTH || st->count >= INLINE_MAX_PER_FN)
+        return NULL;
+    Expr* fn = e->u.call.fn;
+    if (!fn || fn->kind != NK_IDENT || fn->var_slot != 0 || !fn->u.ident.name)
+        return NULL;
+    const InlineCand* cand = inline_find_cand(st->tab, fn->u.ident.name);
+    if (!cand || cand->fd == st->cur_fn)
+        return NULL;
+    if (e->u.call.n_args != cand->fd->n_params)
+        return NULL;
+    Expr* body = cand->ret_stmt ? cand->ret_stmt->u.return_.expr : NULL;
+    if (!body || !body->ty || !e->ty ||
+        !is_inline_scalar_type(body->ty) || !is_inline_scalar_type(e->ty))
+        return NULL;
+    for (int k = 0; k < cand->fd->n_params; k++) {
+        Expr* arg = e->u.call.args[k];
+        if (!arg || !arg->ty || !is_inline_scalar_type(arg->ty))
+            return NULL;
+        int uses = cand->param_uses[k];
+        if (uses == 0) {
+            if (has_side_effect(arg)) return NULL;
+        } else if (uses == 1) {
+            if (has_side_effect(arg) && (e->u.call.n_args != 1 || cand->param_cond[k]))
+                return NULL;
+        } else {
+            if (!is_inline_trivial_pure_arg(arg))
+                return NULL;
+        }
+    }
+    Expr* res = inline_clone_expr(body, cand, e->u.call.args);
+    if (!res) return NULL;
+    if (!same_inline_type(res->ty, cand->fd->ret_ty))
+        res = make_cast_expr(cand->fd->ret_ty, res, e->line, e->col);
+    if (!same_inline_type(res->ty, e->ty))
+        res = make_cast_expr(e->ty, res, e->line, e->col);
+    st->count++;
+    st->depth++;
+    res = opt_expr(res, level);
+    st->depth--;
+    return res;
+}
+
 void optimize_program(Program* prog, int level) {
     if (!prog || level <= 0) return;
+    g_inline_state = NULL;
+    InlineTable inl_tab;
+    memset(&inl_tab, 0, sizeof(inl_tab));
+    if (level >= 3)
+        inline_build_table(prog, &inl_tab);
     for (int i = 0; i < prog->n_globals; i++) {
         if (prog->globals[i].init)
             prog->globals[i].init = opt_expr(prog->globals[i].init, level);
@@ -1845,11 +2185,26 @@ void optimize_program(Program* prog, int level) {
     for (int i = 0; i < prog->n_functions; i++) {
         FuncDef* fd = prog->functions[i];
         if (!fd || !fd->is_definition || !fd->body) continue;
-        fd->body = opt_stmt(fd->body, level);
+        if (level >= 3 && inl_tab.n > 0) {
+            InlineState st;
+            st.tab = &inl_tab;
+            st.cur_fn = fd;
+            st.depth = 0;
+            st.count = 0;
+            g_inline_state = &st;
+            fd->body = opt_stmt(fd->body, level);
+            g_inline_state = NULL;
+            InlineCand* self_cand = inline_find_cand_mut(&inl_tab, fd);
+            if (self_cand)
+                inline_analyze_cand(self_cand);
+        } else {
+            fd->body = opt_stmt(fd->body, level);
+        }
         if (level >= 2) {
             if (try_tco_func(fd))
                 fd->body = opt_stmt(fd->body, level);
             licm_func(fd);
         }
     }
+    g_inline_state = NULL;
 }

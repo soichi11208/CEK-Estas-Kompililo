@@ -1,5 +1,9 @@
 #include "codegen_internal.h"
 
+extern int find_field_offset_rec(TypeDef* td, const char* name, int base_off);
+
+static int g_xmm_tmp_depth = 0;
+
 void gen_real_arithmetic(Op op, bool single) {
     const char* instruction;
     switch (op) {
@@ -56,7 +60,601 @@ static void gen_atomic_real_update(Expr* left, Expr* right, Op op, bool single, 
     else if (float_object) emit("\tcvtss2sd\t%%xmm0, %%xmm0");
 }
 
+static bool expr_has_call_or_memwrite(Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+    case NK_CALL:
+    case NK_ATOMICRMW:
+    case NK_ATOMIC_FENCE:
+    case NK_VA_START:
+    case NK_VA_ARG:
+    case NK_ASM:
+    case NK_COMPOUND:
+    case NK_STMT_EXPR:
+        return true;
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC)
+            return true;
+        return expr_has_call_or_memwrite(e->u.un.e);
+    }
+    case NK_BIN:
+        if (e->u.bin.op == OP_ASSIGN || (e->u.bin.op >= OP_ADD_ASSIGN && e->u.bin.op <= OP_XOR_ASSIGN))
+            return true;
+        return expr_has_call_or_memwrite(e->u.bin.l) || expr_has_call_or_memwrite(e->u.bin.r);
+    case NK_TERNARY:
+        return expr_has_call_or_memwrite(e->u.ternary.cond) ||
+               expr_has_call_or_memwrite(e->u.ternary.then_) ||
+               expr_has_call_or_memwrite(e->u.ternary.else_);
+    case NK_INDEX:
+        return expr_has_call_or_memwrite(e->u.index.base) || expr_has_call_or_memwrite(e->u.index.index);
+    case NK_FIELD:
+        return expr_has_call_or_memwrite(e->u.field.base);
+    case NK_CAST:
+        return expr_has_call_or_memwrite(e->u.sizeof_e.e);
+    default:
+        return false;
+    }
+}
+
+static bool ty_bad_for_xmm_tmp(Type* t) {
+    if (!t) return false;
+    return t->is_atomic || is_cplx_ty(t) || cplx_ld_elem(t) || is_i128_ty(t) ||
+           t->kind == T_LONGDOUBLE || t->kind == T_HALF;
+}
+
+static bool expr_xmm_tmp_safe(Expr* e) {
+    if (!e) return true;
+    if (ty_bad_for_xmm_tmp(e->ty)) return false;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_FLOAT:
+    case NK_CHAR:
+    case NK_STR:
+    case NK_WSTR:
+    case NK_IDENT:
+    case NK_BOOL:
+    case NK_NULL:
+    case NK_SIZEOF:
+    case NK_ALIGNOF:
+    case NK_GENERIC:
+        return true;
+    case NK_UNARY:
+        return expr_xmm_tmp_safe(e->u.un.e);
+    case NK_BIN:
+        if (ty_bad_for_xmm_tmp(e->u.bin.arithmetic_ty)) return false;
+        if (e->u.bin.op == OP_ASSIGN && e->ty && (e->ty->kind == T_STRUCT || e->ty->kind == T_UNION))
+            return false;
+        return expr_xmm_tmp_safe(e->u.bin.l) && expr_xmm_tmp_safe(e->u.bin.r);
+    case NK_TERNARY:
+        return expr_xmm_tmp_safe(e->u.ternary.cond) &&
+               expr_xmm_tmp_safe(e->u.ternary.then_) &&
+               expr_xmm_tmp_safe(e->u.ternary.else_);
+    case NK_INDEX:
+        return expr_xmm_tmp_safe(e->u.index.base) && expr_xmm_tmp_safe(e->u.index.index);
+    case NK_FIELD:
+        return expr_xmm_tmp_safe(e->u.field.base);
+    case NK_CAST:
+        if (ty_bad_for_xmm_tmp(e->cast_ty)) return false;
+        return expr_xmm_tmp_safe(e->u.sizeof_e.e);
+    default:
+        return false;
+    }
+}
+
+VarInfo* fp_local_var(Expr* e, TypeKind kind) {
+    if (!e || e->kind != NK_IDENT) return NULL;
+    VarInfo* v = var_of(e->u.ident.name, e->var_slot);
+    if (!v || v->is_global || v->is_thread_local || v->fn) return NULL;
+    if (!v->ty || v->ty->kind != kind || v->ty->is_atomic || (v->ty->qualifiers & QUAL_VOLATILE))
+        return NULL;
+    if (!e->ty || e->ty->kind != kind || e->ty->is_atomic || (e->ty->qualifiers & QUAL_VOLATILE))
+        return NULL;
+    return v;
+}
+
+bool fp_direct_operand(Expr* e, bool single, char* buf, size_t cap) {
+    if (!e) return false;
+    TypeKind kind = single ? T_FLOAT : T_DOUBLE;
+    VarInfo* v = fp_local_var(e, kind);
+    if (v) {
+        if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id]) {
+            snprintf(buf, cap, "%%%s", k_xmm[v->reg_id]);
+            return true;
+        }
+        snprintf(buf, cap, "%d(%%rbp)", v->offset);
+        return true;
+    }
+    if (e->kind == NK_FLOAT && e->ty && e->ty->kind == kind) {
+        if (single) {
+            float fv = (float)e->u.float_v;
+            int id = fp_const_f32_id(fv);
+            snprintf(buf, cap, ".LFs%d(%%rip)", id);
+        } else {
+            double dv = e->u.float_v;
+            int id = fp_const_f64_id(dv);
+            snprintf(buf, cap, ".LF%d(%%rip)", id);
+        }
+        return true;
+    }
+    return false;
+}
+
+bool fp_operand_safe_across(Expr* op_expr, Expr* other_expr) {
+    if (!op_expr) return false;
+    if (op_expr->kind == NK_FLOAT) return true;
+    return !expr_has_call_or_memwrite(other_expr);
+}
+
+static const char* fp_bin_mn(Op op, bool single) {
+    switch (op) {
+    case OP_ADD: return single ? "addss" : "addsd";
+    case OP_SUB: return single ? "subss" : "subsd";
+    case OP_MUL: return single ? "mulss" : "mulsd";
+    case OP_DIV: return single ? "divss" : "divsd";
+    default: return NULL;
+    }
+}
+
+static bool emit_fp_index_load(Expr* e, bool single) {
+    TypeKind kind = single ? T_FLOAT : T_DOUBLE;
+    int elem = single ? 4 : 8;
+    const char* mov_mn = single ? "movss" : "movsd";
+    if (!e || e->kind != NK_INDEX || !e->ty || e->ty->kind != kind || e->ty->is_atomic)
+        return false;
+    Expr* base = e->u.index.base;
+    Expr* idx = e->u.index.index;
+    if (!base || base->kind != NK_IDENT || !idx) return false;
+    VarInfo* bv = var_of(base->u.ident.name, base->var_slot);
+    if (!bv || bv->is_global || bv->is_thread_local || bv->fn || !bv->ty ||
+        bv->ty->is_atomic || (bv->ty->qualifiers & QUAL_VOLATILE))
+        return false;
+    if (!bv->ty->elem || ty_size(bv->ty->elem) != elem || has_evaluated_array_bound(bv->ty->elem))
+        return false;
+    bool imm_ok = idx->kind == NK_INT && idx->u.int_v >= -268435456LL && idx->u.int_v <= 268435455LL;
+    if (bv->ty->kind == T_POINTER) {
+        if (imm_ok) {
+            long long off = idx->u.int_v * (long long)elem;
+            const char* breg;
+            if (bv->reg_id > 0 && bv->reg_id < 10) breg = k_reg64[bv->reg_id];
+            else { emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset); breg = "rcx"; }
+            if (off == 0) emit("\t%s\t(%%%s), %%xmm0", mov_mn, breg);
+            else emit("\t%s\t%lld(%%%s), %%xmm0", mov_mn, off, breg);
+            return true;
+        }
+        bool save = g_keep_f32;
+        g_keep_f32 = false;
+        gen_expr_int(idx);
+        g_keep_f32 = save;
+        const char* breg;
+        if (bv->reg_id > 0 && bv->reg_id < 10) breg = k_reg64[bv->reg_id];
+        else { emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset); breg = "rcx"; }
+        emit("\t%s\t(%%%s,%%rax,%d), %%xmm0", mov_mn, breg, elem);
+        return true;
+    }
+    if (bv->ty->kind == T_ARRAY) {
+        if (imm_ok) {
+            long long off = (long long)bv->offset + idx->u.int_v * (long long)elem;
+            if (off >= -2147483648LL && off <= 2147483647LL) {
+                emit("\t%s\t%lld(%%rbp), %%xmm0", mov_mn, off);
+                return true;
+            }
+        }
+        bool save = g_keep_f32;
+        g_keep_f32 = false;
+        gen_expr_int(idx);
+        g_keep_f32 = save;
+        emit("\tleaq\t%d(%%rbp), %%rcx", bv->offset);
+        emit("\t%s\t(%%rcx,%%rax,%d), %%xmm0", mov_mn, elem);
+        return true;
+    }
+    return false;
+}
+
+static bool emit_fp_index_store(Expr* l, Expr* r, bool single) {
+    TypeKind kind = single ? T_FLOAT : T_DOUBLE;
+    int elem = single ? 4 : 8;
+    const char* mov_mn = single ? "movss" : "movsd";
+    if (!l || l->kind != NK_INDEX || !l->ty || l->ty->kind != kind || l->ty->is_atomic)
+        return false;
+    Expr* base = l->u.index.base;
+    Expr* idx = l->u.index.index;
+    if (!base || base->kind != NK_IDENT || !idx || expr_has_call_or_memwrite(idx))
+        return false;
+    VarInfo* bv = var_of(base->u.ident.name, base->var_slot);
+    if (!bv || bv->is_global || bv->is_thread_local || bv->fn || !bv->ty ||
+        bv->ty->kind != T_POINTER || bv->ty->is_atomic || (bv->ty->qualifiers & QUAL_VOLATILE))
+        return false;
+    if (!bv->ty->elem || ty_size(bv->ty->elem) != elem || has_evaluated_array_bound(bv->ty->elem))
+        return false;
+    char rbuf[64];
+    if (!fp_direct_operand(r, single, rbuf, sizeof(rbuf)))
+        return false;
+    VarInfo* rv = fp_local_var(r, kind);
+    bool r_is_xmm = rv && rv->reg_id >= 10 && rv->reg_id < 18 && k_xmm[rv->reg_id];
+    bool imm_ok = idx->kind == NK_INT && idx->u.int_v >= -268435456LL && idx->u.int_v <= 268435455LL;
+    if (!imm_ok) {
+        bool save = g_keep_f32;
+        g_keep_f32 = false;
+        gen_expr_int(idx);
+        g_keep_f32 = save;
+    }
+    const char* breg;
+    if (bv->reg_id > 0 && bv->reg_id < 10) breg = k_reg64[bv->reg_id];
+    else { emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset); breg = "rcx"; }
+    const char* src_reg = "xmm0";
+    if (r_is_xmm) {
+        src_reg = k_xmm[rv->reg_id];
+    } else {
+        emit("\t%s\t%s, %%xmm0", mov_mn, rbuf);
+    }
+    if (imm_ok) {
+        long long off = idx->u.int_v * (long long)elem;
+        if (off == 0) emit("\t%s\t%%%s, (%%%s)", mov_mn, src_reg, breg);
+        else emit("\t%s\t%%%s, %lld(%%%s)", mov_mn, src_reg, off, breg);
+    } else {
+        emit("\t%s\t%%%s, (%%%s,%%rax,%d)", mov_mn, src_reg, breg, elem);
+    }
+    if (r_is_xmm) emit("\t%s\t%%%s, %%xmm0", mov_mn, src_reg);
+    return true;
+}
+
+static bool emit_fp_field_load(Expr* e, bool single) {
+    extern Program g_program;
+    TypeKind kind = single ? T_FLOAT : T_DOUBLE;
+    const char* mov_mn = single ? "movss" : "movsd";
+    if (!e || e->kind != NK_FIELD || e->u.field.bit_width != 0 ||
+        !e->ty || e->ty->kind != kind || e->ty->is_atomic)
+        return false;
+    Type* bt = e->u.field.base ? e->u.field.base->ty : NULL;
+    if (!bt || bt->kind != T_POINTER || !bt->elem ||
+        (bt->elem->kind != T_STRUCT && bt->elem->kind != T_UNION))
+        return false;
+    VarInfo* bv = simple_local_var(e->u.field.base);
+    if (!bv) return false;
+    int idx = struct_id_of(bt->elem);
+    if (idx < 0 || idx >= g_program.n_type_defs) return false;
+    int foff = find_field_offset_rec(&g_program.type_defs[idx], e->u.field.member, 0);
+    if (foff < 0) return false;
+    const char* breg;
+    if (bv->reg_id > 0 && bv->reg_id < 10) breg = k_reg64[bv->reg_id];
+    else { emit("\tmovq\t%d(%%rbp), %%rax", bv->offset); breg = "rax"; }
+    if (foff == 0) emit("\t%s\t(%%%s), %%xmm0", mov_mn, breg);
+    else emit("\t%s\t%d(%%%s), %%xmm0", mov_mn, foff, breg);
+    return true;
+}
+
+static void gen_int_to_f32(Expr* e) {
+    Type* t = e->ty;
+    bool save = g_keep_f32;
+    g_keep_f32 = false;
+    if (t && is_i128_ty(t)) {
+        gen_expr_i128(e);
+        emit("\tmovq\t%%rax, %%rdi");
+        emit("\tmovq\t%%rdx, %%rsi");
+        emit(ty_is_signed(t) ? "\tcall\t__floattidf" : "\tcall\t__floatuntidf");
+        emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+        g_keep_f32 = save;
+        return;
+    }
+    if (t && t->kind != T_BITINT) {
+        int sz = ty_size(t);
+        bool sgn = ty_is_signed(t);
+        if (sgn && sz <= 4) {
+            gen_expr_int(e);
+            emit("\tcvtsi2ssl\t%%eax, %%xmm0");
+            g_keep_f32 = save;
+            return;
+        }
+        if (sgn && sz == 8) {
+            gen_expr_int(e);
+            emit("\tcvtsi2ssq\t%%rax, %%xmm0");
+            g_keep_f32 = save;
+            return;
+        }
+        if (!sgn && sz <= 4) {
+            gen_expr_int(e);
+            emit("\tmovl\t%%eax, %%eax");
+            emit("\tcvtsi2ssq\t%%rax, %%xmm0");
+            g_keep_f32 = save;
+            return;
+        }
+    }
+    gen_real_operand(e, true);
+    emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+    g_keep_f32 = save;
+}
+
+static void gen_expr_flt_core(Expr* e);
+
+void gen_expr_f32(Expr* e) {
+    g_discard_val = false;
+    if (!e) { emit("\txorps\t%%xmm0, %%xmm0"); return; }
+    if (is_integer_type(e->ty)) {
+        gen_int_to_f32(e);
+        return;
+    }
+    switch (e->kind) {
+    case NK_FLOAT: {
+        float fv = (float)e->u.float_v;
+        uint32_t bits;
+        memcpy(&bits, &fv, sizeof(bits));
+        if (bits == 0) emit("\txorps\t%%xmm0, %%xmm0");
+        else emit("\tmovss\t.LFs%d(%%rip), %%xmm0", fp_const_f32_id(fv));
+        return;
+    }
+    case NK_IDENT: {
+        VarInfo* v = fp_local_var(e, T_FLOAT);
+        if (v) {
+            if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
+                emit("\tmovss\t%%%s, %%xmm0", k_xmm[v->reg_id]);
+            else
+                emit("\tmovss\t%d(%%rbp), %%xmm0", v->offset);
+            return;
+        }
+        if (e->ty && e->ty->kind == T_FLOAT) {
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_addr_slot(e->u.ident.name, e->var_slot);
+            g_keep_f32 = save;
+            emit("\tmovss\t(%%rax), %%xmm0");
+            return;
+        }
+        bool save = g_keep_f32;
+        g_keep_f32 = false;
+        gen_expr_flt_core(e);
+        emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+        g_keep_f32 = save;
+        return;
+    }
+    case NK_INDEX:
+        if (emit_fp_index_load(e, true)) return;
+        if (e->ty && e->ty->kind == T_FLOAT) {
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_addr(e);
+            g_keep_f32 = save;
+            emit("\tmovss\t(%%rax), %%xmm0");
+            return;
+        }
+        break;
+    case NK_FIELD:
+        if (emit_fp_field_load(e, true)) return;
+        if (e->ty && e->ty->kind == T_FLOAT && e->u.field.bit_width == 0) {
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_addr(e);
+            g_keep_f32 = save;
+            emit("\tmovss\t(%%rax), %%xmm0");
+            return;
+        }
+        break;
+    case NK_UNARY: {
+        Op op = e->u.un.op;
+        if (op == OP_NEG && e->ty && e->ty->kind == T_FLOAT) {
+            gen_expr_f32(e->u.un.e);
+            emit("\txorps\t.LCnegf(%%rip), %%xmm0");
+            return;
+        }
+        if (op == OP_POS && e->ty && e->ty->kind == T_FLOAT) {
+            gen_expr_f32(e->u.un.e);
+            return;
+        }
+        if (op == OP_DEREF && e->ty && e->ty->kind == T_FLOAT) {
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_expr_int(e->u.un.e);
+            g_keep_f32 = save;
+            emit("\tmovss\t(%%rax), %%xmm0");
+            return;
+        }
+        if ((op == OP_INC || op == OP_DEC || op == OP_POSTINC || op == OP_POSTDEC) &&
+            e->ty && e->ty->kind == T_FLOAT && e->u.un.e && e->u.un.e->ty && !e->u.un.e->ty->is_atomic) {
+            VarInfo* lv = fp_local_var(e->u.un.e, T_FLOAT);
+            if (lv) {
+                bool postfix = op == OP_POSTINC || op == OP_POSTDEC;
+                bool increment = op == OP_INC || op == OP_POSTINC;
+                const char* mn = increment ? "addss" : "subss";
+                int one_id = fp_const_f32_id(1.0f);
+                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+                    const char* xreg = k_xmm[lv->reg_id];
+                    if (postfix) emit("\tmovss\t%%%s, %%xmm0", xreg);
+                    emit("\t%s\t.LFs%d(%%rip), %%%s", mn, one_id, xreg);
+                    if (!postfix) emit("\tmovss\t%%%s, %%xmm0", xreg);
+                } else {
+                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
+                    if (postfix) emit("\tmovss\t%%xmm0, %%xmm3");
+                    emit("\t%s\t.LFs%d(%%rip), %%xmm0", mn, one_id);
+                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
+                    if (postfix) emit("\tmovss\t%%xmm3, %%xmm0");
+                }
+                return;
+            }
+        }
+        break;
+    }
+    case NK_CAST: {
+        Expr* src = e->u.sizeof_e.e;
+        if (src && src->ty) {
+            if (is_integer_type(src->ty)) {
+                gen_int_to_f32(src);
+                return;
+            }
+            if (src->ty->kind == T_FLOAT) {
+                gen_expr_f32(src);
+                return;
+            }
+            if (src->ty->kind == T_DOUBLE) {
+                bool save = g_keep_f32;
+                g_keep_f32 = false;
+                gen_expr_flt(src);
+                emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+                g_keep_f32 = save;
+                return;
+            }
+        }
+        break;
+    }
+    case NK_CALL:
+        if (e->ty && e->ty->kind == T_FLOAT) {
+            bool save = g_keep_f32;
+            g_keep_f32 = true;
+            gen_call(e);
+            g_keep_f32 = save;
+            return;
+        }
+        break;
+    case NK_TERNARY:
+        if (e->ty && e->ty->kind == T_FLOAT) {
+            int l_false = new_label(), l_end = new_label();
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_branch_if(e->u.ternary.cond, l_false, false);
+            g_keep_f32 = save;
+            gen_expr_f32(e->u.ternary.then_);
+            emit("\tjmp\t.L%d", l_end);
+            emit(".L%d:", l_false);
+            gen_expr_f32(e->u.ternary.else_);
+            emit(".L%d:", l_end);
+            return;
+        }
+        break;
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        Expr* l = e->u.bin.l;
+        Expr* r = e->u.bin.r;
+        if (op == OP_COMMA) {
+            bool save = g_keep_f32;
+            g_keep_f32 = false;
+            gen_expr(l);
+            g_keep_f32 = save;
+            gen_expr_f32(r);
+            return;
+        }
+        if (op == OP_ASSIGN && e->ty && e->ty->kind == T_FLOAT && l->ty && l->ty->kind == T_FLOAT) {
+            VarInfo* lv = fp_local_var(l, T_FLOAT);
+            if (lv) {
+                gen_expr_f32(r);
+                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id])
+                    emit("\tmovss\t%%xmm0, %%%s", k_xmm[lv->reg_id]);
+                else
+                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
+                return;
+            }
+            if (emit_fp_index_store(l, r, true)) return;
+            if (!l->ty->is_atomic) {
+                bool save = g_keep_f32;
+                g_keep_f32 = false;
+                gen_addr(l);
+                g_keep_f32 = save;
+                sp_push_rax();
+                gen_expr_f32(r);
+                sp_pop_reg("rax");
+                emit("\tmovss\t%%xmm0, (%%rax)");
+                return;
+            }
+            break;
+        }
+        if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN &&
+            e->ty && e->ty->kind == T_FLOAT &&
+            e->u.bin.arithmetic_ty && e->u.bin.arithmetic_ty->kind == T_FLOAT &&
+            l->ty && l->ty->kind == T_FLOAT && !l->ty->is_atomic) {
+            Op plain = compound_base_op(op);
+            const char* mn = fp_bin_mn(plain, true);
+            VarInfo* lv = fp_local_var(l, T_FLOAT);
+            if (lv && mn) {
+                char rbuf[64];
+                bool r_direct = fp_direct_operand(r, true, rbuf, sizeof(rbuf));
+                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+                    const char* xreg = k_xmm[lv->reg_id];
+                    if (r_direct) {
+                        emit("\t%s\t%s, %%%s", mn, rbuf, xreg);
+                        emit("\tmovss\t%%%s, %%xmm0", xreg);
+                    } else if (plain == OP_ADD || plain == OP_MUL) {
+                        gen_expr_f32(r);
+                        emit("\t%s\t%%xmm0, %%%s", mn, xreg);
+                        emit("\tmovss\t%%%s, %%xmm0", xreg);
+                    } else {
+                        gen_expr_f32(r);
+                        emit("\tmovss\t%%xmm0, %%xmm1");
+                        emit("\tmovss\t%%%s, %%xmm0", xreg);
+                        emit("\t%s\t%%xmm1, %%xmm0", mn);
+                        emit("\tmovss\t%%xmm0, %%%s", xreg);
+                    }
+                    return;
+                }
+                if (r_direct) {
+                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
+                    emit("\t%s\t%s, %%xmm0", mn, rbuf);
+                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
+                } else {
+                    gen_expr_f32(r);
+                    emit("\tmovss\t%%xmm0, %%xmm1");
+                    emit("\tmovss\t%d(%%rbp), %%xmm0", lv->offset);
+                    emit("\t%s\t%%xmm1, %%xmm0", mn);
+                    emit("\tmovss\t%%xmm0, %d(%%rbp)", lv->offset);
+                }
+                return;
+            }
+            break;
+        }
+        const char* mn = fp_bin_mn(op, true);
+        if (mn && e->ty && e->ty->kind == T_FLOAT &&
+            (!e->u.bin.arithmetic_ty || e->u.bin.arithmetic_ty->kind == T_FLOAT)) {
+            char opbuf[64];
+            if (fp_direct_operand(r, true, opbuf, sizeof(opbuf)) && fp_operand_safe_across(r, l)) {
+                gen_expr_f32(l);
+                emit("\t%s\t%s, %%xmm0", mn, opbuf);
+                return;
+            }
+            if ((op == OP_ADD || op == OP_MUL) &&
+                fp_direct_operand(l, true, opbuf, sizeof(opbuf)) && fp_operand_safe_across(l, r)) {
+                gen_expr_f32(r);
+                emit("\t%s\t%s, %%xmm0", mn, opbuf);
+                return;
+            }
+            if (g_xmm_tmp_depth < 4 && expr_xmm_tmp_safe(l)) {
+                int tmp = 4 + g_xmm_tmp_depth;
+                gen_expr_f32(r);
+                emit("\tmovss\t%%xmm0, %%xmm%d", tmp);
+                g_xmm_tmp_depth++;
+                gen_expr_f32(l);
+                g_xmm_tmp_depth--;
+                emit("\t%s\t%%xmm%d, %%xmm0", mn, tmp);
+                return;
+            }
+            gen_expr_f32(r);
+            emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+            emit("\tmovss\t%%xmm0, (%%rsp)");
+            gen_expr_f32(l);
+            emit("\t%s\t(%%rsp), %%xmm0", mn);
+            emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+            return;
+        }
+        break;
+    }
+    default:
+        break;
+    }
+    bool save = g_keep_f32;
+    g_keep_f32 = false;
+    gen_expr_flt_core(e);
+    emit("\tcvtsd2ss\t%%xmm0, %%xmm0");
+    g_keep_f32 = save;
+}
+
 void gen_expr_flt(Expr* e) {
+    g_discard_val = false;
+    if (!e) { emit("\txorps\t%%xmm0, %%xmm0"); return; }
+    if (e->ty && e->ty->kind == T_FLOAT) {
+        gen_expr_f32(e);
+        emit("\tcvtss2sd\t%%xmm0, %%xmm0");
+        return;
+    }
+    gen_expr_flt_core(e);
+}
+
+static void gen_expr_flt_core(Expr* e) {
     if (!e) { emit("\txorps\t%%xmm0, %%xmm0"); return; }
     if (is_integer_type(e->ty)) {
         gen_real_operand(e, false);
@@ -111,19 +709,25 @@ void gen_expr_flt(Expr* e) {
     }
     case NK_FLOAT: {
         double d = e->u.float_v;
-        uint64_t bits; memcpy(&bits, &d, 8);
-        int id = new_label();
-        emit("\t.section .rodata");
-        emit(".LF%d:", id);
-        emit("\t.quad\t0x%016llx", (unsigned long long)bits);
-        emit("\t.text");
-        emit("\tmovsd\t.LF%d(%%rip), %%xmm0", id);
+        uint64_t bits;
+        memcpy(&bits, &d, 8);
+        if (bits == 0) emit("\txorpd\t%%xmm0, %%xmm0");
+        else emit("\tmovsd\t.LF%d(%%rip), %%xmm0", fp_const_f64_id(d));
         return;
     }
-    case NK_IDENT:
+    case NK_IDENT: {
+        VarInfo* v = fp_local_var(e, T_DOUBLE);
+        if (v) {
+            if (v->reg_id >= 10 && v->reg_id < 18 && k_xmm[v->reg_id])
+                emit("\tmovsd\t%%%s, %%xmm0", k_xmm[v->reg_id]);
+            else
+                emit("\tmovsd\t%d(%%rbp), %%xmm0", v->offset);
+            return;
+        }
         gen_addr_slot(e->u.ident.name, e->var_slot);
         load_val_from_rax(e->ty);
         return;
+    }
     case NK_CREAL:
     case NK_CIMAG:
         gen_expr_cplx(e);   // 該当成分が %xmm0 に入る
@@ -168,6 +772,24 @@ void gen_expr_flt(Expr* e) {
                                        e->ty->kind == T_FLOAT, postfix);
                 return;
             }
+            VarInfo* lv = fp_local_var(e->u.un.e, T_DOUBLE);
+            if (lv && e->ty && e->ty->kind == T_DOUBLE) {
+                const char* mn = increment ? "addsd" : "subsd";
+                int one_id = fp_const_f64_id(1.0);
+                if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+                    const char* xreg = k_xmm[lv->reg_id];
+                    if (postfix) emit("\tmovsd\t%%%s, %%xmm0", xreg);
+                    emit("\t%s\t.LF%d(%%rip), %%%s", mn, one_id, xreg);
+                    if (!postfix) emit("\tmovsd\t%%%s, %%xmm0", xreg);
+                } else {
+                    emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
+                    if (postfix) emit("\tmovsd\t%%xmm0, %%xmm3");
+                    emit("\t%s\t.LF%d(%%rip), %%xmm0", mn, one_id);
+                    emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
+                    if (postfix) emit("\tmovsd\t%%xmm3, %%xmm0");
+                }
+                return;
+            }
             gen_addr(e->u.un.e);
             load_val_from_rax(e->ty);
             if (postfix) emit("\tmovapd\t%%xmm0, %%xmm3");
@@ -189,9 +811,7 @@ void gen_expr_flt(Expr* e) {
     }
     case NK_TERNARY: {
         int l_true = new_label(), l_end = new_label();
-        gen_truth(e->u.ternary.cond);
-        emit("\ttestq\t%%rax, %%rax");
-        emit("\tje\t.L%d", l_true);
+        gen_branch_if(e->u.ternary.cond, l_true, false);
         gen_real_operand(e->u.ternary.then_, e->ty->kind == T_FLOAT);
         emit("\tjmp\t.L%d", l_end);
         emit(".L%d:", l_true);
@@ -200,11 +820,13 @@ void gen_expr_flt(Expr* e) {
         return;
     }
     case NK_INDEX: {
+        if (emit_fp_index_load(e, false)) return;
         gen_addr(e);
         load_val_from_rax(e->ty);
         return;
     }
     case NK_FIELD: {
+        if (emit_fp_field_load(e, false)) return;
         gen_addr(e);
         load_val_from_rax(e->ty);
         return;
@@ -223,6 +845,45 @@ void gen_expr_flt(Expr* e) {
                 gen_atomic_real_update(e->u.bin.l, e->u.bin.r, plain, single, false);
                 return;
             }
+            if (!single && e->ty && e->ty->kind == T_DOUBLE &&
+                e->u.bin.l->ty && e->u.bin.l->ty->kind == T_DOUBLE) {
+                const char* mn = fp_bin_mn(plain, false);
+                VarInfo* lv = fp_local_var(e->u.bin.l, T_DOUBLE);
+                if (lv && mn) {
+                    char rbuf[64];
+                    bool r_direct = fp_direct_operand(e->u.bin.r, false, rbuf, sizeof(rbuf));
+                    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id]) {
+                        const char* xreg = k_xmm[lv->reg_id];
+                        if (r_direct) {
+                            emit("\t%s\t%s, %%%s", mn, rbuf, xreg);
+                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
+                        } else if (plain == OP_ADD || plain == OP_MUL) {
+                            gen_real_operand(e->u.bin.r, false);
+                            emit("\t%s\t%%xmm0, %%%s", mn, xreg);
+                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
+                        } else {
+                            gen_real_operand(e->u.bin.r, false);
+                            emit("\tmovsd\t%%xmm0, %%xmm1");
+                            emit("\tmovsd\t%%%s, %%xmm0", xreg);
+                            emit("\t%s\t%%xmm1, %%xmm0", mn);
+                            emit("\tmovsd\t%%xmm0, %%%s", xreg);
+                        }
+                        return;
+                    }
+                    if (r_direct) {
+                        emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
+                        emit("\t%s\t%s, %%xmm0", mn, rbuf);
+                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
+                    } else {
+                        gen_real_operand(e->u.bin.r, false);
+                        emit("\tmovsd\t%%xmm0, %%xmm1");
+                        emit("\tmovsd\t%d(%%rbp), %%xmm0", lv->offset);
+                        emit("\t%s\t%%xmm1, %%xmm0", mn);
+                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
+                    }
+                    return;
+                }
+            }
             gen_addr(e->u.bin.l);
             sp_push_rax();
             gen_real_operand(e->u.bin.r, single);
@@ -234,6 +895,18 @@ void gen_expr_flt(Expr* e) {
             return;
         }
         if (op == OP_ASSIGN) {
+            if (e->ty && e->ty->kind == T_DOUBLE && e->u.bin.l->ty && e->u.bin.l->ty->kind == T_DOUBLE) {
+                VarInfo* lv = fp_local_var(e->u.bin.l, T_DOUBLE);
+                if (lv) {
+                    gen_real_operand(e->u.bin.r, false);
+                    if (lv->reg_id >= 10 && lv->reg_id < 18 && k_xmm[lv->reg_id])
+                        emit("\tmovsd\t%%xmm0, %%%s", k_xmm[lv->reg_id]);
+                    else
+                        emit("\tmovsd\t%%xmm0, %d(%%rbp)", lv->offset);
+                    return;
+                }
+                if (emit_fp_index_store(e->u.bin.l, e->u.bin.r, false)) return;
+            }
             gen_addr(e->u.bin.l);
             sp_push_rax();
             gen_real_operand(e->u.bin.r, e->ty->kind == T_FLOAT);
@@ -243,6 +916,42 @@ void gen_expr_flt(Expr* e) {
         }
         // 右辺は左辺を評価する間スタックに保持する。
         bool single = e->ty->kind == T_FLOAT;
+        if (!single) {
+            const char* mn = fp_bin_mn(op, false);
+            if (mn) {
+                char opbuf[64];
+                if (fp_direct_operand(e->u.bin.r, false, opbuf, sizeof(opbuf)) &&
+                    fp_operand_safe_across(e->u.bin.r, e->u.bin.l)) {
+                    gen_real_operand(e->u.bin.l, false);
+                    emit("\t%s\t%s, %%xmm0", mn, opbuf);
+                    return;
+                }
+                if ((op == OP_ADD || op == OP_MUL) &&
+                    fp_direct_operand(e->u.bin.l, false, opbuf, sizeof(opbuf)) &&
+                    fp_operand_safe_across(e->u.bin.l, e->u.bin.r)) {
+                    gen_real_operand(e->u.bin.r, false);
+                    emit("\t%s\t%s, %%xmm0", mn, opbuf);
+                    return;
+                }
+                if (g_xmm_tmp_depth < 4 && expr_xmm_tmp_safe(e->u.bin.l)) {
+                    int tmp = 4 + g_xmm_tmp_depth;
+                    gen_real_operand(e->u.bin.r, false);
+                    emit("\tmovsd\t%%xmm0, %%xmm%d", tmp);
+                    g_xmm_tmp_depth++;
+                    gen_real_operand(e->u.bin.l, false);
+                    g_xmm_tmp_depth--;
+                    emit("\t%s\t%%xmm%d, %%xmm0", mn, tmp);
+                    return;
+                }
+                gen_real_operand(e->u.bin.r, false);
+                emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
+                emit("\tmovsd\t%%xmm0, (%%rsp)");
+                gen_real_operand(e->u.bin.l, false);
+                emit("\t%s\t(%%rsp), %%xmm0", mn);
+                emit("\taddq\t$16, %%rsp"); g_sp_depth -= 16;
+                return;
+            }
+        }
         gen_real_operand(e->u.bin.r, single);
         emit("\tsubq\t$16, %%rsp"); g_sp_depth += 16;
         emit("\tmovsd\t%%xmm0, (%%rsp)");

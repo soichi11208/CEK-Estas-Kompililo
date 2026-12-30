@@ -1,5 +1,77 @@
 #include "codegen_internal.h"
 
+const char* k_xmm[18] = {
+    NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+    "xmm8", "xmm9", "xmm10", "xmm11", "xmm12", "xmm13", "xmm14", "xmm15"
+};
+bool g_keep_f32;
+
+#define FP_HASH_SZ 256
+
+static struct { uint64_t bits; int id; int next; } *g_f64_consts;
+static int g_n_f64_consts;
+static int g_f64_const_cap;
+static int g_f64_hash[FP_HASH_SZ];
+
+static struct { uint32_t bits; int id; int next; } *g_f32_consts;
+static int g_n_f32_consts;
+static int g_f32_const_cap;
+static int g_f32_hash[FP_HASH_SZ];
+
+static uint32_t fp_hash_u64(uint64_t x) {
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;
+    return (uint32_t)x & (FP_HASH_SZ - 1);
+}
+
+static uint32_t fp_hash_u32(uint32_t x) {
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    return x & (FP_HASH_SZ - 1);
+}
+
+int fp_const_f64_id(double v) {
+    uint64_t bits;
+    memcpy(&bits, &v, sizeof(bits));
+    uint32_t b = fp_hash_u64(bits);
+    for (int i = g_f64_hash[b]; i >= 0; i = g_f64_consts[i].next) {
+        if (g_f64_consts[i].bits == bits) return g_f64_consts[i].id;
+    }
+    if (g_n_f64_consts == g_f64_const_cap) {
+        g_f64_const_cap = g_f64_const_cap ? g_f64_const_cap * 2 : 32;
+        g_f64_consts = xrealloc(g_f64_consts, sizeof(*g_f64_consts) * (size_t)g_f64_const_cap);
+    }
+    int slot = g_n_f64_consts++;
+    int id = g_label_count++;
+    g_f64_consts[slot].bits = bits;
+    g_f64_consts[slot].id = id;
+    g_f64_consts[slot].next = g_f64_hash[b];
+    g_f64_hash[b] = slot;
+    return id;
+}
+
+int fp_const_f32_id(float v) {
+    uint32_t bits;
+    memcpy(&bits, &v, sizeof(bits));
+    uint32_t b = fp_hash_u32(bits);
+    for (int i = g_f32_hash[b]; i >= 0; i = g_f32_consts[i].next) {
+        if (g_f32_consts[i].bits == bits) return g_f32_consts[i].id;
+    }
+    if (g_n_f32_consts == g_f32_const_cap) {
+        g_f32_const_cap = g_f32_const_cap ? g_f32_const_cap * 2 : 32;
+        g_f32_consts = xrealloc(g_f32_consts, sizeof(*g_f32_consts) * (size_t)g_f32_const_cap);
+    }
+    int slot = g_n_f32_consts++;
+    int id = g_label_count++;
+    g_f32_consts[slot].bits = bits;
+    g_f32_consts[slot].id = id;
+    g_f32_consts[slot].next = g_f32_hash[b];
+    g_f32_hash[b] = slot;
+    return id;
+}
+
 static char g_byte_dec[256][4];
 static unsigned char g_byte_dlen[256];
 static int g_byte_dec_ready;
@@ -1214,7 +1286,12 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
         Op op = e->u.bin.op;
         if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN) {
             VarInfo* lv = simple_local_var(e->u.bin.l);
-            if (!lv || lv->ty->kind == T_BOOL || is_flt_ty(e->u.bin.arithmetic_ty))
+            Type* at = e->u.bin.arithmetic_ty;
+            bool ok_fp = lv && lv->ty && (lv->ty->kind == T_FLOAT || lv->ty->kind == T_DOUBLE) &&
+                         at && (at->kind == T_FLOAT || at->kind == T_DOUBLE) &&
+                         (op == OP_ADD_ASSIGN || op == OP_SUB_ASSIGN ||
+                          op == OP_MUL_ASSIGN || op == OP_DIV_ASSIGN);
+            if (!lv || lv->ty->kind == T_BOOL || (is_flt_ty(at) && !ok_fp))
                 regscan_mark_bad(rs, e->u.bin.l);
         } else if (op == OP_ASSIGN) {
             if (e->u.bin.l && e->u.bin.l->kind == NK_IDENT && !simple_local_var(e->u.bin.l))
@@ -1346,7 +1423,7 @@ static void regscan_stmt(RegScan* rs, Stmt* s, int weight) {
     }
 }
 
-int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool* out_is_leaf) {
+int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[17], bool* out_frameless, bool* out_is_leaf) {
     *out_frameless = false;
     *out_is_leaf = false;
     if (g_opt_level < 2 || !fd->body) return 0;
@@ -1355,14 +1432,24 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool
     rs.abort_all = false;
     rs.has_call = false;
     rs.no_caller_regs = g_win64 || fd->variadic || fd->frame_alignment > 16 || regscan_ty_needs_scratch(fd->ret_ty);
-    rs.has_stack_use = g_win64 || fd->variadic || fd->frame_alignment > 16 || fd->n_params > 6 ||
+    rs.has_stack_use = g_win64 || fd->variadic || fd->frame_alignment > 16 ||
                        regscan_ty_needs_scratch(fd->ret_ty);
+    int named_gp = 0, named_fp = 0;
     for (int i = 0; i < fd->n_params; i++) {
         Type* pt = fd->param_types[i];
         if (regscan_ty_needs_scratch(pt)) rs.no_caller_regs = true;
-        if (!pt || !is_int_ty(pt) || is_i128_ty(pt) || pt->kind == T_BITINT || pt->kind == T_HALF ||
-            passes_in_xmm(pt) || is_x87_ty(pt) || fd->param_array_bounds[i])
+        if (!pt || fd->param_array_bounds[i] || is_i128_ty(pt) || pt->kind == T_BITINT ||
+            pt->kind == T_HALF || is_x87_ty(pt)) {
             rs.has_stack_use = true;
+        } else if (passes_in_xmm(pt)) {
+            if (named_fp >= 8) rs.has_stack_use = true;
+            named_fp++;
+        } else if (is_int_ty(pt)) {
+            if (named_gp >= 6) rs.has_stack_use = true;
+            named_gp++;
+        } else {
+            rs.has_stack_use = true;
+        }
         if (fd->param_slots[i] > 0) {
             RegCand* c = regscan_find(&rs, fd->param_slots[i]);
             if (c) c->count += 1;
@@ -1371,6 +1458,8 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool
     regscan_stmt(&rs, fd->body, 1);
     if (rs.abort_all) return 0;
     *out_is_leaf = !rs.has_call;
+    if (named_fp > 0 && (g_win64 || rs.has_call || rs.no_caller_regs))
+        rs.has_stack_use = true;
 
     // 割り当て可能レジスタプールを構築 (純粋リーフ関数は caller-saved %r10,%r11,%r8,%r9 を優先)
     int pool[9];
@@ -1378,8 +1467,8 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool
     if (!rs.no_caller_regs) {
         pool[pool_n++] = 6; // r10
         pool[pool_n++] = 7; // r11
-        if (fd->n_params < 5) pool[pool_n++] = 8; // r8
-        if (fd->n_params < 6) pool[pool_n++] = 9; // r9
+        if (named_gp < 5) pool[pool_n++] = 8; // r8
+        if (named_gp < 6) pool[pool_n++] = 9; // r9
     }
     pool[pool_n++] = 1; // rbx
     pool[pool_n++] = 2; // r12
@@ -1405,6 +1494,27 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool
         VarInfo* v = sema_var_at(rs.cands[best].slot - 1);
         v->reg_id = reg_id;
         out_vars[n_alloc++] = v;
+    }
+
+    // 純粋リーフ SysV 関数では %xmm8..%xmm15 (reg_id = 10..17) を float/double 変数へ割り当て
+    if (!g_win64 && !rs.has_call && !rs.no_caller_regs) {
+        for (int pick = 0; pick < 8; pick++) {
+            int reg_id = 10 + pick;
+            int best = -1;
+            for (int i = 0; i < rs.n; i++) {
+                if (rs.cands[i].bad || rs.cands[i].count < 1) continue;
+                VarInfo* v = sema_var_at(rs.cands[i].slot - 1);
+                if (!v || v->reg_id > 0 || v->is_global || v->is_thread_local || v->fn || v->vla_object_type) continue;
+                Type* t = v->ty;
+                if (!t || (t->kind != T_FLOAT && t->kind != T_DOUBLE) || t->is_atomic ||
+                    (t->qualifiers & QUAL_VOLATILE)) continue;
+                if (best < 0 || rs.cands[i].count > rs.cands[best].count) best = i;
+            }
+            if (best < 0) break;
+            VarInfo* v = sema_var_at(rs.cands[best].slot - 1);
+            v->reg_id = reg_id;
+            out_vars[n_alloc++] = v;
+        }
     }
 
     // 全ローカル変数がレジスタに収まり、スタックフレーム不要ならフレームレス化
@@ -1670,7 +1780,18 @@ void peephole_optimize(void) {
             case 'c':
                 // 5. cvtss2sd %xmm0, %xmm0 + cvtsd2ss %xmm0, %xmm0
                 if (strcmp(ct, "\tcvtss2sd\t%xmm0, %xmm0") == 0 && i + 1 < g_n_asm_lines &&
+                    asm_is_inst_at(i + 1) &&
                     strcmp(g_asm_lines[i + 1].text, "\tcvtsd2ss\t%xmm0, %xmm0") == 0) {
+                    i += 1;
+                    changed = true;
+                    continue;
+                }
+                // 5b. cvtss2sd %xmm0, %xmm0 ; cvtsd2ss %xmm0, %xmm0 ; cvtss2sd %xmm0, %xmm0 -> drop last two
+                if (out > 0 && asm_is_inst_at(out - 1) &&
+                    strcmp(g_asm_lines[out - 1].text, "\tcvtss2sd\t%xmm0, %xmm0") == 0 &&
+                    strcmp(ct, "\tcvtsd2ss\t%xmm0, %xmm0") == 0 &&
+                    i + 1 < g_n_asm_lines && asm_is_inst_at(i + 1) &&
+                    strcmp(g_asm_lines[i + 1].text, "\tcvtss2sd\t%xmm0, %xmm0") == 0) {
                     i += 1;
                     changed = true;
                     continue;
@@ -1783,6 +1904,22 @@ void peephole_optimize(void) {
                         changed = true;
                         continue;
                     }
+                    if (ct_len >= 19 && ct[4] == 's' && (ct[5] == 'd' || ct[5] == 's') &&
+                        prev_len == ct_len && prev[4] == 's' && prev[5] == ct[5] &&
+                        asm_ends_with_lit(ct, ct_len, ", %xmm0") &&
+                        ((ct[5] == 'd' &&
+                          asm_starts_with_len(prev, prev_len, "\tmovsd\t%xmm0, %xmm") &&
+                          asm_starts_with_len(ct, ct_len, "\tmovsd\t%xmm")) ||
+                         (ct[5] == 's' &&
+                          asm_starts_with_len(prev, prev_len, "\tmovss\t%xmm0, %xmm") &&
+                          asm_starts_with_len(ct, ct_len, "\tmovss\t%xmm")))) {
+                        const char* dst = prev + 14;
+                        size_t dlen = prev_len - 14;
+                        if (memcmp(ct + 7, dst, dlen) == 0) {
+                            changed = true;
+                            continue;
+                        }
+                    }
                     if (strcmp(ct, "\tmovl\t%eax, %eax") == 0 && asm_writes_32bit_zero_ext(prev, prev_len, ", %eax")) {
                         changed = true;
                         continue;
@@ -1863,11 +2000,39 @@ void codegen_rodata_reset(void) {
     g_n_strs = 0;
     for (int i = 0; i < STR_HASH_SZ; i++) g_str_hash[i] = -1;
     g_n_wstrs = 0;
+    g_n_f64_consts = 0;
+    g_n_f32_consts = 0;
+    for (int i = 0; i < FP_HASH_SZ; i++) {
+        g_f64_hash[i] = -1;
+        g_f32_hash[i] = -1;
+    }
 }
 
 void codegen_rodata_finish(void) {
+    emit("\t.section .rodata");
+    emit("\t.balign\t16");
+    emit(".LCabsf:");
+    emit("\t.long\t0x7fffffff,0x7fffffff,0x7fffffff,0x7fffffff");
+    emit("\t.balign\t16");
+    emit(".LCnegf:");
+    emit("\t.long\t0x80000000,0x80000000,0x80000000,0x80000000");
+    emit("\t.balign\t16");
+    emit(".LCabsd:");
+    emit("\t.quad\t0x7fffffffffffffff,0x7fffffffffffffff");
+    for (int i = 0; i < g_n_f64_consts; i++) {
+        emit("\t.balign\t8");
+        emit(".LF%d:", g_f64_consts[i].id);
+        emit("\t.quad\t0x%016" PRIx64, g_f64_consts[i].bits);
+    }
+    for (int i = 0; i < g_n_f32_consts; i++) {
+        emit("\t.balign\t4");
+        emit(".LFs%d:", g_f32_consts[i].id);
+        emit("\t.long\t0x%08" PRIx32, g_f32_consts[i].bits);
+    }
     for (int i = 0; i < g_n_strs; i++) emit_rodata_string(g_strs[i].id, g_strs[i].src, g_strs[i].length);
     for (int i = 0; i < g_n_wstrs; i++) emit_rodata_wstring(g_wstrs[i].id, g_wstrs[i].units, g_wstrs[i].n, g_wstrs[i].width);
+    free(g_f64_consts); g_f64_consts = NULL; g_f64_const_cap = 0;
+    free(g_f32_consts); g_f32_consts = NULL; g_f32_const_cap = 0;
     free(g_wstrs); g_wstrs = NULL; g_wstr_capacity = 0;
     free(g_strs); g_strs = NULL; g_str_capacity = 0;
 }
