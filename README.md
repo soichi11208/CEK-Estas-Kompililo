@@ -48,6 +48,8 @@ Environment: x86-64 Linux (AMD Ryzen 9 7900X with AVX2 / `clang 21.0.0`)
 | `cek -O3` (self-hosted build) | **18.82 ms** / 20.06 ms | **25.37 ms** / 27.02 ms |
 | `cek -O3` (`clang -O3` build) | 13.91 ms / 14.53 ms | 18.88 ms / 20.54 ms |
 
+> **Real-world note (`ggml` pure-C subset, 4 files / 13 quant·dequant·dot kernels, self-hosted `cek -O3` vs `clang -O3`)**: Build speed **104.3 ms vs 2,818.3 ms (27.0× faster)**; runtime speed ~8.10 s vs ~0.48 s (16.7× slower on unvectorized scalar/FP code, **13/13 bit-exact**).
+
 ---
 
 ## Build and Usage
