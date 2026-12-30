@@ -1112,7 +1112,7 @@ static void regscan_mark_bad(RegScan* rs, Expr* e) {
     }
 }
 
-static void regscan_stmt(RegScan* rs, Stmt* s);
+static void regscan_stmt(RegScan* rs, Stmt* s, int weight);
 
 static void regscan_expr(RegScan* rs, Expr* e, int weight) {
     if (!e || rs->abort_all) return;
@@ -1156,7 +1156,9 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
     case NK_BIN: {
         Op op = e->u.bin.op;
         if (op >= OP_ADD_ASSIGN && op <= OP_XOR_ASSIGN) {
-            regscan_mark_bad(rs, e->u.bin.l);
+            VarInfo* lv = simple_local_var(e->u.bin.l);
+            if (!lv || lv->ty->kind == T_BOOL || is_flt_ty(e->u.bin.arithmetic_ty))
+                regscan_mark_bad(rs, e->u.bin.l);
         } else if (op == OP_ASSIGN) {
             if (e->u.bin.l && e->u.bin.l->kind == NK_IDENT && !simple_local_var(e->u.bin.l))
                 regscan_mark_bad(rs, e->u.bin.l);
@@ -1190,7 +1192,7 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
         regscan_expr(rs, e->u.compound.init, weight);
         return;
     case NK_STMT_EXPR:
-        regscan_stmt(rs, e->u.stmt_expr.block);
+        regscan_stmt(rs, e->u.stmt_expr.block, weight);
         return;
     case NK_VA_START:
     case NK_VA_ARG:
@@ -1220,10 +1222,11 @@ static void regscan_expr(RegScan* rs, Expr* e, int weight) {
     }
 }
 
-static void regscan_stmt(RegScan* rs, Stmt* s) {
+static void regscan_stmt(RegScan* rs, Stmt* s, int weight) {
     if (!s || rs->abort_all) return;
+    int nw = weight < 512 ? weight * 8 : 4096;
     switch (s->kind) {
-    case SK_EXPR_STMT: regscan_expr(rs, s->u.expr.expr, 1); return;
+    case SK_EXPR_STMT: regscan_expr(rs, s->u.expr.expr, weight); return;
     case SK_DECL:
         if (s->u.decl.var_slot > 0) {
             RegCand* c = regscan_find(rs, s->u.decl.var_slot);
@@ -1233,42 +1236,42 @@ static void regscan_stmt(RegScan* rs, Stmt* s) {
                     (s->u.decl.init && s->u.decl.init->kind == NK_INIT_LIST))
                     c->bad = true;
                 else
-                    c->count += 1;
+                    c->count += weight;
             }
         }
-        regscan_expr(rs, s->u.decl.init, 1);
+        regscan_expr(rs, s->u.decl.init, weight);
         return;
     case SK_BLOCK:
-        for (int i = 0; i < s->u.block.n; i++) regscan_stmt(rs, s->u.block.stmts[i]);
+        for (int i = 0; i < s->u.block.n; i++) regscan_stmt(rs, s->u.block.stmts[i], weight);
         return;
     case SK_IF:
-        regscan_expr(rs, s->u.if_.cond, 1);
-        regscan_stmt(rs, s->u.if_.then);
-        regscan_stmt(rs, s->u.if_.else_);
+        regscan_expr(rs, s->u.if_.cond, weight);
+        regscan_stmt(rs, s->u.if_.then, weight);
+        regscan_stmt(rs, s->u.if_.else_, weight);
         return;
     case SK_WHILE:
-        regscan_expr(rs, s->u.while_.cond, 8);
-        regscan_stmt(rs, s->u.while_.body);
+        regscan_expr(rs, s->u.while_.cond, nw);
+        regscan_stmt(rs, s->u.while_.body, nw);
         return;
     case SK_DO:
-        regscan_stmt(rs, s->u.do_.body);
-        regscan_expr(rs, s->u.do_.cond, 8);
+        regscan_stmt(rs, s->u.do_.body, nw);
+        regscan_expr(rs, s->u.do_.cond, nw);
         return;
     case SK_FOR:
-        regscan_stmt(rs, s->u.for_.init_stmt);
-        regscan_expr(rs, s->u.for_.cond, 8);
-        regscan_stmt(rs, s->u.for_.body);
-        regscan_expr(rs, s->u.for_.post, 8);
+        regscan_stmt(rs, s->u.for_.init_stmt, weight);
+        regscan_expr(rs, s->u.for_.cond, nw);
+        regscan_stmt(rs, s->u.for_.body, nw);
+        regscan_expr(rs, s->u.for_.post, nw);
         return;
     case SK_SWITCH:
-        regscan_expr(rs, s->u.switch_.cond, 1);
-        for (int i = 0; i < s->u.switch_.n_body; i++) regscan_stmt(rs, s->u.switch_.body[i]);
+        regscan_expr(rs, s->u.switch_.cond, weight);
+        for (int i = 0; i < s->u.switch_.n_body; i++) regscan_stmt(rs, s->u.switch_.body[i], weight);
         return;
     case SK_CASE:
-        for (int i = 0; i < s->u.case_.n_body; i++) regscan_stmt(rs, s->u.case_.body[i]);
+        for (int i = 0; i < s->u.case_.n_body; i++) regscan_stmt(rs, s->u.case_.body[i], weight);
         return;
     case SK_RETURN:
-        regscan_expr(rs, s->u.return_.expr, 1);
+        regscan_expr(rs, s->u.return_.expr, weight);
         return;
     default:
         return;
@@ -1286,7 +1289,7 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[5]) {
             if (c) c->count += 1;
         }
     }
-    regscan_stmt(&rs, fd->body);
+    regscan_stmt(&rs, fd->body, 1);
     if (rs.abort_all) return 0;
 
     // 候補を検証し、参照回数上位 5 個を選ぶ
@@ -1527,6 +1530,32 @@ void peephole_optimize(void) {
                     asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rdx")) {
                     changed = true;
                     continue;
+                }
+                if (strcmp(cur.text, "\tmovslq\t%eax, %rax") == 0 &&
+                    asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rax")) {
+                    changed = true;
+                    continue;
+                }
+                if (g_opt_level >= 2 && asm_starts_with(prev, "\tmovq\t%rax, %r") &&
+                    asm_starts_with(cur.text, "\tmovq\t%r") && asm_ends_with(cur.text, ", %rax")) {
+                    const char* dst_r = prev + 12; // "%r..."
+                    size_t dlen = strlen(dst_r);
+                    if (strncmp(cur.text + 6, dst_r, dlen) == 0 && cur.text[6 + dlen] == ',') {
+                        changed = true;
+                        continue;
+                    }
+                }
+                if (g_opt_level >= 2 && asm_starts_with(prev, "\tmovq\t%r") && asm_ends_with(prev, ", %rax") &&
+                    asm_starts_with(cur.text, "\tmovq\t%rax, %r")) {
+                    const char* src_r = prev + 6;
+                    const char* comma = strchr(src_r, ',');
+                    const char* dst_r = cur.text + 12;
+                    if (comma && i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1]) &&
+                        asm_overwrites_rax_purely(g_asm_lines[i + 1].text)) {
+                        g_asm_lines[out - 1].text = asm_replace_fmt("\tmovq\t%.*s, %s", (int)(comma - src_r), src_r, dst_r);
+                        changed = true;
+                        continue;
+                    }
                 }
             }
 

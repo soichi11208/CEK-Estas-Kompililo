@@ -294,7 +294,7 @@ void gen_stmt(Stmt* s) {
     if (!s) return;
     switch (s->kind) {
     case SK_STATIC_ASSERT: return;
-    case SK_EXPR_STMT: gen_expr(s->u.expr.expr); return;
+    case SK_EXPR_STMT: g_discard_val = true; gen_expr(s->u.expr.expr); g_discard_val = false; return;
     case SK_TYPEDEF:
     case SK_DECL: {
         if (s->u.decl.variably_modified) {
@@ -453,7 +453,7 @@ void gen_stmt(Stmt* s) {
         }
         gen_stmt(s->u.for_.body);
         emit_local_label(l_cont);
-        if (s->u.for_.post) gen_expr(s->u.for_.post);
+        if (s->u.for_.post) { g_discard_val = true; gen_expr(s->u.for_.post); g_discard_val = false; }
         emit_jmp_local(l_top);
         emit_local_label(l_end);
         restore_vla_stack(entry);

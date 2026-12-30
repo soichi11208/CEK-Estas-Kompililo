@@ -8,6 +8,7 @@
 #include <stdlib.h>
 
 extern int g_direct_asm;
+extern bool g_discard_val;
 
 typedef struct { InitItem* items; int n; int pos; } InitCur;
 

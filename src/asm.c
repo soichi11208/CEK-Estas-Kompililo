@@ -982,10 +982,10 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
             } else {
                 i_b(&I, 0x81); i_rm(&I, alu_idx, &o[1], line, sec, sizing); i_d32(&I, (uint32_t)v);
             }
-        } else if (o[1].kind == OP_REG) {          // r/m, r : dst(reg) ← src
+        } else if (o[0].kind == OP_REG) {          // reg -> reg/mem : dst(r/m) ← src(reg)
             i_b(&I, (unsigned)((sz8 ? 0x00 : 0x01) + alu_idx * 8));
             i_rm(&I, o[0].reg, &o[1], line, sec, sizing);
-        } else {                                    // r, r/m : dst(reg) ← src(mem)
+        } else {                                    // mem -> reg : dst(reg) ← src(mem)
             i_b(&I, (unsigned)((sz8 ? 0x02 : 0x03) + alu_idx * 8));
             i_rm(&I, o[1].reg, &o[0], line, sec, sizing);
         }

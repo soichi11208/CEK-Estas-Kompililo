@@ -26,6 +26,7 @@ static size_t g_out_len;
 static size_t g_out_cap;
 int g_opt_level;
 int g_direct_asm;
+bool g_discard_val;
 
 static void out_grow(size_t need) {
     if (g_out_len + need <= g_out_cap) return;
@@ -700,6 +701,8 @@ void gen_array_bounds(Type* type, const void* owner) {
     }
 }
 
+static bool expr_simple_imm32(Expr* e, long long* out);
+
 // %rax ← 値のアドレス (lvalue address)
 void gen_addr(Expr* e) {
     switch (e->kind) {
@@ -712,9 +715,31 @@ void gen_addr(Expr* e) {
         Type* element_type = e->u.index.base->ty ? e->u.index.base->ty->elem : NULL;
         int elem = element_type ? ty_size(element_type) : 1;
         if (elem <= 0) elem = 1;
+        bool vla = has_evaluated_array_bound(element_type);
+        long long imm_idx;
+        if (!vla && expr_simple_imm32(e->u.index.index, &imm_idx)) {
+            gen_expr_int(e->u.index.base);
+            long long off = imm_idx * (long long)elem;
+            if (off != 0) emit("\taddq\t$%lld, %%rax", off);
+            return;
+        }
+        VarInfo* bv = simple_local_var(e->u.index.base);
+        if (!vla && bv && (elem == 1 || elem == 2 || elem == 4 || elem == 8)) {
+            gen_expr_int(e->u.index.index);
+            const char* breg;
+            if (bv->reg_id > 0) {
+                breg = k_reg64[bv->reg_id];
+            } else {
+                emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset);
+                breg = "rcx";
+            }
+            if (elem == 1) emit("\tleaq\t(%%%s,%%rax), %%rax", breg);
+            else emit("\tleaq\t(%%%s,%%rax,%d), %%rax", breg, elem);
+            return;
+        }
         gen_expr_int(e->u.index.index);
         emit("\tmovq\t%%rax, %%rcx");
-        if (has_evaluated_array_bound(element_type)) {
+        if (vla) {
             gen_array_size(element_type, "rdx");
             emit("\timulq\t%%rdx, %%rcx");
         } else if (elem > 1) emit("\timulq\t$%d, %%rcx, %%rcx", elem);
@@ -1275,8 +1300,8 @@ void gen_call(Expr* e) {
     int locations[MAX_CALL_ARGS];
     int nflt = 0, ngp = 0, nstack = 0, ncplx = 0;
     bool indirect = fn->kind != NK_IDENT || fn->var_slot > 0;
-    // Fast path for direct SysV calls with 0-2 simple integer/pointer args and aligned stack
-    if (!g_win64 && !indirect && (g_sp_depth & 15) == 0 && n <= 2 &&
+    // Fast path for direct SysV calls with 0-2 simple integer/pointer args
+    if (!g_win64 && !indirect && n <= 2 &&
         (!e->ty || (e->ty->kind != T_STRUCT && e->ty->kind != T_UNION && !is_cplx_ty(e->ty)))) {
         const char* callee = fn->u.ident.name;
         if (strncmp(callee, "__builtin_", 10) != 0) {
@@ -1286,31 +1311,36 @@ void gen_call(Expr* e) {
                 argument_types[i] = t;
                 if (t && (!is_int_ty(t) || is_i128_ty(t))) { simple_args = false; break; }
             }
-            if (simple_args && n == 0) {
+            FuncInfo* cfi = sema_find_func(callee);
+            bool need_al = !cfi || cfi->variadic || (cfi->declaration && cfi->declaration->no_prototype);
+            bool aligned = (g_sp_depth & 15) == 0;
+            if (simple_args && n == 0 && aligned) {
                 if (g_direct_asm && !g_pic) {
-                    static const unsigned char z[] = {0xb8,0,0,0,0};
-                    asm_stream_bytes(z, 5);
+                    if (need_al) { static const unsigned char z[] = {0xb8,0,0,0,0}; asm_stream_bytes(z, 5); }
                     asm_stream_call_sym(callee);
                     return;
                 }
-                emit("\tmovl\t$0, %%eax");
+                if (need_al) emit("\tmovl\t$0, %%eax");
                 emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                 return;
             }
             if (simple_args && n == 1) {
                 gen_integer_conversion(e->u.call.args[0], argument_types[0]);
+                if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
                 if (g_direct_asm && !g_pic) {
-                    static const unsigned char b[] = {0x48,0x89,0xc7, 0xb8,0,0,0,0};
-                    asm_stream_bytes(b, 8);
+                    static const unsigned char m[] = {0x48,0x89,0xc7};
+                    asm_stream_bytes(m, 3);
+                    if (need_al) { static const unsigned char z[] = {0xb8,0,0,0,0}; asm_stream_bytes(z, 5); }
                     asm_stream_call_sym(callee);
-                    return;
+                } else {
+                    emit("\tmovq\t%%rax, %%rdi");
+                    if (need_al) emit("\tmovl\t$0, %%eax");
+                    emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                 }
-                emit("\tmovq\t%%rax, %%rdi");
-                emit("\tmovl\t$0, %%eax");
-                emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
+                if (!aligned) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
                 return;
             }
-            if (simple_args && n == 2) {
+            if (simple_args && n == 2 && aligned) {
                 Expr* a0 = e->u.call.args[0];
                 Expr* a1 = e->u.call.args[1];
                 long long imm1;
@@ -1319,16 +1349,15 @@ void gen_call(Expr* e) {
                     gen_integer_conversion(a0, argument_types[0]);
                     if (g_direct_asm && !g_pic) {
                         static const unsigned char m1[] = {0x48,0x89,0xc7};
-                        static const unsigned char z[] = {0xb8,0,0,0,0};
                         asm_stream_bytes(m1, 3);
                         asm_stream_mov_imm32_reg(6, (int32_t)imm1);
-                        asm_stream_bytes(z, 5);
+                        if (need_al) { static const unsigned char z[] = {0xb8,0,0,0,0}; asm_stream_bytes(z, 5); }
                         asm_stream_call_sym(callee);
                         return;
                     }
                     emit("\tmovq\t%%rax, %%rdi");
                     emit("\tmovq\t$%lld, %%rsi", imm1);
-                    emit("\tmovl\t$0, %%eax");
+                    if (need_al) emit("\tmovl\t$0, %%eax");
                     emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                     return;
                 }
@@ -1336,7 +1365,7 @@ void gen_call(Expr* e) {
                     gen_integer_conversion(a0, argument_types[0]);
                     emit("\tmovq\t%%rax, %%rdi");
                     emit_load_local_var(v1, "rsi", "esi");
-                    emit("\tmovl\t$0, %%eax");
+                    if (need_al) emit("\tmovl\t$0, %%eax");
                     emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                     return;
                 }
@@ -2115,6 +2144,8 @@ static void gen_mixed_compound_assignment(Expr* e, Op op) {
 }
 
 void gen_expr_int(Expr* e) {
+    bool discard = g_discard_val;
+    g_discard_val = false;
     if (e && e->ty && is_i128_ty(e->ty)) {   // 128bit 値は下位ワードだけを返す
         gen_expr_i128(e);
         return;
@@ -2256,16 +2287,16 @@ void gen_expr_int(Expr* e) {
                 !(e->ty->kind == T_POINTER && has_evaluated_array_bound(e->ty->elem))) {
                 int sz = ty_size(incv->ty);
                 if (incv->reg_id > 0) {
-                    if (post) emit_load_local_var(incv, "rax", "eax");
+                    if (post && !discard) emit_load_local_var(incv, "rax", "eax");
                     emit("\t%s\t$%d, %%%s", inc ? "addq" : "subq", step, k_reg64[incv->reg_id]);
-                    if (!post) emit_load_local_var(incv, "rax", "eax");
+                    if (!post && !discard) emit_load_local_var(incv, "rax", "eax");
                     return;
                 }
                 if (sz == 4 || sz == 8) {
                     const char* opm = (sz == 4) ? (inc ? "addl" : "subl") : (inc ? "addq" : "subq");
-                    if (post) emit_load_local_var(incv, "rax", "eax");
+                    if (post && !discard) emit_load_local_var(incv, "rax", "eax");
                     emit("\t%s\t$%d, %d(%%rbp)", opm, step, incv->offset);
-                    if (!post) emit_load_local_var(incv, "rax", "eax");
+                    if (!post && !discard) emit_load_local_var(incv, "rax", "eax");
                     return;
                 }
             }
@@ -2296,11 +2327,71 @@ void gen_expr_int(Expr* e) {
             gen_addr(e);
             return;
         }
+        // Fast direct SIB load for pointer-variable[index]
+        Type* et = e->ty;
+        VarInfo* bv = simple_local_var(e->u.index.base);
+        if (bv && et && is_int_ty(et) && !is_i128_ty(et) && et->kind != T_BITINT &&
+            !has_evaluated_array_bound(e->u.index.base->ty ? e->u.index.base->ty->elem : NULL)) {
+            int elem = ty_size(et);
+            if (elem == 1 || elem == 2 || elem == 4 || elem == 8) {
+                gen_expr_int(e->u.index.index);
+                const char* breg;
+                if (bv->reg_id > 0) breg = k_reg64[bv->reg_id];
+                else { emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset); breg = "rcx"; }
+                bool sgn = ty_is_signed(et);
+                if (elem == 1) emit(sgn ? "\tmovsbq\t(%%%s,%%rax), %%rax" : "\tmovzbl\t(%%%s,%%rax), %%eax", breg);
+                else if (elem == 2) emit(sgn ? "\tmovswq\t(%%%s,%%rax,2), %%rax" : "\tmovzwl\t(%%%s,%%rax,2), %%eax", breg);
+                else if (elem == 4) emit(sgn ? "\tmovslq\t(%%%s,%%rax,4), %%rax" : "\tmovl\t(%%%s,%%rax,4), %%eax", breg);
+                else emit("\tmovq\t(%%%s,%%rax,8), %%rax", breg);
+                return;
+            }
+        }
         gen_addr(e);
         load_val_to_rax(e->ty);
         return;
     }
     case NK_FIELD: {
+        if (e->u.field.bit_width == 0 && e->ty && is_int_ty(e->ty) && !is_i128_ty(e->ty) && e->ty->kind != T_BITINT) {
+            Type* bt = e->u.field.base->ty;
+            VarInfo* bv = (bt && bt->kind == T_POINTER) ? simple_local_var(e->u.field.base) : NULL;
+            if (bv && bt->elem && (bt->elem->kind == T_STRUCT || bt->elem->kind == T_UNION)) {
+                extern Program g_program;
+                int idx = struct_id_of(bt->elem);
+                if (idx >= 0 && idx < g_program.n_type_defs) {
+                    TypeDef* td = &g_program.type_defs[idx];
+                    int foff = -1;
+                    for (int i = 0; i < td->n_fields; i++) {
+                        if (td->fields[i].name && strcmp(td->fields[i].name, e->u.field.member) == 0) {
+                            foff = td->fields[i].offset;
+                            break;
+                        }
+                    }
+                    if (foff >= 0) {
+                        const char* breg;
+                        if (bv->reg_id > 0) breg = k_reg64[bv->reg_id];
+                        else { emit("\tmovq\t%d(%%rbp), %%rax", bv->offset); breg = "rax"; }
+                        int sz = ty_size(e->ty);
+                        bool sgn = ty_is_signed(e->ty);
+                        if (foff == 0) {
+                            switch (sz) {
+                            case 1: emit(sgn ? "\tmovsbq\t(%%%s), %%rax" : "\tmovzbl\t(%%%s), %%eax", breg); break;
+                            case 2: emit(sgn ? "\tmovswq\t(%%%s), %%rax" : "\tmovzwl\t(%%%s), %%eax", breg); break;
+                            case 4: emit(sgn ? "\tmovslq\t(%%%s), %%rax" : "\tmovl\t(%%%s), %%eax", breg); break;
+                            default: emit("\tmovq\t(%%%s), %%rax", breg); break;
+                            }
+                        } else {
+                            switch (sz) {
+                            case 1: emit(sgn ? "\tmovsbq\t%d(%%%s), %%rax" : "\tmovzbl\t%d(%%%s), %%eax", foff, breg); break;
+                            case 2: emit(sgn ? "\tmovswq\t%d(%%%s), %%rax" : "\tmovzwl\t%d(%%%s), %%eax", foff, breg); break;
+                            case 4: emit(sgn ? "\tmovslq\t%d(%%%s), %%rax" : "\tmovl\t%d(%%%s), %%eax", foff, breg); break;
+                            default: emit("\tmovq\t%d(%%%s), %%rax", foff, breg); break;
+                            }
+                        }
+                        return;
+                    }
+                }
+            }
+        }
         gen_addr(e);   // ビットフィールドでも格納単位アドレスが返る
         if (e->u.field.bit_width > 0) {
             emit_bit_load(e->u.field.bit_unit_sz, e->u.field.bit_off, e->u.field.bit_width, e->u.field.bit_signed);
@@ -2533,6 +2624,61 @@ void gen_expr_int(Expr* e) {
                                    e->u.bin.l->u.field.bit_width);
                 return;
             }
+            VarInfo* clv = simple_local_var(e->u.bin.l);
+            if (clv && clv->ty->kind != T_BOOL) {
+                long long rimm;
+                VarInfo* crv = simple_local_var(e->u.bin.r);
+                if (clv->reg_id > 0 && (plain == OP_ADD || plain == OP_SUB) &&
+                    clv->ty->kind != T_POINTER && ty_size(clv->ty) == 8 &&
+                    (!e->u.bin.arithmetic_ty || (e->u.bin.arithmetic_ty->kind != T_UINT && e->u.bin.arithmetic_ty->kind != T_BITINT))) {
+                    if (expr_simple_imm32(e->u.bin.r, &rimm)) {
+                        emit(plain == OP_ADD ? "\taddq\t$%lld, %%%s" : "\tsubq\t$%lld, %%%s", rimm, k_reg64[clv->reg_id]);
+                        if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
+                        return;
+                    }
+                    if (crv) {
+                        emit_load_local_var(crv, "rax", "eax");
+                        emit(plain == OP_ADD ? "\taddq\t%%rax, %%%s" : "\tsubq\t%%rax, %%%s", k_reg64[clv->reg_id]);
+                        if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
+                        return;
+                    }
+                }
+                if (expr_simple_imm32(e->u.bin.r, &rimm)) {
+                    emit("\tmovq\t$%lld, %%rcx", rimm);
+                } else if (crv) {
+                    emit_load_local_var(crv, "rcx", "ecx");
+                } else {
+                    gen_expr_int(e->u.bin.r);
+                    emit("\tmovq\t%%rax, %%rcx");
+                }
+                emit_load_local_var(clv, "rax", "eax");
+                if (e->ty && e->ty->kind == T_POINTER && (plain == OP_ADD || plain == OP_SUB))
+                    gen_pointer_arithmetic(plain, e->u.bin.l->ty, e->u.bin.r->ty);
+                else
+                    gen_integer_arithmetic(e, plain, e->ty);
+                convert_integer_rax(clv->ty);
+                emit_store_local_var_rax(clv);
+                return;
+            }
+            if ((plain == OP_ADD || plain == OP_SUB) && e->u.bin.l->ty &&
+                is_int_ty(e->u.bin.l->ty) && !is_i128_ty(e->u.bin.l->ty) &&
+                e->u.bin.l->ty->kind != T_BOOL && e->u.bin.l->ty->kind != T_BITINT &&
+                e->u.bin.l->ty->kind != T_POINTER && !e->u.bin.l->ty->is_atomic &&
+                (ty_size(e->u.bin.l->ty) == 4 || ty_size(e->u.bin.l->ty) == 8)) {
+                int lsz = ty_size(e->u.bin.l->ty);
+                gen_addr(e->u.bin.l);
+                sp_push_rax();
+                gen_expr_int(e->u.bin.r);
+                sp_pop_reg("rcx");
+                if (lsz == 4) {
+                    emit(plain == OP_ADD ? "\taddl\t%%eax, (%%rcx)" : "\tsubl\t%%eax, (%%rcx)");
+                    if (!discard) emit(ty_is_signed(e->u.bin.l->ty) ? "\tmovslq\t(%%rcx), %%rax" : "\tmovl\t(%%rcx), %%eax");
+                } else {
+                    emit(plain == OP_ADD ? "\taddq\t%%rax, (%%rcx)" : "\tsubq\t%%rax, (%%rcx)");
+                    if (!discard) emit("\tmovq\t(%%rcx), %%rax");
+                }
+                return;
+            }
             gen_addr(e->u.bin.l);
             sp_push_rax();                       // アドレスを退避
             load_val_from_rax(e->u.bin.l->ty);   // rdx = 左値
@@ -2590,6 +2736,41 @@ void gen_expr_int(Expr* e) {
                 emit_store_local_var_rax(lv);
                 return;
             }
+            Type* lt = e->u.bin.l->ty;
+            long long rimm;
+            if (lt && is_int_ty(lt) && !is_i128_ty(lt) && lt->kind != T_BOOL && lt->kind != T_BITINT && !lt->is_atomic) {
+                if (expr_simple_imm32(e->u.bin.r, &rimm)) {
+                    if (e->u.bin.l->kind == NK_INDEX) {
+                        VarInfo* bv = simple_local_var(e->u.bin.l->u.index.base);
+                        int elem = ty_size(lt);
+                        if (bv && (elem == 1 || elem == 4 || elem == 8) &&
+                            !has_evaluated_array_bound(e->u.bin.l->u.index.base->ty ? e->u.bin.l->u.index.base->ty->elem : NULL)) {
+                            gen_expr_int(e->u.bin.l->u.index.index);
+                            const char* breg;
+                            if (bv->reg_id > 0) breg = k_reg64[bv->reg_id];
+                            else { emit("\tmovq\t%d(%%rbp), %%rcx", bv->offset); breg = "rcx"; }
+                            if (elem == 1) emit("\tmovb\t$%d, (%%%s,%%rax)", (int)(rimm & 0xff), breg);
+                            else if (elem == 4) emit("\tmovl\t$%lld, (%%%s,%%rax,4)", rimm, breg);
+                            else emit("\tmovq\t$%lld, (%%%s,%%rax,8)", rimm, breg);
+                            if (!discard) emit("\tmovq\t$%lld, %%rax", rimm);
+                            return;
+                        }
+                    }
+                    gen_addr(e->u.bin.l);
+                    emit("\tmovq\t$%lld, %%rdx", rimm);
+                    store_val_to_rax_addr(lt, "rdx");
+                    if (!discard) emit("\tmovq\t%%rdx, %%rax");
+                    return;
+                }
+                VarInfo* rv = simple_local_var(e->u.bin.r);
+                if (rv && rv->ty->kind == lt->kind && rv->ty->size == lt->size && rv->ty->is_signed == lt->is_signed) {
+                    gen_addr(e->u.bin.l);
+                    emit_load_local_var(rv, "rdx", "edx");
+                    store_val_to_rax_addr(lt, "rdx");
+                    if (!discard) emit("\tmovq\t%%rdx, %%rax");
+                    return;
+                }
+            }
             gen_addr(e->u.bin.l);
             sp_push_rax();
             gen_integer_conversion(e->u.bin.r, e->u.bin.l->ty);
@@ -2620,12 +2801,57 @@ void gen_expr_int(Expr* e) {
             emit("\tmovzbq\t%%al, %%rax");
             return;
         }
-        // 通常の二項: %rax = 左, %rcx = 右
-        gen_bin_eval_lr(e->u.bin.l, e->u.bin.r);
+        // 通常の二項: 即値・可換入れ替えファストパス
         Type* left = e->u.bin.l->ty;
         Type* right = e->u.bin.r->ty;
-        if ((op == OP_ADD || op == OP_SUB) &&
-            (is_pointer_operand(left) || is_pointer_operand(right)))
+        bool ptr_arith = (op == OP_ADD || op == OP_SUB) &&
+                         (is_pointer_operand(left) || is_pointer_operand(right));
+        if (!ptr_arith) {
+            Type* converted = e->u.bin.arithmetic_ty;
+            long long imm;
+            bool ok_conv = !converted || (converted->kind != T_UINT && converted->kind != T_BITINT);
+            if (ok_conv && expr_simple_imm32(e->u.bin.r, &imm)) {
+                bool handled = true;
+                if (op == OP_ADD || op == OP_SUB || op == OP_MUL ||
+                    op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR) {
+                    gen_expr_int(e->u.bin.l);
+                    if (op == OP_ADD) emit("\taddq\t$%lld, %%rax", imm);
+                    else if (op == OP_SUB) emit("\tsubq\t$%lld, %%rax", imm);
+                    else if (op == OP_MUL) emit("\timulq\t$%lld, %%rax, %%rax", imm);
+                    else if (op == OP_BIT_AND) emit("\tandq\t$%lld, %%rax", imm);
+                    else if (op == OP_BIT_OR) emit("\torq\t$%lld, %%rax", imm);
+                    else emit("\txorq\t$%lld, %%rax", imm);
+                    convert_integer_rax(e->ty);
+                    return;
+                } else if ((op == OP_SHL || op == OP_SHR) && imm >= 0 && imm < 64) {
+                    bool uns = (converted ? !ty_is_signed(converted) : (e->ty && !ty_is_signed(e->ty)));
+                    gen_expr_int(e->u.bin.l);
+                    if (op == OP_SHL) emit("\tsalq\t$%lld, %%rax", imm);
+                    else emit(uns ? "\tshrq\t$%lld, %%rax" : "\tsarq\t$%lld, %%rax", imm);
+                    convert_integer_rax(e->ty);
+                    return;
+                }
+                (void)handled;
+            }
+            bool comm = (op == OP_ADD || op == OP_MUL || op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR);
+            if (comm && !expr_simple_imm32(e->u.bin.r, &imm) && !simple_local_var(e->u.bin.r)) {
+                VarInfo* lv_c = simple_local_var(e->u.bin.l);
+                if (expr_simple_imm32(e->u.bin.l, &imm)) {
+                    gen_expr_int(e->u.bin.r);
+                    emit("\tmovq\t$%lld, %%rcx", imm);
+                    gen_integer_arithmetic(e, op, e->ty);
+                    return;
+                }
+                if (lv_c) {
+                    gen_expr_int(e->u.bin.r);
+                    emit_load_local_var(lv_c, "rcx", "ecx");
+                    gen_integer_arithmetic(e, op, e->ty);
+                    return;
+                }
+            }
+        }
+        gen_bin_eval_lr(e->u.bin.l, e->u.bin.r);
+        if (ptr_arith)
             gen_pointer_arithmetic(op, left, right);
         else
             gen_integer_arithmetic(e, op, e->ty);
