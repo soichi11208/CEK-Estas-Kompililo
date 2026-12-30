@@ -46,4 +46,28 @@ void* xrealloc(void* ptr, size_t n);
 void* xmalloc(size_t n);
 void* xcalloc(size_t n, size_t for_n);
 
+typedef struct ArenaChunk {
+    struct ArenaChunk* next;
+    size_t used;
+    size_t cap;
+    char data[];
+} ArenaChunk;
+
+typedef struct {
+    ArenaChunk* head;
+} Arena;
+
+void* arena_alloc(Arena* a, size_t n);
+void* arena_calloc(Arena* a, size_t n, size_t elem);
+char* arena_strdup(Arena* a, const char* s);
+char* arena_strndup(Arena* a, const char* s, size_t n);
+void  arena_free(Arena* a);
+
+// Compiler-wide AST/type arena
+extern Arena g_ast_arena;
+static inline void* ast_alloc(size_t n) { return arena_alloc(&g_ast_arena, n); }
+static inline void* ast_calloc(size_t n, size_t elem) { return arena_calloc(&g_ast_arena, n, elem); }
+static inline char* ast_strdup(const char* s) { return arena_strdup(&g_ast_arena, s); }
+static inline char* ast_strndup(const char* s, size_t n) { return arena_strndup(&g_ast_arena, s, n); }
+
 #define CEK_BITINT_MAXWIDTH 128

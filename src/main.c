@@ -4,6 +4,7 @@
 #include "pp.h"
 #include "parse.h"
 #include "sema.h"
+#include "opt.h"
 #include "codegen.h"
 #include "asm.h"
 #include "link.h"
@@ -39,11 +40,13 @@ typedef struct {
     bool only_asm;
     bool only_obj;
     bool only_pp;
+    bool emit_pch;
     bool pie;
     bool shared;
     bool pic;
     bool prefer_static;
     bool system_tools;
+    int opt_level;
 } DriverOptions;
 
 static int wait_for_child(pid_t pid) {
@@ -137,6 +140,7 @@ static int compile_one(const char* input, const char* output, bool only_asm,
 
     parse_set_std(strcmp(std_version, "202311L") == 0);
     codegen_set_pic(options->shared || options->pic);
+    codegen_set_opt(options->opt_level);
     diag_init(input, expanded);
     static const char* kBuiltinPreamble =
         "typedef struct { unsigned int __gp_offset; unsigned int __fp_offset;"
@@ -162,6 +166,8 @@ static int compile_one(const char* input, const char* output, bool only_asm,
         free(expanded);
         return 1;
     }
+
+    if (options->opt_level > 0) optimize_program(prog, options->opt_level);
 
     char directory[] = "/tmp/cek-asm.XXXXXX";
     char intermediate[64];
@@ -194,6 +200,7 @@ static int compile_one(const char* input, const char* output, bool only_asm,
     }
     free(pre_src);
     free(expanded);
+    arena_free(&g_ast_arena);
     return rc;
 }
 
@@ -205,7 +212,7 @@ static bool is_asm_file(const char* p) {
 static bool is_source_file(const char* p) {
     const char* dot = strrchr(p, '.');
     if (!dot) return true;   // 拡張子なしはソース扱い
-    return strcmp(dot, ".c") == 0 || strcmp(dot, ".i") == 0;
+    return strcmp(dot, ".c") == 0 || strcmp(dot, ".i") == 0 || strcmp(dot, ".h") == 0;
 }
 
 typedef enum {
@@ -249,6 +256,24 @@ static ArgumentResult parse_arguments(int argc, char** argv, DriverOptions* opti
         else if (strcmp(arg, "-S") == 0) { options->only_asm = true; }
         else if (strcmp(arg, "-c") == 0) { options->only_obj = true; }
         else if (strcmp(arg, "-E") == 0) { options->only_pp = true; }
+        else if (strcmp(arg, "-x") == 0) {
+            const char* lang = take_option_value(argc, argv, &i);
+            if (!lang) return ARGUMENT_ERROR;
+            options->emit_pch = (strcmp(lang, "c-header") == 0);
+        }
+        else if (strcmp(arg, "-include-pch") == 0) {
+            const char* pch = take_option_value(argc, argv, &i);
+            if (!pch) return ARGUMENT_ERROR;
+            pp_set_pch_input(pch);
+        }
+        else if (strcmp(arg, "-include") == 0) {
+            const char* hdr = take_option_value(argc, argv, &i);
+            if (!hdr) return ARGUMENT_ERROR;
+            char pch_path[1024];
+            snprintf(pch_path, sizeof(pch_path), "%s.pch", hdr);
+            if (access(pch_path, R_OK) == 0) pp_set_pch_input(pch_path);
+            else pp_add_include_file(hdr);
+        }
         else if (strcmp(arg, "-w") == 0) { diag_set_warnings(false); }
         else if (strcmp(arg, "-MD") == 0 || strcmp(arg, "-MMD") == 0 ||
                  strcmp(arg, "-MP") == 0 || strcmp(arg, "-M") == 0 ||
@@ -284,7 +309,13 @@ static ArgumentResult parse_arguments(int argc, char** argv, DriverOptions* opti
                  strncmp(arg, "-framework", 10) == 0 || strcmp(arg, "-rdynamic") == 0) {
             if (!add_link_argument(options, arg)) return ARGUMENT_ERROR;
         }
-        else if (strncmp(arg, "-O", 2) == 0 || strncmp(arg, "-g", 2) == 0 || strncmp(arg, "-f", 2) == 0 ||
+        else if (strncmp(arg, "-O", 2) == 0) {
+            if (arg[2] == '\0' || arg[2] == '1') options->opt_level = 1;
+            else if (arg[2] == '0') options->opt_level = 0;
+            else if (arg[2] == '2' || arg[2] == '3' || arg[2] == 's' || arg[2] == 'f') options->opt_level = 2;
+            else options->opt_level = 1;
+        }
+        else if (strncmp(arg, "-g", 2) == 0 || strncmp(arg, "-f", 2) == 0 ||
                  strncmp(arg, "-m", 2) == 0 || strncmp(arg, "-B", 2) == 0 ||
                  strncmp(arg, "--param", 7) == 0) { }
         else if (arg[0] == '-') {
@@ -420,6 +451,35 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
     return rc;
 }
 
+static int compile_pch(const DriverOptions* options, const char* standard) {
+    if (options->source_count != 1) {
+        fprintf(stderr, "cek: error: -x c-header requires a single header input\n");
+        return 1;
+    }
+    const char* input = options->sources[0];
+    char derived[1024];
+    const char* output = options->output;
+    if (!output) {
+        snprintf(derived, sizeof(derived), "%s.pch", input);
+        output = derived;
+    }
+    int perr = 0;
+    char* expanded = preprocess_input(input, standard, &perr);
+    if (!expanded) return 1;
+    if (perr > 0) {
+        fprintf(stderr, "%d preprocessor error%s generated.\n", perr, perr == 1 ? "" : "s");
+        free(expanded);
+        return 1;
+    }
+    if (pp_write_pch(output, expanded) != 0) {
+        fprintf(stderr, "cek: error: cannot write PCH '%s'\n", output);
+        free(expanded);
+        return 1;
+    }
+    free(expanded);
+    return 0;
+}
+
 static int run_driver(DriverOptions* options) {
     if (!options->source_count && !options->link_argument_count) {
         if (options->assembly_count) return assemble_inputs(options);
@@ -429,6 +489,7 @@ static int run_driver(DriverOptions* options) {
 
     const char* standard = standard_version(options->standard);
     if (!standard) return 1;
+    if (options->emit_pch) return compile_pch(options, standard);
     if (options->only_pp) return preprocess_inputs(options, standard);
     if (!options->source_count) {
         int rc = link_inputs(options->output ? options->output : "a.out",

@@ -285,22 +285,22 @@ static bool type_compatible(Type* a, Type* b) {
 }
 
 static Type* ty_void(void) {
-    Type* t = xcalloc(1, sizeof(Type));
+    Type* t = ast_calloc(1, sizeof(Type));
     t->kind = T_VOID;
     return t;
 }
 
-static Type* ty_bool(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_BOOL; t->size = 1; return t; }
-static Type* ty_int(void)  { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_INT;  t->size = 4; t->is_signed = true;  return t; }
-static Type* ty_uint(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_UINT; t->size = 4; t->is_signed = false; return t; }
-static Type* ty_long(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_LONG; t->size = 8; t->is_signed = true;  return t; }
-static Type* ty_ulong(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_ULONG;t->size = 8; t->is_signed = false; return t; }
-static Type* ty_double(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_DOUBLE; t->size = 8; t->is_signed = true; return t; }
-static Type* ty_float4(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_FLOAT; t->size = 4; t->is_signed = true; return t; }
-static Type* ty_half(void)  { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_HALF;  t->size = 2; t->is_signed = true; return t; }
-static Type* ty_cplx(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_COMPLEX; t->size = 16; t->is_signed = true; t->elem = ty_double(); return t; }
-static Type* ty_char(void) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_CHAR; t->size = 1; t->is_signed = true; return t; }
-static Type* ty_charp(void){ Type* t = xcalloc(1, sizeof(Type)); t->kind = T_POINTER; t->size = 8; t->elem = ty_char(); return t; }
+static Type* ty_bool(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_BOOL; t->size = 1; return t; }
+static Type* ty_int(void)  { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_INT;  t->size = 4; t->is_signed = true;  return t; }
+static Type* ty_uint(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_UINT; t->size = 4; t->is_signed = false; return t; }
+static Type* ty_long(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_LONG; t->size = 8; t->is_signed = true;  return t; }
+static Type* ty_ulong(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_ULONG;t->size = 8; t->is_signed = false; return t; }
+static Type* ty_double(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_DOUBLE; t->size = 8; t->is_signed = true; return t; }
+static Type* ty_float4(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_FLOAT; t->size = 4; t->is_signed = true; return t; }
+static Type* ty_half(void)  { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_HALF;  t->size = 2; t->is_signed = true; return t; }
+static Type* ty_cplx(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_COMPLEX; t->size = 16; t->is_signed = true; t->elem = ty_double(); return t; }
+static Type* ty_char(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_CHAR; t->size = 1; t->is_signed = true; return t; }
+static Type* ty_charp(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_POINTER; t->size = 8; t->elem = ty_char(); return t; }
 
 static bool is_bitint(Type* t) { return t && t->kind == T_BITINT; }
 
@@ -317,7 +317,7 @@ static Type* integer_common_type(Type* a, Type* b) {
     if (is_bitint(a) && is_bitint(b)) return b;
     if (a->kind == T_INT) return ty_uint();
     if (a->kind == T_LONG) return ty_ulong();
-    Type* result = xcalloc(1, sizeof(Type));
+    Type* result = ast_calloc(1, sizeof(Type));
     *result = *a;
     result->kind = T_ULLONG;
     result->is_signed = false;
@@ -329,10 +329,10 @@ Type* usual_arith(Type* a, Type* b) {
     if (is_complex_type(a) || is_complex_type(b)) {
         Type* ea = is_complex_type(a) ? a->elem : a;
         Type* eb = is_complex_type(b) ? b->elem : b;
-        Type* c = xcalloc(1, sizeof(Type));
+        Type* c = ast_calloc(1, sizeof(Type));
         c->kind = T_COMPLEX; c->is_signed = true;
         if ((ea && ea->kind == T_LONGDOUBLE) || (eb && eb->kind == T_LONGDOUBLE)) {
-            Type* ld = xcalloc(1, sizeof(Type));
+            Type* ld = ast_calloc(1, sizeof(Type));
             ld->kind = T_LONGDOUBLE; ld->size = 16; ld->is_signed = true;
             c->elem = ld; c->size = 32;
         } else if ((ea && ea->kind == T_FLOAT) && (eb && eb->kind == T_FLOAT)) {
@@ -343,7 +343,7 @@ Type* usual_arith(Type* a, Type* b) {
         return c;
     }
     if (is_floating_type(a) || is_floating_type(b)) {
-        if ((a && a->kind == T_LONGDOUBLE) || (b && b->kind == T_LONGDOUBLE)) { Type* t = xcalloc(1, sizeof(Type)); t->kind = T_LONGDOUBLE; t->size = 16; t->is_signed = true; return t; }
+        if ((a && a->kind == T_LONGDOUBLE) || (b && b->kind == T_LONGDOUBLE)) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_LONGDOUBLE; t->size = 16; t->is_signed = true; return t; }
         if ((a && a->kind == T_DOUBLE) || (b && b->kind == T_DOUBLE)) return ty_double();
         if ((a && a->kind == T_FLOAT) || (b && b->kind == T_FLOAT)) return ty_float4();
         return ty_half();   // 残りは _Float16 と整数など
@@ -401,7 +401,7 @@ static bool compatible_function_types(FuncDef* first, FuncDef* next) {
 }
 
 static Type* function_pointer_type(FuncDef* signature) {
-    Type* pointer = xcalloc(1, sizeof(Type));
+    Type* pointer = ast_calloc(1, sizeof(Type));
     pointer->kind = T_POINTER;
     pointer->size = 8;
     pointer->elem = signature->ret_ty;
@@ -415,7 +415,7 @@ static Type* conditional_operand_type(Expr* operand, Type* type) {
         if (local && local->fn) return function_pointer_type(local->fn);
     }
     if (type && type->kind == T_ARRAY) {
-        Type* pointer = xcalloc(1, sizeof(Type));
+        Type* pointer = ast_calloc(1, sizeof(Type));
         pointer->kind = T_POINTER;
         pointer->size = 8;
         pointer->elem = type->elem;
@@ -802,7 +802,7 @@ static Type* infer_unary(Expr* e) {
             Type* declared = object_type_at(v, e->u.un.e->line, e->u.un.e->col);
             if (declared && declared->kind == T_ARRAY) t = declared;
         }
-        Type* p = xcalloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = t;
+        Type* p = ast_calloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = t;
         e->ty = p;
         return e->ty;
     }
@@ -845,14 +845,14 @@ static Type* infer(Expr* e) {
     case NK_CHAR: e->ty = ty_int(); return e->ty;
     case NK_STR: {
         int n = e->u.str.length;
-        Type* at = xcalloc(1, sizeof(Type));
+        Type* at = ast_calloc(1, sizeof(Type));
         at->kind = T_ARRAY; at->size = n + 1; at->is_signed = true;
         at->elem = ty_char(); at->array_count = n + 1;
         e->ty = at;
         return at;
     }
     case NK_BOOL: e->ty = ty_int(); return e->ty;
-    case NK_NULL: { Type* p = xcalloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = NULL; e->ty = p; return p; }
+    case NK_NULL: { Type* p = ast_calloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = NULL; e->ty = p; return p; }
     case NK_INIT_LIST: {
         // 初期化子リスト: 全要素を推論し(スロット解決のため)、最初の型をリスト型とする
         Type* first = NULL;
@@ -884,7 +884,7 @@ static Type* infer(Expr* e) {
         }
         e->var_slot = v->slot_id + 1;
         if (declared->kind == T_ARRAY) {
-            Type* p = xcalloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = declared->elem;
+            Type* p = ast_calloc(1, sizeof(Type)); p->kind = T_POINTER; p->size = 8; p->elem = declared->elem;
             e->ty = p;
             return e->ty;
         }
@@ -1036,7 +1036,7 @@ static Type* infer(Expr* e) {
                 else target = composite_object_type(type_add_qualifiers(tt->elem, qualifiers),
                                                     type_add_qualifiers(et->elem, qualifiers));
                 if (target) {
-                    Type* pointer = xcalloc(1, sizeof(Type));
+                    Type* pointer = ast_calloc(1, sizeof(Type));
                     pointer->kind = T_POINTER;
                     pointer->size = 8;
                     pointer->elem = target;
@@ -1165,7 +1165,7 @@ static Type* infer(Expr* e) {
         int off; Type* fty; int fsz; int boff = 0, bw = 0, base_off = 0;
         int fi = -1;
         if (bt && bt->kind == T_ARRAY) {
-            Type* p = xcalloc(1, sizeof(Type));
+            Type* p = ast_calloc(1, sizeof(Type));
             p->kind = T_POINTER; p->elem = bt->elem; p->size = 8;
             bt = p;
         }
@@ -1463,7 +1463,7 @@ static void check_stmt(Stmt* s) {
         if (has_evaluated_array_bound(s->u.decl.ty)) {
             if (s->u.decl.is_static)
                 diag_error(s->line, s->col, "variable length array cannot have static storage duration");
-            Type* pt = xcalloc(1, sizeof(Type));
+            Type* pt = ast_calloc(1, sizeof(Type));
             pt->kind = T_POINTER; pt->size = 8; pt->is_signed = true;
             pt->elem = s->u.decl.ty->elem;
             VarInfo* vv = var_add_local(s->u.decl.name, pt, 0);

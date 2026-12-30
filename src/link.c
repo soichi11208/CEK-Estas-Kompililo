@@ -129,9 +129,10 @@ typedef struct {
     long copy_off;    // COPY 用 .bss オフセット
     int got;          // GOT スロット
     int dynidx;
+    int dynstr_off;
 } Gsym;
 
-typedef struct { char* path; unsigned char* data; size_t size; Sym* dynsym; int ndyn; const char* strs; } Lib;
+typedef struct { char* path; unsigned char* data; size_t size; Sym* dynsym; int ndyn; const char* strs; int* hash_tab; int hash_cap; } Lib;
 
 typedef struct { int obj; int sym; int slot; } LocalGot;
 static LocalGot g_lgot[4096];
@@ -141,6 +142,8 @@ static Obj g_obj[MAX_OBJ];
 static int g_nobj;
 static Gsym g_sym[MAX_SYM];
 static int g_nsym;
+#define SYM_HASH_SZ 32768
+static int g_sym_hash[SYM_HASH_SZ];
 static Lib g_lib[MAX_LIB];
 static int g_nlib;
 static char* g_extra_libs[MAX_LIB];
@@ -270,14 +273,58 @@ static int archive_pull(const char* name) {
     return 0;
 }
 
+static uint32_t sym_hash_str(const char* s) {
+    uint32_t h = 2166136261u;
+    for (; *s; s++) {
+        h ^= (unsigned char)*s;
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void lib_build_hash(Lib* L) {
+    int cap = 16;
+    while (cap < L->ndyn * 2) cap *= 2;
+    L->hash_cap = cap;
+    L->hash_tab = xmalloc(sizeof(int) * (size_t)cap);
+    for (int i = 0; i < cap; i++) L->hash_tab[i] = -1;
+    uint32_t mask = (uint32_t)(cap - 1);
+    for (int k = 1; k < L->ndyn; k++) {
+        Sym* s = &L->dynsym[k];
+        if (s->st_shndx == SHN_UNDEF) continue;
+        const char* nm = L->strs + s->st_name;
+        uint32_t idx = sym_hash_str(nm) & mask;
+        while (L->hash_tab[idx] >= 0) {
+            if (strcmp(L->strs + L->dynsym[L->hash_tab[idx]].st_name, nm) == 0) break;
+            idx = (idx + 1) & mask;
+        }
+        if (L->hash_tab[idx] < 0) L->hash_tab[idx] = k;
+    }
+}
+
 static int load_library(const char* path) {
     for (int i = 0; i < g_nlib; i++) if (strcmp(g_lib[i].path, path) == 0) return i;
     if (g_nlib >= MAX_LIB) return -1;
+    FILE* f = fopen(path, "rb");
+    if (!f) return -1;
+    Ehdr eh_hdr;
+    if (fread(&eh_hdr, 1, sizeof(eh_hdr), f) != sizeof(eh_hdr) ||
+        memcmp(eh_hdr.e_ident, "\177ELF", 4) != 0 || eh_hdr.e_type != 3) {
+        fclose(f);
+        return -1;
+    }
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0) { fclose(f); return -1; }
+    unsigned char* data = xmalloc((size_t)sz + 1);
+    if (fread(data, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(data); return -1; }
+    fclose(f);
     Lib* L = &g_lib[g_nlib];
     memset(L, 0, sizeof(*L));
     L->path = strdup(path);
-    L->data = read_file(path, &L->size);
-    if (!L->data) { free(L->path); return -1; }
+    L->data = data;
+    L->size = (size_t)sz;
     Ehdr* eh = rp(L->data, L->size, 0, sizeof(Ehdr));
     if (!eh || eh->e_type != 3) { free(L->data); free(L->path); return -1; }
     Shdr* sh = rp(L->data, L->size, (size_t)eh->e_shoff, (size_t)eh->e_shnum * sizeof(Shdr));
@@ -321,6 +368,7 @@ static int load_library(const char* path) {
         }
         if (L->ndyn <= 0) { free(L->data); free(L->path); return -1; }
     }
+    lib_build_hash(L);
     g_nlib++;
     return g_nlib - 1;
 }
@@ -331,21 +379,22 @@ static int ldso_lookup(const char* name, int* is_func, long* size) {
 }
 
 static int lib_lookup(const char* name, int* is_func, long* size) {
-    if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG lookup %s in %d libs\n", name, g_nlib);
+    uint32_t h = sym_hash_str(name);
     for (int i = 0; i < g_nlib; i++) {
-        if (getenv("LD23_DEBUG")) fprintf(stderr, "DBG  lib %d %s ndyn=%d\n", i, g_lib[i].path, g_lib[i].ndyn);
         Lib* L = &g_lib[i];
-        for (int k = 1; k < L->ndyn; k++) {
-            Sym* s = &L->dynsym[k];
-            if (s->st_shndx == SHN_UNDEF) continue;
-            if (getenv("LD23_DEBUG") && i == 0)
-                fprintf(stderr, "DBG   k=%d name_off=%u shndx=%u nm='%s'\n", k, s->st_name, s->st_shndx, L->strs + s->st_name);
-            if (strcmp(L->strs + s->st_name, name) != 0) continue;
-            { int t = s->st_info & 0xf;
-              // STT_FUNC と STT_GNU_IFUNC(10): glibc の wcslen/strlen 等は IFUNC
-              *is_func = (t == STT_FUNC || t == 10); }
-            *size = (long)s->st_size;
-            return i;
+        if (!L->hash_tab) continue;
+        uint32_t mask = (uint32_t)(L->hash_cap - 1);
+        uint32_t idx = h & mask;
+        while (L->hash_tab[idx] >= 0) {
+            Sym* s = &L->dynsym[L->hash_tab[idx]];
+            if (strcmp(L->strs + s->st_name, name) == 0) {
+                int t = s->st_info & 0xf;
+                // STT_FUNC と STT_GNU_IFUNC(10): glibc の wcslen/strlen 等は IFUNC
+                *is_func = (t == STT_FUNC || t == 10);
+                *size = (long)s->st_size;
+                return i;
+            }
+            idx = (idx + 1) & mask;
         }
     }
     return -1;
@@ -425,14 +474,27 @@ int link_add_library(const char* name) {
     return 0;
 }
 static Gsym* sym_find(const char* name) {
-    for (int i = 0; i < g_nsym; i++) if (strcmp(g_sym[i].name, name) == 0) return &g_sym[i];
+    uint32_t mask = SYM_HASH_SZ - 1;
+    uint32_t idx = sym_hash_str(name) & mask;
+    while (g_sym_hash[idx] >= 0) {
+        Gsym* g = &g_sym[g_sym_hash[idx]];
+        if (strcmp(g->name, name) == 0) return g;
+        idx = (idx + 1) & mask;
+    }
     return NULL;
 }
 static Gsym* sym_get(const char* name) {
-    Gsym* s = sym_find(name);
-    if (s) return s;
+    uint32_t mask = SYM_HASH_SZ - 1;
+    uint32_t idx = sym_hash_str(name) & mask;
+    while (g_sym_hash[idx] >= 0) {
+        Gsym* g = &g_sym[g_sym_hash[idx]];
+        if (strcmp(g->name, name) == 0) return g;
+        idx = (idx + 1) & mask;
+    }
     if (g_nsym >= MAX_SYM) return NULL;
-    s = &g_sym[g_nsym++];
+    int slot = g_nsym++;
+    g_sym_hash[idx] = slot;
+    Gsym* s = &g_sym[slot];
     memset(s, 0, sizeof(*s));
     snprintf(s->name, sizeof(s->name), "%s", name);
     s->lib = -1; s->plt = -1; s->copy_off = -1; s->got = -1;
@@ -457,6 +519,7 @@ static int dynstr_add(const char* s) {
 int link_executable(char** objs, int n_objs, const char* out_path) {
     int shared = g_shared;   // 0: 実行ファイル / 1: 共有ライブラリ
     g_nobj = 0; g_nsym = 0; g_nlib = 0;
+    memset(g_sym_hash, -1, sizeof(g_sym_hash));
     g_dynstr_len = 0; g_dynstr_cap = 0; g_dynstr = NULL;
     g_nlgot = 0;
     if (n_objs > MAX_OBJ) { diag_error(0, 0, "too many object files"); return 1; }
@@ -705,8 +768,9 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     }
     g_dynstr_len = 0;
     dynstr_add("");
-    int needed_off[MAX_LIB]; int nneeded = 0;
+    int lib_needed_off[MAX_LIB];
     for (int i = 0; i < g_nlib; i++) {
+        lib_needed_off[i] = -1;
         int used = 0;
         for (int k = 0; k < g_nsym; k++)
             if (!g_sym[k].defined && g_sym[k].lib == i &&
@@ -714,9 +778,8 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         if (used) {
             const char* base = strrchr(g_lib[i].path, '/');
             base = base ? base + 1 : g_lib[i].path;
-            needed_off[nneeded++] = dynstr_add(base);
+            lib_needed_off[i] = dynstr_add(base);
         }
-        (void)needed_off;
     }
     int soname_off = -1;
     if (shared) {
@@ -732,7 +795,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             Gsym* g = &g_sym[i];
             if (!g->defined) continue;
             if (g->name[0] == '\0') continue;
-            dynstr_add(g->name);
+            g->dynstr_off = dynstr_add(g->name);
             g->dynidx = ++n_export;
         }
     }
@@ -740,7 +803,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         Gsym* g = &g_sym[i];
         if (g->defined) continue;
         if (g->plt >= 0 || g->copy_off >= 0 || g->got >= 0) {
-            dynstr_add(g->name);
+            g->dynstr_off = dynstr_add(g->name);
             g->dynidx = n_export + (++n_import);
         }
     }
@@ -890,9 +953,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
             if (g->dynidx == 0) continue;
             if (g->defined) {
                 Sym* s = &ds[g->dynidx];
-                int off2 = 0;
-                for (int q = 0; q < g_dynstr_len; q++) if (strcmp(g_dynstr + q, g->name) == 0) { off2 = q; break; }
-                s->st_name = (uint32_t)off2;
+                s->st_name = (uint32_t)g->dynstr_off;
                 int t = g->is_func ? STT_FUNC : STT_OBJECT;
                 if (g->sec == SEC_TDATA || g->sec == SEC_TBSS) t = 6 /*STT_TLS*/;
                 s->st_info = (unsigned char)((STB_GLOBAL << 4) | t);
@@ -902,13 +963,7 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
                 continue;
             }
             Sym* s = &ds[g->dynidx];
-            int nameoff = 0;   // 再計算
-            (void)nameoff;
-            int off2 = 0;
-            for (int q = 0; q < g_dynstr_len; q++) {
-                if (strcmp(g_dynstr + q, g->name) == 0) { off2 = q; break; }
-            }
-            s->st_name = (uint32_t)off2;
+            s->st_name = (uint32_t)g->dynstr_off;
             s->st_info = (unsigned char)((STB_GLOBAL << 4) | (g->copy_off >= 0 ? STT_OBJECT : STT_FUNC));
             s->st_shndx = g->copy_off >= 0 ? (uint16_t)sh_bss : 0;
             s->st_value = g->copy_off >= 0 ? v_bss + (uint64_t)g->copy_off : 0;
@@ -1134,16 +1189,13 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
     Dyn* dyn = (Dyn*)(rw + 0);
     memset(dyn, 0, (size_t)dynamic_size);
     for (int i = 0; i < g_nlib; i++) {
+        if (lib_needed_off[i] < 0) continue;
         int used = 0;
         for (int k = 0; k < g_nsym; k++)
             if (!g_sym[k].defined && g_sym[k].lib == i &&
                 (g_sym[k].plt >= 0 || g_sym[k].copy_off >= 0)) used = 1;
         if (!used) continue;
-        const char* base = strrchr(g_lib[i].path, '/');
-        base = base ? base + 1 : g_lib[i].path;
-        int off2 = 0;
-        for (int q = 0; q < g_dynstr_len; q++) if (strcmp(g_dynstr + q, base) == 0) { off2 = q; break; }
-        dyn[dynn].d_tag = DT_NEEDED; dyn[dynn].d_val = (uint64_t)off2; dynn++;
+        dyn[dynn].d_tag = DT_NEEDED; dyn[dynn].d_val = (uint64_t)lib_needed_off[i]; dynn++;
     }
     if (soname_off >= 0) { dyn[dynn].d_tag = 14 /*DT_SONAME*/; dyn[dynn].d_val = (uint64_t)soname_off; dynn++; }
     dyn[dynn].d_tag = 4 /*DT_HASH*/; dyn[dynn].d_val = v_hash; dynn++;

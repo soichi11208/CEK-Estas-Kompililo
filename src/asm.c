@@ -404,8 +404,8 @@ typedef struct {
 } PendingReloc;
 
 typedef struct {
-    Buf pre;
-    Buf body;
+    struct { char buf[16]; int len; } pre;
+    struct { char buf[32]; int len; } body;
     int rex_w, rex_r, rex_x, rex_b, force_rex;
     PendingReloc prel[4];
     int n_prel;
@@ -413,7 +413,8 @@ typedef struct {
 } Inst;
 
 static void inst_init(Inst* I) {
-    buf_init(&I->pre); buf_init(&I->body);
+    I->pre.len = 0;
+    I->body.len = 0;
     I->rex_w = I->rex_r = I->rex_x = I->rex_b = I->force_rex = 0;
     I->n_prel = 0;
     I->seg = 0;
@@ -426,8 +427,12 @@ static void inst_reloc(Inst* I, int body_off, const char* sym, int type, long lo
     r->type = type;
     r->addend = addend;
 }
-static void i_pre(Inst* I, unsigned v) { buf_u8(&I->pre, v); }
-static void i_b(Inst* I, unsigned v) { buf_u8(&I->body, v); }
+static void i_pre(Inst* I, unsigned v) {
+    if (I->pre.len < (int)sizeof(I->pre.buf)) I->pre.buf[I->pre.len++] = (char)(v & 0xff);
+}
+static void i_b(Inst* I, unsigned v) {
+    if (I->body.len < (int)sizeof(I->body.buf)) I->body.buf[I->body.len++] = (char)(v & 0xff);
+}
 static void i_d32(Inst* I, uint32_t v) { for (int i = 0; i < 4; i++) i_b(I, (v >> (8 * i)) & 0xff); }
 static void i_d64(Inst* I, uint64_t v) { for (int i = 0; i < 8; i++) i_b(I, (v >> (8 * i)) & 0xff); }
 
@@ -544,7 +549,6 @@ static void i_emit(Inst* I, int sec, int sizing) {
             add_reloc(sec, off, I->prel[i].sym, I->prel[i].type, I->prel[i].addend);
         }
     }
-    free(I->pre.buf); free(I->body.buf);
 }
 
 static int gp_rex(int r) { return r >= 8 ? 1 : 0; }
@@ -1401,6 +1405,7 @@ static void rewrite_numeric_labels(char** lines, int nlines) {
                 continue;
             }
         }
+        int rewrote = 0;
         for (const char* q = lines[i]; *q && o < (int)sizeof(buf) - 32; ) {
             if (*q >= '0' && *q <= '9' && (q == lines[i] || !isalnum((unsigned char)q[-1])) &&
                 (q[1] == 'f' || q[1] == 'b') && !isalnum((unsigned char)q[2]) && q[2] != '_') {
@@ -1410,12 +1415,15 @@ static void rewrite_numeric_labels(char** lines, int nlines) {
                 if (total[d] > 0 && k > total[d]) k = total[d];
                 o += snprintf(buf + o, sizeof(buf) - (size_t)o, ".Lnum%d_%d", d, k);
                 q += 2;
+                rewrote = 1;
                 continue;
             }
             buf[o++] = *q++;
         }
-        buf[o] = '\0';
-        lines[i] = strdup(buf);
+        if (rewrote) {
+            buf[o] = '\0';
+            lines[i] = strdup(buf);
+        }
     }
 }
 
@@ -1771,7 +1779,7 @@ int assemble_file(const char* asm_path, const char* obj_path) {
     rewrite_numeric_labels(lines, nlines);
 
     // パス2: 命令とデータの出力
-    for (int s = 0; s < SEC_COUNT; s++) { free(g_sec[s].buf); buf_init(&g_sec[s]); }
+    for (int s = 0; s < SEC_COUNT; s++) g_sec[s].len = 0;
     g_n_relocs = 0;
     free(work);
     work = xmalloc(got + 1);

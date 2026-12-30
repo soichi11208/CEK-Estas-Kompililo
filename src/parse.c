@@ -59,7 +59,7 @@ static void type_fix(Type* t) {
     }
 }
 static Type* type_make(TypeKind kind) {
-    Type* t = xcalloc(1, sizeof(Type));
+    Type* t = ast_calloc(1, sizeof(Type));
     t->kind = kind;
     type_fix(t);
     return t;
@@ -192,7 +192,7 @@ static char* eat_ident(void) {
         next_token();
         return NULL;
     }
-    char* n = strndup(tok_text(&g_cur), g_cur.len);
+    char* n = ast_strndup(tok_text(&g_cur), g_cur.len);
     next_token();
     return n;
 }
@@ -205,44 +205,44 @@ static bool accept_ident_name(char* out, int cap) {
 }
 
 static Expr* mk_int(int64_t v, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_INT; e->line = line; e->col = col; e->u.int_v = v;
     return e;
 }
 static Expr* mk_float(double v, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_FLOAT; e->line = line; e->col = col; e->u.float_v = v;
     return e;
 }
 static Expr* mk_char(int64_t v, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_CHAR; e->line = line; e->col = col; e->u.char_v = v;
     return e;
 }
 static Expr* mk_str(char* v, int length, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_STR; e->line = line; e->col = col; e->u.str.bytes = v; e->u.str.length = length;
     return e;
 }
 static Expr* mk_ident(char* name, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_IDENT; e->line = line; e->col = col; e->u.ident.name = name;
     return e;
 }
 static Expr* mk_bin(Op op, Expr* l, Expr* r, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_BIN; e->line = line; e->col = col;
     e->u.bin.op = op; e->u.bin.l = l; e->u.bin.r = r;
     return e;
 }
 static Expr* mk_un(Op op, Expr* e, int line, int col) {
-    Expr* out = xcalloc(1, sizeof(Expr));
+    Expr* out = ast_calloc(1, sizeof(Expr));
     out->kind = NK_UNARY; out->line = line; out->col = col;
     out->u.un.op = op; out->u.un.e = e;
     return out;
 }
 static Expr* mk_call(Expr* fn, Expr** args, int n_args, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_CALL; e->line = line; e->col = col;
     e->u.call.fn = fn; e->u.call.args = args; e->u.call.n_args = n_args;
     return e;
@@ -271,37 +271,37 @@ static Expr* builtin_float_call(Expr* fn, int line, int col) {
 }
 
 static Expr* mk_index(Expr* base, Expr* index, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_INDEX; e->line = line; e->col = col;
     e->u.index.base = base; e->u.index.index = index;
     return e;
 }
 static Expr* mk_field(Expr* base, char* member, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_FIELD; e->line = line; e->col = col;
     e->u.field.base = base; e->u.field.member = member;
     return e;
 }
 static Expr* mk_cast(Type* ty, Expr* e, int line, int col) {
-    Expr* out = xcalloc(1, sizeof(Expr));
+    Expr* out = ast_calloc(1, sizeof(Expr));
     out->kind = NK_CAST; out->line = line; out->col = col;
     out->cast_ty = ty; out->u.sizeof_e.e = e;
     return out;
 }
 static Expr* mk_sizeof_type(Type* ty, int line, int col) {
-    Expr* out = xcalloc(1, sizeof(Expr));
+    Expr* out = ast_calloc(1, sizeof(Expr));
     out->kind = NK_SIZEOF; out->line = line; out->col = col;
     out->cast_ty = ty;
     return out;
 }
 static Expr* mk_sizeof_expr(Expr* e, int line, int col) {
-    Expr* out = xcalloc(1, sizeof(Expr));
+    Expr* out = ast_calloc(1, sizeof(Expr));
     out->kind = NK_SIZEOF; out->line = line; out->col = col;
     out->u.sizeof_e.e = e;
     return out;
 }
 static Expr* mk_ternary(Expr* cond, Expr* then_, Expr* else_, int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_TERNARY; e->line = line; e->col = col;
     e->u.ternary.cond = cond; e->u.ternary.then_ = then_; e->u.ternary.else_ = else_;
     return e;
@@ -1257,7 +1257,7 @@ static void finish_typedef(Stmt* block, char* name, Type* type, int line, int co
             diag_error(line, col, "variably modified typedef requires block scope");
             return;
         }
-        Stmt* declaration = xcalloc(1, sizeof(Stmt));
+        Stmt* declaration = ast_calloc(1, sizeof(Stmt));
         declaration->kind = SK_TYPEDEF;
         declaration->line = line;
         declaration->col = col;
@@ -1593,7 +1593,7 @@ static Type* parse_type_inner(bool allow_void) {
 }
 
 static Expr* mk_init_list(int line, int col) {
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_INIT_LIST;
     e->line = line; e->col = col;
     return e;
@@ -1642,7 +1642,9 @@ static Expr* parse_initializer(void) {
                         wrap->u.init.n = 1;
                         val = wrap;
                     }
-                    e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (e->u.init.n + 1));
+                    if (e->u.init.n == 0) e->u.init.items = xmalloc(sizeof(InitItem) * 8);
+                    else if (e->u.init.n >= 8 && (e->u.init.n & (e->u.init.n - 1)) == 0)
+                        e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (size_t)(e->u.init.n * 2));
                     e->u.init.items[e->u.init.n].member = member;
                     e->u.init.items[e->u.init.n].index = -1;
                     e->u.init.items[e->u.init.n].value = val;
@@ -1659,7 +1661,9 @@ static Expr* parse_initializer(void) {
             }
             if (saw_designator) accept_punct("=");
             Expr* val = parse_initializer();
-            e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (e->u.init.n + 1));
+            if (e->u.init.n == 0) e->u.init.items = xmalloc(sizeof(InitItem) * 8);
+            else if (e->u.init.n >= 8 && (e->u.init.n & (e->u.init.n - 1)) == 0)
+                e->u.init.items = xrealloc(e->u.init.items, sizeof(InitItem) * (size_t)(e->u.init.n * 2));
             e->u.init.items[e->u.init.n].member = member;
             e->u.init.items[e->u.init.n].index = index;
             e->u.init.items[e->u.init.n].value = val;
@@ -2221,7 +2225,7 @@ static Expr* parse_alignof(void) {
     Type* type = parse_type_name();
     expect_punct(")");
     if (type && type->kind == T_AUTO) {
-        Expr* expr = xcalloc(1, sizeof(Expr));
+        Expr* expr = ast_calloc(1, sizeof(Expr));
         expr->kind = NK_ALIGNOF;
         expr->line = line;
         expr->col = col;
@@ -2243,7 +2247,7 @@ static Expr* parse_unary(void) {
         int line = g_cur.line, col = g_cur.col;
         next_token();
         Expr* e = parse_unary();
-        Expr* p = xcalloc(1, sizeof(Expr));
+        Expr* p = ast_calloc(1, sizeof(Expr));
         p->kind = real ? NK_CREAL : NK_CIMAG;
         p->line = line; p->col = col;
         p->u.cpart.e = e;
@@ -2301,7 +2305,7 @@ static Expr* parse_unary(void) {
         if (t != NULL && check_punct(")")) {
             next_token();
             if (check_punct("{")) {
-                Expr* cl = xcalloc(1, sizeof(Expr));
+                Expr* cl = ast_calloc(1, sizeof(Expr));
                 cl->kind = NK_COMPOUND;
                 cl->line = cline; cl->col = ccol;
                 cl->cast_ty = t;
@@ -2343,7 +2347,9 @@ static Expr* parse_postfix(Expr* e) {
             if (!check_punct(")")) {
                 for (;;) {
                     Expr* arg = parse_assignment();
-                    args = xrealloc(args, sizeof(Expr*) * (n_args + 1));
+                    if (n_args == 0) args = xmalloc(sizeof(Expr*) * 8);
+                    else if (n_args >= 8 && (n_args & (n_args - 1)) == 0)
+                        args = xrealloc(args, sizeof(Expr*) * (size_t)(n_args * 2));
                     args[n_args++] = arg;
                     if (accept_punct(",")) continue;
                     break;
@@ -2428,7 +2434,7 @@ static Expr* parse_primary(void) {
         }
         if (imag) {
             next_token();
-            Expr* c = xcalloc(1, sizeof(Expr));
+            Expr* c = ast_calloc(1, sizeof(Expr));
             c->kind = NK_CPLX; c->line = line_f; c->col = col_f;
             c->u.cplx.re = 0.0; c->u.cplx.im = v;
             return c;
@@ -2484,7 +2490,7 @@ static Expr* parse_primary(void) {
                 free(part);
                 next_token();
             }
-            Expr* literal = xcalloc(1, sizeof(Expr));
+            Expr* literal = ast_calloc(1, sizeof(Expr));
             literal->kind = NK_WSTR;
             literal->line = line_s;
             literal->col = col_s;
@@ -2519,7 +2525,7 @@ static Expr* parse_primary(void) {
     }
     if (check_kw("__builtin_trap")) {
         next_token(); expect_punct("("); expect_punct(")");
-        Expr* e = xcalloc(1, sizeof(Expr));
+        Expr* e = ast_calloc(1, sizeof(Expr));
         e->kind = NK_ASM; e->line = line; e->col = col;
         e->u.asm_e.tmpl = strdup("ud2");
         return e;
@@ -2531,7 +2537,7 @@ static Expr* parse_primary(void) {
             if (check_punct(",")) next_token();
         }
         expect_punct(")");
-        Expr* e = xcalloc(1, sizeof(Expr));
+        Expr* e = ast_calloc(1, sizeof(Expr));
         e->kind = NK_INT; e->u.int_v = 0; e->line = line; e->col = col;
         return e;
     }
@@ -2544,7 +2550,7 @@ static Expr* parse_primary(void) {
             next_token(); expect_punct("(");
             Expr* arg = parse_assignment();
             expect_punct(")");
-            Expr* e = xcalloc(1, sizeof(Expr));
+            Expr* e = ast_calloc(1, sizeof(Expr));
             e->kind = NK_BUILTIN1; e->line = line; e->col = col;
             e->u.builtin1.code = bcode; e->u.builtin1.arg = arg;
             return e;
@@ -2559,7 +2565,7 @@ static Expr* parse_primary(void) {
             expect_punct("(");
             Expr* arg = parse_assignment();
             expect_punct(")");
-            Expr* e = xcalloc(1, sizeof(Expr));
+            Expr* e = ast_calloc(1, sizeof(Expr));
             e->kind = NK_BUILTIN1; e->line = line; e->col = col;
             e->u.builtin1.code = 10 + kind * 10 + (wide ? 1 : 0); e->u.builtin1.arg = arg;
             return e;
@@ -2611,7 +2617,7 @@ static Expr* parse_primary(void) {
         expect_punct("(");
         Expr* pointer = parse_assignment();
         expect_punct(")");
-        Expr* query = xcalloc(1, sizeof(Expr));
+        Expr* query = ast_calloc(1, sizeof(Expr));
         query->kind = NK_ATOMIC_IS_LOCK_FREE;
         query->line = line;
         query->col = col;
@@ -2624,7 +2630,7 @@ static Expr* parse_primary(void) {
         expect_punct("(");
         Expr* order = parse_assignment();
         expect_punct(")");
-        Expr* fence = xcalloc(1, sizeof(Expr));
+        Expr* fence = ast_calloc(1, sizeof(Expr));
         fence->kind = NK_ATOMIC_FENCE;
         fence->line = line;
         fence->col = col;
@@ -2651,7 +2657,7 @@ static Expr* parse_primary(void) {
         if (compare) expect_punct(",");
         Expr* val = parse_assignment();
         expect_punct(")");
-        Expr* ae = xcalloc(1, sizeof(Expr));
+        Expr* ae = ast_calloc(1, sizeof(Expr));
         ae->kind = NK_ATOMICRMW; ae->line = line_a; ae->col = col_a;
         ae->u.armw.addr = addr; ae->u.armw.val = val; ae->u.armw.expected = expected; ae->u.armw.fetch_op = fetch_op; ae->u.armw.exchange = exchange;
         return ae;
@@ -2665,7 +2671,7 @@ static Expr* parse_primary(void) {
             (void)last;
         }
         expect_punct(")");
-        Expr* e = xcalloc(1, sizeof(Expr));
+        Expr* e = ast_calloc(1, sizeof(Expr));
         e->kind = NK_VA_START; e->line = line; e->col = col;
         e->u.va.ap = ap;
         return e;
@@ -2677,7 +2683,7 @@ static Expr* parse_primary(void) {
         expect_punct(",");
         Type* t = parse_type_name();
         expect_punct(")");
-        Expr* e = xcalloc(1, sizeof(Expr));
+        Expr* e = ast_calloc(1, sizeof(Expr));
         e->kind = NK_VA_ARG; e->line = line; e->col = col;
         e->u.va.ap = ap;
         e->cast_ty = t;
@@ -2725,7 +2731,7 @@ static Expr* parse_primary(void) {
     }
     if (check_kw("nullptr") && g_std_c23) {
         next_token();
-        Expr* nl = xcalloc(1, sizeof(Expr));
+        Expr* nl = ast_calloc(1, sizeof(Expr));
         nl->kind = NK_NULL;
         nl->line = line; nl->col = col;
         return nl;
@@ -2735,7 +2741,7 @@ static Expr* parse_primary(void) {
         expect_punct("(");
         Expr* ctrl = parse_assignment();
         expect_punct(",");
-        Expr* g = xcalloc(1, sizeof(Expr));
+        Expr* g = ast_calloc(1, sizeof(Expr));
         g->kind = NK_GENERIC;
         g->line = line; g->col = col;
         g->u.generic.ctrl = ctrl;
@@ -2803,7 +2809,7 @@ static Expr* parse_expr(void) {
 }
 
 static Stmt* mk_block(void) {
-    Stmt* s = xcalloc(1, sizeof(Stmt));
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
     s->kind = SK_BLOCK;
     s->u.block.stmts = NULL;
     s->u.block.n = 0;
@@ -2815,7 +2821,10 @@ static void block_add(Stmt* block, Stmt* s) {
         for (int i = 0; i < s->u.block.n; i++) block_add(block, s->u.block.stmts[i]);
         return;
     }
-    block->u.block.stmts = xrealloc(block->u.block.stmts, sizeof(Stmt*) * (block->u.block.n + 1));
+    int n = block->u.block.n;
+    if (n == 0) block->u.block.stmts = xmalloc(sizeof(Stmt*) * 8);
+    else if (n >= 8 && (n & (n - 1)) == 0)
+        block->u.block.stmts = xrealloc(block->u.block.stmts, sizeof(Stmt*) * (size_t)(n * 2));
     block->u.block.stmts[block->u.block.n++] = s;
 }
 
@@ -2857,7 +2866,7 @@ static Stmt* parse_decl_or_block_of_decls(Type* base, int line, int col, bool is
         skip_attributes();   // 宣言子の後ろに付く GNU 属性/アセンブララベル
         if (!d.name) break;
         is_decl = true;
-        Stmt* ds = xcalloc(1, sizeof(Stmt));
+        Stmt* ds = ast_calloc(1, sizeof(Stmt));
         ds->kind = SK_DECL; ds->line = line; ds->col = col;
         ds->u.decl.ty = d.ty;
         ds->u.decl.name = d.name;
@@ -2895,7 +2904,6 @@ static Stmt* parse_decl_or_block_of_decls(Type* base, int line, int col, bool is
     if (block->u.block.n == 1) {
         Stmt* s = block->u.block.stmts[0];
         free(block->u.block.stmts);
-        free(block);
         return s;
     }
     block->decl_group = true;   // 囲みブロックへ展開してスコープを作らない
@@ -3073,7 +3081,7 @@ static Stmt* parse_static_assert_rest(int line, int col) {
     }
     expect_punct(")");
     expect_punct(";");
-    Stmt* assertion = xcalloc(1, sizeof(Stmt));
+    Stmt* assertion = ast_calloc(1, sizeof(Stmt));
     assertion->kind = SK_STATIC_ASSERT;
     assertion->line = line;
     assertion->col = col;
@@ -3115,7 +3123,7 @@ static Expr* parse_asm_expr(void) {
     }
     if (!check_punct("(")) { diag_error(line, col, "expected '(' after asm"); return NULL; }
     next_token();
-    Expr* e = xcalloc(1, sizeof(Expr));
+    Expr* e = ast_calloc(1, sizeof(Expr));
     e->kind = NK_ASM; e->line = line; e->col = col;
     e->u.asm_e.is_volatile = is_vol;
     if (g_cur.kind == TK_STR) {
@@ -3173,7 +3181,7 @@ static Stmt* parse_stmt(void) {
     if (check_kw("__asm__") || check_kw("asm")) {   // 属性処理より先に判定する
         Expr* ae = parse_asm_expr();
         if (check_punct(";")) next_token();
-        Stmt* st = xcalloc(1, sizeof(Stmt));
+        Stmt* st = ast_calloc(1, sizeof(Stmt));
         st->kind = SK_EXPR_STMT; st->line = line; st->col = col;
         st->u.expr.expr = ae;
         return st;
@@ -3192,7 +3200,7 @@ static Stmt* parse_stmt(void) {
                 diag_error(case_line, case_col, "case label is not an integer constant expression");
         }
         expect_punct(":");
-        Stmt* cs = xcalloc(1, sizeof(Stmt));
+        Stmt* cs = ast_calloc(1, sizeof(Stmt));
         cs->kind = SK_CASE; cs->line = case_line; cs->col = case_col;
         cs->u.case_.is_default = is_default;
         cs->u.case_.value = cval;
@@ -3201,7 +3209,10 @@ static Stmt* parse_stmt(void) {
         switch_pending_add(cs);
         Stmt* body = parse_stmt();
         if (body) {
-            cs->u.case_.body = xrealloc(cs->u.case_.body, sizeof(Stmt*) * (cs->u.case_.n_body + 1));
+            int nb = cs->u.case_.n_body;
+            if (nb == 0) cs->u.case_.body = xmalloc(sizeof(Stmt*) * 8);
+            else if (nb >= 8 && (nb & (nb - 1)) == 0)
+                cs->u.case_.body = xrealloc(cs->u.case_.body, sizeof(Stmt*) * (size_t)(nb * 2));
             cs->u.case_.body[cs->u.case_.n_body++] = body;
         }
         return cs;
@@ -3209,7 +3220,7 @@ static Stmt* parse_stmt(void) {
 
     if (check_punct(";")) {
         next_token();
-        Stmt* empty = xcalloc(1, sizeof(Stmt));
+        Stmt* empty = ast_calloc(1, sizeof(Stmt));
         empty->kind = SK_EXPR_STMT; empty->line = line; empty->col = col;
         empty->u.expr.expr = mk_int(0, line, col);
         return empty;
@@ -3225,7 +3236,7 @@ static Stmt* parse_stmt(void) {
         return parse_static_assert_rest(line, col);
 
     if (accept_kw("return")) {
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_RETURN; s->line = line; s->col = col;
         if (check_punct(";")) {
             next_token();
@@ -3237,20 +3248,20 @@ static Stmt* parse_stmt(void) {
     }
     if (accept_kw("break")) {
         expect_punct(";");
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_BREAK; s->line = line; s->col = col;
         return s;
     }
     if (accept_kw("continue")) {
         expect_punct(";");
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_CONTINUE; s->line = line; s->col = col;
         return s;
     }
     if (accept_kw("goto")) {
         char* label = eat_ident();
         expect_punct(";");
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_GOTO; s->line = line; s->col = col;
         s->u.label.label = label;
         return s;
@@ -3262,7 +3273,7 @@ static Stmt* parse_stmt(void) {
         Stmt* then_ = parse_substatement();
         Stmt* else_ = NULL;
         if (accept_kw("else")) else_ = parse_substatement();
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_IF; s->line = line; s->col = col;
         s->u.if_.cond = cond; s->u.if_.then = then_; s->u.if_.else_ = else_;
         return s;
@@ -3272,7 +3283,7 @@ static Stmt* parse_stmt(void) {
         Expr* cond = parse_expr();
         expect_punct(")");
         Stmt* body = parse_substatement();
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_WHILE; s->line = line; s->col = col;
         s->u.while_.cond = cond; s->u.while_.body = body;
         return s;
@@ -3284,7 +3295,7 @@ static Stmt* parse_stmt(void) {
         Expr* cond = parse_expr();
         expect_punct(")");
         expect_punct(";");
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_DO; s->line = line; s->col = col;
         s->u.do_.cond = cond; s->u.do_.body = body;
         return s;
@@ -3306,14 +3317,14 @@ static Stmt* parse_stmt(void) {
                 if (!init_stmt) {
 // 宣言失敗時は式として再パース
                     g_lx = save_lx; g_cur = save_cur;
-                    init_stmt = xcalloc(1, sizeof(Stmt));
+                    init_stmt = ast_calloc(1, sizeof(Stmt));
                     init_stmt->kind = SK_EXPR_STMT; init_stmt->line = line; init_stmt->col = col;
                     init_stmt->u.expr.expr = parse_expr();
                     expect_punct(";");
                 }
             } else {
                 g_lx = save_lx; g_cur = save_cur;
-                init_stmt = xcalloc(1, sizeof(Stmt));
+                init_stmt = ast_calloc(1, sizeof(Stmt));
                 init_stmt->kind = SK_EXPR_STMT; init_stmt->line = line; init_stmt->col = col;
                 init_stmt->u.expr.expr = parse_expr();
                 expect_punct(";");
@@ -3330,7 +3341,7 @@ static Stmt* parse_stmt(void) {
             expect_punct(")");
         }
         Stmt* body = parse_substatement();
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_FOR; s->line = line; s->col = col;
         s->u.for_.init_stmt = init_stmt; s->u.for_.cond = cond; s->u.for_.post = post; s->u.for_.body = body;
         g_n_ptvars = variables_at_entry;
@@ -3355,7 +3366,7 @@ static Stmt* parse_stmt(void) {
                 Expr* value = NULL;
                 if (!is_default) value = parse_assignment();
                 expect_punct(":");
-                Stmt* cs = xcalloc(1, sizeof(Stmt));
+                Stmt* cs = ast_calloc(1, sizeof(Stmt));
                 cs->kind = SK_CASE; cs->line = case_line; cs->col = case_col;
                 long long cval = 0;
                 if (!is_default && !eval_const_int(value, &cval))
@@ -3366,7 +3377,10 @@ static Stmt* parse_stmt(void) {
                 while (!check_kw("case") && !check_kw("default") && !check_punct("}") && g_cur.kind != TK_EOF) {
                     Stmt* s2 = parse_stmt();
                     if (s2) {
-                        cs->u.case_.body = xrealloc(cs->u.case_.body, sizeof(Stmt*) * (cs->u.case_.n_body + 1));
+                        int nb = cs->u.case_.n_body;
+                        if (nb == 0) cs->u.case_.body = xmalloc(sizeof(Stmt*) * 8);
+                        else if (nb >= 8 && (nb & (nb - 1)) == 0)
+                            cs->u.case_.body = xrealloc(cs->u.case_.body, sizeof(Stmt*) * (size_t)(nb * 2));
                         cs->u.case_.body[cs->u.case_.n_body++] = s2;
                     }
                 }
@@ -3382,7 +3396,7 @@ static Stmt* parse_stmt(void) {
         expect_punct("}");
         // 入れ子の case は比較チェーンへ複製し、ラベルは本体に置く。
         for (int i = pending_base; i < g_n_pending_cases; i++) {
-            Stmt* ph = xcalloc(1, sizeof(Stmt));
+            Stmt* ph = ast_calloc(1, sizeof(Stmt));
             *ph = *g_pending_cases[i];
             ph->u.case_.body = NULL;
             ph->u.case_.n_body = 0;
@@ -3390,7 +3404,7 @@ static Stmt* parse_stmt(void) {
         }
         g_n_pending_cases = pending_base;
         g_parse_switch_depth--;
-        Stmt* s2 = xcalloc(1, sizeof(Stmt));
+        Stmt* s2 = ast_calloc(1, sizeof(Stmt));
         s2->kind = SK_SWITCH; s2->line = line; s2->col = col;
         s2->u.switch_.cond = cond;
         s2->u.switch_.body = cases->u.block.stmts;
@@ -3401,7 +3415,7 @@ static Stmt* parse_stmt(void) {
     if (check_punct_next_is_colon()) {
         char* label = eat_ident();
         expect_punct(":");
-        Stmt* s = xcalloc(1, sizeof(Stmt));
+        Stmt* s = ast_calloc(1, sizeof(Stmt));
         s->kind = SK_LABEL; s->line = line; s->col = col;
         s->u.label.label = label;
         return s;
@@ -3427,7 +3441,7 @@ static Stmt* parse_stmt(void) {
     if (t) alignment = parse_alignment_specifiers(alignment);
     if (t != NULL && check_punct(";")) {
         next_token();
-        Stmt* empty = xcalloc(1, sizeof(Stmt));
+        Stmt* empty = ast_calloc(1, sizeof(Stmt));
         empty->kind = SK_EXPR_STMT; empty->line = line; empty->col = col;
         empty->u.expr.expr = mk_int(0, line, col);
         g_constexpr_mode = false;
@@ -3445,7 +3459,7 @@ static Stmt* parse_stmt(void) {
     }
     Expr* expr = parse_expr();   // 式文はカンマ演算子を含む
     expect_punct(";");
-    Stmt* s = xcalloc(1, sizeof(Stmt));
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
     s->kind = SK_EXPR_STMT; s->line = line; s->col = col;
     s->u.expr.expr = expr;
     return s;
@@ -3454,7 +3468,7 @@ static Stmt* parse_stmt(void) {
 // パラメータリスト('(' は消費済み)
 static FuncDef* parse_params_after_lparen(Type* ret_ty, char* name, int line, int col) {
     int variables_at_entry = g_n_ptvars;
-    FuncDef* fd = xcalloc(1, sizeof(FuncDef));
+    FuncDef* fd = ast_calloc(1, sizeof(FuncDef));
     fd->ret_ty = ret_ty; fd->name = name; fd->line = line; fd->col = col;
     if (check_punct(")")) fd->no_prototype = true;   // () は引数情報なし
     if (!check_punct(")")) {
@@ -3719,7 +3733,7 @@ static bool parse_global_decl_after_type(Type* t, bool is_static, bool is_extern
         alias_register(d.name);
         // 関数型の宣言子 (例: extern __typeof(f) g;) は関数宣言として扱う
         if (d.ty && d.ty->kind == T_FUNCTION) {
-            FuncDef* fd = xcalloc(1, sizeof(FuncDef));
+            FuncDef* fd = ast_calloc(1, sizeof(FuncDef));
             fd->name = d.name;
             fd->ret_ty = d.ty->elem;
             fd->is_definition = false;

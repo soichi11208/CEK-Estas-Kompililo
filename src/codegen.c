@@ -26,6 +26,34 @@ static int struct_id_of(Type* t) {
 static int anon_member_containing(TypeDef* td, const char* name);
 
 static FILE* g_out;
+static int g_opt_level;
+static int g_noopt_depth;
+
+typedef struct {
+    char* text;
+    bool noopt;
+} AsmLine;
+
+static AsmLine* g_asm_lines;
+static int g_n_asm_lines;
+static int g_cap_asm_lines;
+static Arena g_peep_arena;
+
+void codegen_set_opt(int level) { g_opt_level = level; }
+
+static void push_asm_line(const char* s, int len) {
+    if (g_n_asm_lines == g_cap_asm_lines) {
+        g_cap_asm_lines = g_cap_asm_lines ? g_cap_asm_lines * 2 : 1024;
+        g_asm_lines = xrealloc(g_asm_lines, sizeof(AsmLine) * (size_t)g_cap_asm_lines);
+    }
+    char* copy = arena_alloc(&g_peep_arena, (size_t)len + 1);
+    memcpy(copy, s, (size_t)len);
+    copy[len] = '\0';
+    g_asm_lines[g_n_asm_lines].text = copy;
+    g_asm_lines[g_n_asm_lines].noopt = g_noopt_depth > 0;
+    g_n_asm_lines++;
+}
+
 static int g_label_count;
 static int g_str_count;
 static int g_frame;   // 現在の関数のフレームサイズ
@@ -40,10 +68,38 @@ static int g_va_named_stack; // 名前付き引数のうちスタック渡しの
 
 
 static void emit(const char* fmt, ...) {
-    va_list ap; va_start(ap, fmt);
-    vfprintf(g_out, fmt, ap);
+    va_list ap;
+    if (g_opt_level <= 0) {
+        va_start(ap, fmt);
+        vfprintf(g_out, fmt, ap);
+        va_end(ap);
+        fputc('\n', g_out);
+        return;
+    }
+    char stack_buf[512];
+    va_start(ap, fmt);
+    int n = vsnprintf(stack_buf, sizeof(stack_buf), fmt, ap);
     va_end(ap);
-    fputc('\n', g_out);
+    char* buf = stack_buf;
+    char* heap_buf = NULL;
+    if (n >= (int)sizeof(stack_buf)) {
+        heap_buf = xmalloc((size_t)n + 1);
+        va_start(ap, fmt);
+        vsnprintf(heap_buf, (size_t)n + 1, fmt, ap);
+        va_end(ap);
+        buf = heap_buf;
+    }
+    const char* p = buf;
+    for (;;) {
+        const char* nl = strchr(p, '\n');
+        if (!nl) {
+            push_asm_line(p, (int)strlen(p));
+            break;
+        }
+        push_asm_line(p, (int)(nl - p));
+        p = nl + 1;
+    }
+    free(heap_buf);
 }
 
 static int new_label(void) { return g_label_count++; }
@@ -107,12 +163,12 @@ static void emit_rodata_string(int id, const char* s, int length) {
     emit("\t.section .rodata");
     emit(".LC%d:", id);
     for (int offset = 0; offset < length;) {
-        fputs("\t.byte\t", g_out);
+        char buf[128];
+        int pos = snprintf(buf, sizeof(buf), "\t.byte\t");
         for (int i = 0; i < 16 && offset < length; i++, offset++) {
-            if (i) fputc(',', g_out);
-            fprintf(g_out, "%u", (unsigned char)s[offset]);
+            pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos, "%s%u", i ? "," : "", (unsigned char)s[offset]);
         }
-        fputc('\n', g_out);
+        emit("%s", buf);
     }
     emit("\t.byte\t0");
 }
@@ -2795,7 +2851,7 @@ static void gen_expr_int(Expr* e) {
             convert_integer_rax(e->ty);
         return;
     }
-    case NK_ASM: gen_asm(e); return;
+    case NK_ASM: g_noopt_depth++; gen_asm(e); g_noopt_depth--; return;
     case NK_BUILTIN1: {
         gen_expr_int(e->u.builtin1.arg);
         int code = e->u.builtin1.code;
@@ -5299,9 +5355,252 @@ static void gen_function(FuncDef* fd) {
     emit("\t.size\t%s, .-%s", fd->name, fd->name);
 }
 
+static bool asm_is_inst(const AsmLine* l) {
+    return l && !l->noopt && l->text && l->text[0] == '\t' && l->text[1] != '.' && l->text[1] != '#';
+}
+
+static bool asm_mentions_rax(const char* s) {
+    return strstr(s, "%rax") || strstr(s, "%eax") || strstr(s, "%ax") || strstr(s, "%al") || strstr(s, "%ah");
+}
+
+static bool asm_ends_with(const char* s, const char* suffix) {
+    size_t slen = strlen(s), tlen = strlen(suffix);
+    return slen >= tlen && strcmp(s + slen - tlen, suffix) == 0;
+}
+
+static bool asm_starts_with(const char* s, const char* prefix) {
+    return strncmp(s, prefix, strlen(prefix)) == 0;
+}
+
+static bool asm_reads_flags(const char* s) {
+    if (!s || s[0] != '\t') return true;
+    const char* p = s + 1;
+    if (asm_starts_with(p, "jmp\t")) return false;
+    if (p[0] == 'j' || asm_starts_with(p, "set") || asm_starts_with(p, "cmov") ||
+        asm_starts_with(p, "adc") || asm_starts_with(p, "sbb"))
+        return true;
+    return false;
+}
+
+static bool asm_overwrites_rax_purely(const char* s) {
+    if (!s || s[0] != '\t') return false;
+    if (strcmp(s, "\tpopq\t%rax") == 0) return true;
+    if (strcmp(s, "\txorl\t%eax, %eax") == 0) return true;
+    if (!asm_ends_with(s, ", %rax") && !asm_ends_with(s, ", %eax")) return false;
+    if (!(asm_starts_with(s, "\tmovq\t") || asm_starts_with(s, "\tmovl\t") ||
+          asm_starts_with(s, "\tmovzbl\t") || asm_starts_with(s, "\tmovzwl\t") ||
+          asm_starts_with(s, "\tmovslq\t") || asm_starts_with(s, "\tmovabsq\t") ||
+          asm_starts_with(s, "\tleaq\t")))
+        return false;
+    const char* comma = strrchr(s, ',');
+    if (!comma) return false;
+    size_t src_len = (size_t)(comma - s);
+    char src[256];
+    if (src_len >= sizeof(src)) return false;
+    memcpy(src, s, src_len);
+    src[src_len] = '\0';
+    return !asm_mentions_rax(src);
+}
+
+static bool asm_writes_32bit_zero_ext(const char* s, const char* reg32) {
+    char pat[16];
+    snprintf(pat, sizeof(pat), ", %%%s", reg32);
+    if (!asm_ends_with(s, pat)) return false;
+    return asm_starts_with(s, "\tmovl\t") || asm_starts_with(s, "\tmovzbl\t") ||
+           asm_starts_with(s, "\tmovzwl\t") || asm_starts_with(s, "\txorl\t");
+}
+
+static char* asm_replace_fmt(const char* fmt, ...) {
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    if (n < 0) n = 0;
+    if (n >= (int)sizeof(buf)) n = (int)sizeof(buf) - 1;
+    char* res = arena_alloc(&g_peep_arena, (size_t)n + 1);
+    memcpy(res, buf, (size_t)n);
+    res[n] = '\0';
+    return res;
+}
+
+static void peephole_optimize(void) {
+    for (int pass = 0; pass < 8; pass++) {
+        bool changed = false;
+        bool in_text = false;
+        int out = 0;
+        for (int i = 0; i < g_n_asm_lines; i++) {
+            AsmLine cur = g_asm_lines[i];
+            if (strcmp(cur.text, "\t.text") == 0 || asm_starts_with(cur.text, "\t.section .text")) {
+                in_text = true;
+            } else if (asm_starts_with(cur.text, "\t.section ") ||
+                       strcmp(cur.text, "\t.data") == 0 ||
+                       strcmp(cur.text, "\t.bss") == 0) {
+                in_text = false;
+            }
+            if (!in_text || cur.noopt) {
+                g_asm_lines[out++] = cur;
+                continue;
+            }
+
+            // 1. jmp .Lxxx followed immediately by .Lxxx:
+            if (asm_starts_with(cur.text, "\tjmp\t") && i + 1 < g_n_asm_lines) {
+                const char* target = cur.text + 5;
+                size_t tlen = strlen(target);
+                const char* next = g_asm_lines[i + 1].text;
+                if (strncmp(next, target, tlen) == 0 && next[tlen] == ':' && next[tlen + 1] == '\0') {
+                    changed = true;
+                    continue;
+                }
+            }
+
+            // 2. Redundant self-move / addq $0 / subq $0
+            if (asm_is_inst(&cur)) {
+                if (strcmp(cur.text, "\tmovq\t%rax, %rax") == 0 ||
+                    strcmp(cur.text, "\tmovq\t%rcx, %rcx") == 0 ||
+                    strcmp(cur.text, "\tmovq\t%rdx, %rdx") == 0) {
+                    changed = true;
+                    continue;
+                }
+                if ((asm_starts_with(cur.text, "\taddq\t$0, %") ||
+                     asm_starts_with(cur.text, "\tsubq\t$0, %")) &&
+                    (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
+                    changed = true;
+                    continue;
+                }
+            }
+
+            // 3. pushq %rax + popq ...
+            if (strcmp(cur.text, "\tpushq\t%rax") == 0 && i + 1 < g_n_asm_lines &&
+                asm_is_inst(&g_asm_lines[i + 1])) {
+                const char* n1 = g_asm_lines[i + 1].text;
+                if (strcmp(n1, "\tpopq\t%rax") == 0) {
+                    i += 1;
+                    changed = true;
+                    continue;
+                }
+                if (asm_starts_with(n1, "\tpopq\t%") && strcmp(n1, "\tpopq\t%rsp") != 0) {
+                    cur.text = asm_replace_fmt("\tmovq\t%%rax, %s", n1 + 6);
+                    i += 1;
+                    g_asm_lines[out++] = cur;
+                    changed = true;
+                    continue;
+                }
+                // pushq %rax ; <pure load into %rax/%eax> ; movq %rax, %rcx ; popq %rax
+                if (i + 3 < g_n_asm_lines &&
+                    asm_is_inst(&g_asm_lines[i + 2]) &&
+                    asm_is_inst(&g_asm_lines[i + 3]) &&
+                    strcmp(g_asm_lines[i + 2].text, "\tmovq\t%rax, %rcx") == 0 &&
+                    strcmp(g_asm_lines[i + 3].text, "\tpopq\t%rax") == 0 &&
+                    asm_overwrites_rax_purely(n1)) {
+                    const char* comma = strrchr(n1, ',');
+                    if (comma && (strcmp(comma, ", %rax") == 0 || strcmp(comma, ", %eax") == 0)) {
+                        int prefix_len = (int)(comma - n1);
+                        const char* dst = strcmp(comma, ", %rax") == 0 ? "%rcx" : "%ecx";
+                        if (strcmp(n1, "\txorl\t%eax, %eax") == 0) {
+                            cur.text = "\txorl\t%ecx, %ecx";
+                        } else {
+                            cur.text = asm_replace_fmt("%.*s, %s", prefix_len, n1, dst);
+                        }
+                        i += 3;
+                        g_asm_lines[out++] = cur;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+
+            // 4. leaq OFF(%rbp), %rax + load/store (%rax)
+            if (asm_starts_with(cur.text, "\tleaq\t") && asm_ends_with(cur.text, "(%rbp), %rax") &&
+                i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1])) {
+                const char* comma = strrchr(cur.text, ',');
+                int mem_len = (int)(comma - (cur.text + 6));
+                const char* mem = cur.text + 6;
+                const char* n1 = g_asm_lines[i + 1].text;
+                const char* p_ind = strstr(n1, "(%rax)");
+                bool next_overwrites_rax = (i + 2 < g_n_asm_lines && asm_overwrites_rax_purely(g_asm_lines[i + 2].text));
+                bool writes_rax_itself = asm_ends_with(n1, ", %rax") || asm_ends_with(n1, ", %eax");
+                if (p_ind && (writes_rax_itself || next_overwrites_rax)) {
+                    int pre_len = (int)(p_ind - n1);
+                    const char* post = p_ind + 6;
+                    bool extra_rax = false;
+                    for (int k = 0; k <= pre_len - 4; k++) {
+                        if (strncmp(n1 + k, "%rax", 4) == 0 || strncmp(n1 + k, "%eax", 4) == 0) {
+                            extra_rax = true;
+                            break;
+                        }
+                    }
+                    if (!extra_rax && !writes_rax_itself && asm_mentions_rax(post)) extra_rax = true;
+                    if (!extra_rax) {
+                        char* replaced = asm_replace_fmt("%.*s%.*s%s", pre_len, n1, mem_len, mem, post);
+                        cur.text = replaced;
+                        i += 1;
+                        g_asm_lines[out++] = cur;
+                        changed = true;
+                        continue;
+                    }
+                }
+            }
+
+            // 5. cvtss2sd %xmm0, %xmm0 + cvtsd2ss %xmm0, %xmm0
+            if (strcmp(cur.text, "\tcvtss2sd\t%xmm0, %xmm0") == 0 && i + 1 < g_n_asm_lines &&
+                strcmp(g_asm_lines[i + 1].text, "\tcvtsd2ss\t%xmm0, %xmm0") == 0) {
+                i += 1;
+                changed = true;
+                continue;
+            }
+
+            // 6. Redundant reverse move or redundant 32-bit zero-extension using previous kept instruction
+            if (out > 0 && asm_is_inst(&cur) && asm_is_inst(&g_asm_lines[out - 1])) {
+                const char* prev = g_asm_lines[out - 1].text;
+                if ((strcmp(prev, "\tmovq\t%rdx, %rax") == 0 && strcmp(cur.text, "\tmovq\t%rax, %rdx") == 0) ||
+                    (strcmp(prev, "\tmovq\t%rax, %rdx") == 0 && strcmp(cur.text, "\tmovq\t%rdx, %rax") == 0) ||
+                    (strcmp(prev, "\tmovq\t%rcx, %rax") == 0 && strcmp(cur.text, "\tmovq\t%rax, %rcx") == 0) ||
+                    (strcmp(prev, "\tmovq\t%rax, %rcx") == 0 && strcmp(cur.text, "\tmovq\t%rcx, %rax") == 0)) {
+                    changed = true;
+                    continue;
+                }
+                if (strcmp(cur.text, "\tmovl\t%eax, %eax") == 0 && asm_writes_32bit_zero_ext(prev, "eax")) {
+                    changed = true;
+                    continue;
+                }
+                if (strcmp(cur.text, "\tmovl\t%edx, %edx") == 0 && asm_writes_32bit_zero_ext(prev, "edx")) {
+                    changed = true;
+                    continue;
+                }
+                if (strcmp(cur.text, "\tmovslq\t%edx, %rdx") == 0 &&
+                    asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rdx")) {
+                    changed = true;
+                    continue;
+                }
+            }
+
+            // 7. movq $0, %rax -> xorl %eax, %eax (when flags not read)
+            if (g_opt_level >= 2 && asm_is_inst(&cur) &&
+                (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
+                if (strcmp(cur.text, "\tmovq\t$0, %rax") == 0) {
+                    cur.text = "\txorl\t%eax, %eax";
+                    changed = true;
+                } else if (strcmp(cur.text, "\tmovq\t$0, %rcx") == 0) {
+                    cur.text = "\txorl\t%ecx, %ecx";
+                    changed = true;
+                } else if (strcmp(cur.text, "\tmovq\t$0, %rdx") == 0) {
+                    cur.text = "\txorl\t%edx, %edx";
+                    changed = true;
+                }
+            }
+
+            g_asm_lines[out++] = cur;
+        }
+        g_n_asm_lines = out;
+        if (!changed) break;
+    }
+}
+
 int codegen_emit(Program* p, const char* asm_path) {
     g_out = fopen(asm_path, "w");
     if (!g_out) { diag_fatal("cannot open %s", asm_path); return -1; }
+    g_n_asm_lines = 0;
     g_label_count = 0;
     g_str_count = 0;
     g_n_strs = 0;
@@ -5350,6 +5649,18 @@ int codegen_emit(Program* p, const char* asm_path) {
     for (int i = 0; i < g_n_wstrs; i++) emit_rodata_wstring(g_wstrs[i].id, g_wstrs[i].units, g_wstrs[i].n, g_wstrs[i].width);
     free(g_wstrs); g_wstrs = NULL; g_wstr_capacity = 0;
     free(g_strs); g_strs = NULL; g_str_capacity = 0;
+    if (g_opt_level > 0) {
+        peephole_optimize();
+        for (int i = 0; i < g_n_asm_lines; i++) {
+            fputs(g_asm_lines[i].text, g_out);
+            fputc('\n', g_out);
+        }
+        arena_free(&g_peep_arena);
+        free(g_asm_lines);
+        g_asm_lines = NULL;
+        g_n_asm_lines = 0;
+        g_cap_asm_lines = 0;
+    }
     fclose(g_out);
     g_out = NULL;
     return diag_errors() ? -1 : 0;

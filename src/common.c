@@ -5,6 +5,59 @@ void* xmalloc(size_t n) { void* p = malloc(n); if (!p) { fprintf(stderr, "cek: o
 void* xcalloc(size_t n, size_t for_n) { void* p = calloc(n, for_n); if (!p) { fprintf(stderr, "cek: out of memory\n"); exit(1); } return p; }
 void* xrealloc(void* ptr, size_t n) { void* p = realloc(ptr, n); if (!p) { fprintf(stderr, "cek: out of memory\n"); exit(1); } return p; }
 
+Arena g_ast_arena = {0};
+
+void* arena_alloc(Arena* a, size_t n) {
+    size_t aligned = (n + 7) & ~(size_t)7;
+    if (aligned == 0) aligned = 8;
+    ArenaChunk* c = a->head;
+    if (!c || c->used + aligned > c->cap) {
+        size_t cap = 65536;
+        if (aligned > cap) cap = aligned;
+        c = xmalloc(sizeof(ArenaChunk) + cap);
+        c->used = 0;
+        c->cap = cap;
+        c->next = a->head;
+        a->head = c;
+    }
+    void* p = c->data + c->used;
+    c->used += aligned;
+    return p;
+}
+
+void* arena_calloc(Arena* a, size_t n, size_t elem) {
+    size_t total = n * elem;
+    void* p = arena_alloc(a, total);
+    memset(p, 0, total);
+    return p;
+}
+
+char* arena_strdup(Arena* a, const char* s) {
+    size_t len = strlen(s) + 1;
+    char* p = arena_alloc(a, len);
+    memcpy(p, s, len);
+    return p;
+}
+
+char* arena_strndup(Arena* a, const char* s, size_t n) {
+    size_t len = 0;
+    while (len < n && s[len]) len++;
+    char* p = arena_alloc(a, len + 1);
+    memcpy(p, s, len);
+    p[len] = '\0';
+    return p;
+}
+
+void arena_free(Arena* a) {
+    ArenaChunk* c = a->head;
+    while (c) {
+        ArenaChunk* next = c->next;
+        free(c);
+        c = next;
+    }
+    a->head = NULL;
+}
+
 int64_t convert_bitint_constant(Type* t, int64_t value) {
     if (!t || t->kind != T_BITINT || t->bit_width == 64) return value;
     uint64_t sign = 1ULL << (t->bit_width - 1);
@@ -67,7 +120,7 @@ bool fold_integer_binary(Op op, Type* converted, int64_t l, int64_t r, int64_t* 
 
 Type* type_add_qualifiers(Type* type, unsigned qualifiers) {
     if (!type || !qualifiers || (type->qualifiers & qualifiers) == qualifiers) return type;
-    Type* qualified = xmalloc(sizeof(Type));
+    Type* qualified = ast_alloc(sizeof(Type));
     *qualified = *type;
     qualified->qualifiers |= qualifiers;
     if (type->kind == T_ARRAY)

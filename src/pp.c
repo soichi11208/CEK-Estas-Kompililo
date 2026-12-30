@@ -69,14 +69,38 @@ typedef struct {
 static PpMacro* g_macros;
 static int g_macros_cap;
 static int g_n_macros;
+#define PP_MACRO_HASH_SZ 8192
+static int g_macro_hash[PP_MACRO_HASH_SZ];
+static int g_pch_macro_start;
 static const char* g_source_file;
 static long long g_source_line;
 static bool g_c23_mode;
 
+static uint32_t pp_hash_str(const char* s, size_t len) {
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < len; i++) {
+        h ^= (unsigned char)s[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void macro_hash_reset(void) {
+    for (int i = 0; i < PP_MACRO_HASH_SZ; i++) g_macro_hash[i] = -1;
+}
+
 static PpMacro* macro_lookup(const char* name, size_t len) {
-    for (int i = 0; i < g_n_macros; i++) {
-        if ((size_t)strlen(g_macros[i].name) == len && memcmp(g_macros[i].name, name, len) == 0)
-            return &g_macros[i];
+    if (!name || len == 0 || len >= MAX_IDENT) return NULL;
+    uint32_t mask = PP_MACRO_HASH_SZ - 1;
+    uint32_t idx = pp_hash_str(name, len) & mask;
+    for (int probe = 0; probe < PP_MACRO_HASH_SZ; probe++) {
+        int slot = g_macro_hash[idx];
+        if (slot == -1) return NULL;
+        if (slot >= 0 && g_macros[slot].name[0] != '\0' &&
+            strlen(g_macros[slot].name) == len &&
+            memcmp(g_macros[slot].name, name, len) == 0)
+            return &g_macros[slot];
+        idx = (idx + 1) & mask;
     }
     return NULL;
 }
@@ -87,18 +111,28 @@ static bool macro_defined(const char* name) {
 }
 
 static void macro_undef(const char* name) {
-    for (int i = 0; i < g_n_macros; i++) {
-        if (strcmp(g_macros[i].name, name) == 0) {
-            free(g_macros[i].args);
-            free(g_macros[i].body);
-            memmove(&g_macros[i], &g_macros[i + 1], sizeof(PpMacro) * (size_t)(g_n_macros - i - 1));
-            g_n_macros--;
+    size_t len = strlen(name);
+    if (len == 0 || len >= MAX_IDENT) return;
+    uint32_t mask = PP_MACRO_HASH_SZ - 1;
+    uint32_t idx = pp_hash_str(name, len) & mask;
+    for (int probe = 0; probe < PP_MACRO_HASH_SZ; probe++) {
+        int slot = g_macro_hash[idx];
+        if (slot == -1) return;
+        if (slot >= 0 && g_macros[slot].name[0] != '\0' &&
+            strcmp(g_macros[slot].name, name) == 0) {
+            free(g_macros[slot].args);
+            free(g_macros[slot].body);
+            g_macros[slot].args = NULL;
+            g_macros[slot].body = NULL;
+            g_macros[slot].name[0] = '\0';
+            g_macro_hash[idx] = -2;
             return;
         }
+        idx = (idx + 1) & mask;
     }
 }
 
-static void macro_define(const char* name, bool is_function, char* args, char* body, int line) {
+static void macro_insert_raw(const char* name, bool is_function, char* args, char* body, int line) {
     macro_undef(name);
     if (g_n_macros >= g_macros_cap) {   // マクロ表は必要に応じて拡張する
         int cap = g_macros_cap ? g_macros_cap * 2 : PP_MAX_MACROS;
@@ -106,13 +140,24 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
         memset(g_macros + g_macros_cap, 0, sizeof(PpMacro) * (size_t)(cap - g_macros_cap));
         g_macros_cap = cap;
     }
-    PpMacro* m = &g_macros[g_n_macros++];
+    int slot = g_n_macros++;
+    PpMacro* m = &g_macros[slot];
     memset(m, 0, sizeof(*m));
     snprintf(m->name, sizeof(m->name), "%s", name);
     m->is_function = is_function;
     m->args = args;
+    m->body = body;
+    m->line = line;
+    size_t len = strlen(m->name);
+    uint32_t mask = PP_MACRO_HASH_SZ - 1;
+    uint32_t idx = pp_hash_str(m->name, len) & mask;
+    while (g_macro_hash[idx] >= 0) idx = (idx + 1) & mask;
+    g_macro_hash[idx] = slot;
+}
+
+static void macro_define(const char* name, bool is_function, char* args, char* body, int line) {
     // オブジェクト形式マクロは定義内の自己参照に展開禁止の印を付ける。
-    if (!is_function && body) {
+    if (!is_function && body && strstr(body, name)) {
         size_t nlen = strlen(name);
         Buf nb; buf_init(&nb);
         const char* q = body;
@@ -131,8 +176,7 @@ static void macro_define(const char* name, bool is_function, char* args, char* b
         if (nb.text && strchr(nb.text, '\x01')) { free(body); body = nb.text; }
         else free(nb.text);
     }
-    m->body = body;
-    m->line = line;
+    macro_insert_raw(name, is_function, args, body, line);
 }
 
 
@@ -1441,13 +1485,16 @@ static bool once_add(const char* abs_path) {
 }
 
 static bool once_seen(const char* abs_path) {
+    for (int i = 0; i < g_n_once_files; i++) {
+        if (strcmp(g_once_files[i], abs_path) == 0) return true;
+    }
     char* canon = realpath(abs_path, NULL);
-    char* key = canon ? canon : strdup(abs_path);
+    if (!canon) return false;
     bool seen = false;
     for (int i = 0; i < g_n_once_files; i++) {
-        if (strcmp(g_once_files[i], key) == 0) { seen = true; break; }
+        if (strcmp(g_once_files[i], canon) == 0) { seen = true; break; }
     }
-    free(key);
+    free(canon);
     return seen;
 }
 
@@ -2045,9 +2092,148 @@ static void process_lines(Buf* out, const char* base_path, const char* base_dir,
 }
 
 
+static char** g_include_files;
+static int g_n_include_files;
+static char* g_pch_input;
+
+void pp_add_include_file(const char* path) {
+    g_include_files = xrealloc(g_include_files, sizeof(char*) * (size_t)(g_n_include_files + 1));
+    g_include_files[g_n_include_files++] = strdup(path);
+}
+
+void pp_set_pch_input(const char* path) {
+    free(g_pch_input);
+    g_pch_input = path ? strdup(path) : NULL;
+}
+
+static void pch_write_u32(FILE* f, uint32_t v) { fwrite(&v, 4, 1, f); }
+static bool pch_read_u32(const unsigned char* p, size_t sz, size_t* off, uint32_t* out) {
+    if (*off + 4 > sz) return false;
+    memcpy(out, p + *off, 4);
+    *off += 4;
+    return true;
+}
+
+int pp_write_pch(const char* path, const char* expanded) {
+    FILE* f = fopen(path, "wb");
+    if (!f) return -1;
+    fwrite("CEKPCH1\0", 1, 8, f);
+    // Strip blank lines from PCH expanded text to minimize lexing work.
+    char* compact = NULL;
+    uint32_t exp_len = 0;
+    if (expanded) {
+        size_t raw_len = strlen(expanded);
+        compact = xmalloc(raw_len + 1);
+        const char* p = expanded;
+        while (*p) {
+            const char* nl = strchr(p, '\n');
+            size_t len = nl ? (size_t)(nl - p) : strlen(p);
+            bool non_empty = false;
+            for (size_t k = 0; k < len; k++) {
+                if (p[k] != ' ' && p[k] != '\t' && p[k] != '\r') { non_empty = true; break; }
+            }
+            if (non_empty) {
+                memcpy(compact + exp_len, p, len);
+                exp_len += (uint32_t)len;
+                compact[exp_len++] = '\n';
+            }
+            if (!nl) break;
+            p = nl + 1;
+        }
+    }
+    pch_write_u32(f, exp_len);
+    if (exp_len) fwrite(compact, 1, exp_len, f);
+    free(compact);
+    pch_write_u32(f, (uint32_t)g_n_once_files);
+    for (int i = 0; i < g_n_once_files; i++) {
+        uint32_t l = (uint32_t)strlen(g_once_files[i]);
+        pch_write_u32(f, l);
+        fwrite(g_once_files[i], 1, l, f);
+    }
+    uint32_t nm = 0;
+    for (int i = g_pch_macro_start; i < g_n_macros; i++)
+        if (g_macros[i].name[0] != '\0') nm++;
+    pch_write_u32(f, nm);
+    for (int i = g_pch_macro_start; i < g_n_macros; i++) {
+        PpMacro* m = &g_macros[i];
+        if (m->name[0] == '\0') continue;
+        unsigned char is_fn = m->is_function ? 1 : 0;
+        fwrite(&is_fn, 1, 1, f);
+        uint32_t nl = (uint32_t)strlen(m->name);
+        uint32_t al = m->args ? (uint32_t)strlen(m->args) : 0;
+        uint32_t bl = m->body ? (uint32_t)strlen(m->body) : 0;
+        pch_write_u32(f, nl);
+        pch_write_u32(f, al);
+        pch_write_u32(f, bl);
+        pch_write_u32(f, (uint32_t)m->line);
+        fwrite(m->name, 1, nl, f);
+        if (al) fwrite(m->args, 1, al, f);
+        if (bl) fwrite(m->body, 1, bl, f);
+    }
+    fclose(f);
+    return 0;
+}
+
+static bool load_pch(const char* path, Buf* out) {
+    FILE* f = fopen(path, "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz < 16) { fclose(f); return false; }
+    unsigned char* buf = xmalloc((size_t)sz);
+    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(buf); return false; }
+    fclose(f);
+    if (memcmp(buf, "CEKPCH1\0", 8) != 0) { free(buf); return false; }
+    size_t off = 8;
+    uint32_t exp_len = 0, n_once = 0, nm = 0;
+    if (!pch_read_u32(buf, (size_t)sz, &off, &exp_len) || off + exp_len > (size_t)sz) { free(buf); return false; }
+    if (exp_len) {
+        buf_putn(out, (const char*)(buf + off), exp_len);
+        buf_putc(out, '\n');
+        off += exp_len;
+    }
+    if (!pch_read_u32(buf, (size_t)sz, &off, &n_once)) { free(buf); return false; }
+    for (uint32_t i = 0; i < n_once; i++) {
+        uint32_t l = 0;
+        if (!pch_read_u32(buf, (size_t)sz, &off, &l) || off + l > (size_t)sz) { free(buf); return false; }
+        if (g_n_once_files < PP_MAX_VISITED) {
+            char* p = xmalloc(l + 1);
+            memcpy(p, buf + off, l); p[l] = '\0';
+            g_once_files[g_n_once_files++] = p;
+        }
+        off += l;
+    }
+    if (!pch_read_u32(buf, (size_t)sz, &off, &nm)) { free(buf); return false; }
+    for (uint32_t i = 0; i < nm; i++) {
+        if (off + 1 > (size_t)sz) { free(buf); return false; }
+        bool is_fn = buf[off++] != 0;
+        uint32_t nl = 0, al = 0, bl = 0, ln = 0;
+        if (!pch_read_u32(buf, (size_t)sz, &off, &nl) ||
+            !pch_read_u32(buf, (size_t)sz, &off, &al) ||
+            !pch_read_u32(buf, (size_t)sz, &off, &bl) ||
+            !pch_read_u32(buf, (size_t)sz, &off, &ln) ||
+            off + nl + al + bl > (size_t)sz) { free(buf); return false; }
+        char name[MAX_IDENT];
+        size_t cnl = nl < MAX_IDENT - 1 ? nl : MAX_IDENT - 1;
+        memcpy(name, buf + off, cnl); name[cnl] = '\0';
+        off += nl;
+        char* args = NULL;
+        if (al) { args = xmalloc(al + 1); memcpy(args, buf + off, al); args[al] = '\0'; off += al; }
+        char* body = xmalloc(bl + 1);
+        if (bl) memcpy(body, buf + off, bl);
+        body[bl] = '\0';
+        off += bl;
+        macro_insert_raw(name, is_fn, args, body, (int)ln);
+    }
+    free(buf);
+    return true;
+}
+
 char* preprocess(const char* main_filename, const char* source, const char* std_version, int* errs_out) {
     if (errs_out) *errs_out = 0;
     g_n_macros = 0;
+    macro_hash_reset();
     g_n_frames = 0;
     g_n_once_files = 0;
     for (int i = 0; i < g_n_builtin_dirs; i++) free(g_builtin_dirs[i]);
@@ -2171,9 +2357,26 @@ char* preprocess(const char* main_filename, const char* source, const char* std_
     int errs = 0;
     Buf out; buf_init(&out);
 
+    g_pch_macro_start = g_n_macros;
+    if (g_pch_input) {
+        if (!load_pch(g_pch_input, &out)) {
+            diag_error(1, 0, "preprocessor: cannot load PCH '%s'", g_pch_input);
+            errs++;
+        }
+    }
     g_main_filename = main_filename;
     g_main_source = (char*)source;
     const char* main_dir = cur_dir_of(main_filename);
+    for (int i = 0; i < g_n_include_files; i++) {
+        char* abs_path = resolve_include(g_include_files[i], main_dir, true, 0);
+        if (!abs_path) { errs++; continue; }
+        if (!once_seen(abs_path)) {
+            const char* inc_dir = cur_dir_of(abs_path);
+            process_lines(&out, abs_path, inc_dir, 1, &errs);
+            free((void*)inc_dir);
+        }
+        free(abs_path);
+    }
     process_lines(&out, NULL, main_dir, 0, &errs);
     g_main_source = NULL;
 

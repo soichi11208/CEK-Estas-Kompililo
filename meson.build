@@ -4,7 +4,7 @@ project('cek', 'c',
 
 sources = files(
   'src/main.c', 'src/lex.c', 'src/parse.c', 'src/sema.c',
-  'src/codegen.c', 'src/diag.c', 'src/pp.c', 'src/common.c',
+  'src/opt.c', 'src/codegen.c', 'src/diag.c', 'src/pp.c', 'src/common.c',
   'src/asm.c', 'src/link.c',
 )
 libm = meson.get_compiler('c').find_library('m')
