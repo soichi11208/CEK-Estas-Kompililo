@@ -1002,6 +1002,7 @@ static int link_pe_executable(char** objs, int n_objs, const char* out_path) {
 }
 
 static int g_preloaded_objs;
+static int g_preloaded_defaults;
 
 int link_preload_begin(int n_objs) {
     if (g_win64 || n_objs <= 0 || n_objs > MAX_OBJ) return 0;
@@ -1009,7 +1010,10 @@ int link_preload_begin(int n_objs) {
     memset(g_obj, 0, sizeof(Obj) * (size_t)n_objs);
     g_nlib = 0;
     load_named_library("c");
+    load_named_library("m");
+    load_named_library("gcc_s");
     g_preloaded_objs = n_objs;
+    g_preloaded_defaults = 1;
     return 1;
 }
 
@@ -1023,13 +1027,16 @@ void link_preload_abort(void) {
     for (int i = 0; i < g_preloaded_objs; i++) free(g_obj[i].data);
     g_nobj = 0;
     g_preloaded_objs = 0;
+    g_preloaded_defaults = 0;
 }
 
 int link_executable(char** objs, int n_objs, const char* out_path) {
     if (g_win64) return link_pe_executable(objs, n_objs, out_path);
     int shared = g_shared;   // 0: 実行ファイル / 1: 共有ライブラリ
     int preloaded = g_preloaded_objs;
+    int preloaded_defaults = g_preloaded_defaults;
     g_preloaded_objs = 0;
+    g_preloaded_defaults = 0;
     g_nsym = 0;
     if (!preloaded) { g_nobj = 0; g_nlib = 0; }
     memset(g_sym_hash, -1, sizeof(g_sym_hash));
@@ -1067,7 +1074,12 @@ int link_executable(char** objs, int n_objs, const char* out_path) {
         g_nobj++;
     }
     if (!preloaded) load_named_library("c");
-    for (int i = 0; i < g_nextra; i++) load_named_library(g_extra_libs[i]);
+    for (int i = 0; i < g_nextra; i++) {
+        if (preloaded_defaults &&
+            (strcmp(g_extra_libs[i], "m") == 0 || strcmp(g_extra_libs[i], "gcc_s") == 0))
+            continue;
+        load_named_library(g_extra_libs[i]);
+    }
 
     // アーカイブからの取り込み (未定義シンボルを満たすメンバーだけ)
     if (g_narch > 0) {

@@ -28,24 +28,29 @@ int g_opt_level;
 int g_direct_asm;
 bool g_discard_val;
 
-static void out_grow(size_t need) {
-    if (g_out_len + need <= g_out_cap) return;
+static void out_grow_slow(size_t need) {
     size_t cap = g_out_cap ? g_out_cap * 2 : 262144;
     while (cap < g_out_len + need) cap *= 2;
     g_out_buf = xrealloc(g_out_buf, cap);
     g_out_cap = cap;
 }
 
-static void out_bytes(const char* s, size_t n) {
-    out_grow(n + 1);
-    memcpy(g_out_buf + g_out_len, s, n);
-    g_out_len += n;
-}
+#define out_grow(need) do { \
+    size_t _og_need = (need); \
+    if (g_out_len + _og_need > g_out_cap) out_grow_slow(_og_need); \
+} while (0)
 
-static void out_char(char c) {
-    if (g_out_len + 2 > g_out_cap) out_grow(2);
-    g_out_buf[g_out_len++] = c;
-}
+#define out_bytes(s, n) do { \
+    size_t _ob_n = (n); \
+    out_grow(_ob_n + 1); \
+    memcpy(g_out_buf + g_out_len, (s), _ob_n); \
+    g_out_len += _ob_n; \
+} while (0)
+
+#define out_char(c) do { \
+    if (g_out_len + 2 > g_out_cap) out_grow_slow(2); \
+    g_out_buf[g_out_len++] = (c); \
+} while (0)
 
 static void out_u64(unsigned long long v) {
     char tmp[24];
@@ -119,13 +124,59 @@ int g_va_named_stack; // 名前付き引数のうちスタック渡しの個数
 
 
 void emit(const char* fmt, ...) {
+    const char* fp = fmt;
+    const char* first_nl = NULL;
+    while (*fp && *fp != '%') {
+        if (*fp == '\n' && !first_nl) first_nl = fp;
+        fp++;
+    }
+    if (!*fp) {
+        size_t len = (size_t)(fp - fmt);
+        if (g_opt_level > 0) {
+            if (!first_nl) {
+                push_asm_line(fmt, (int)len);
+            } else {
+                const char* sp = fmt;
+                const char* nl = first_nl;
+                for (;;) {
+                    push_asm_line(sp, (int)(nl - sp));
+                    sp = nl + 1;
+                    nl = strchr(sp, '\n');
+                    if (!nl) {
+                        push_asm_line(sp, (int)((fmt + len) - sp));
+                        break;
+                    }
+                }
+            }
+            return;
+        }
+        if (g_direct_asm) {
+            if (len < 512) {
+                char lbuf[512];
+                memcpy(lbuf, fmt, len + 1);
+                asm_stream_text_line(lbuf);
+            } else {
+                g_out_len = 0;
+                out_bytes(fmt, len);
+                out_char('\0');
+                asm_stream_text_line(g_out_buf);
+                g_out_len = 0;
+            }
+            return;
+        }
+        out_bytes(fmt, len);
+        out_char('\n');
+        return;
+    }
     va_list ap;
     size_t save_len = g_out_len;
     va_start(ap, fmt);
     const char* p = fmt;
     bool fallback = false;
+    bool first_pct = true;
     while (*p) {
-        const char* pct = strchr(p, '%');
+        const char* pct = first_pct ? fp : strchr(p, '%');
+        first_pct = false;
         if (!pct) {
             out_bytes(p, strlen(p));
             break;
@@ -1369,7 +1420,58 @@ void gen_call(Expr* e) {
                 return;
             }
             if (simple_args && n == 1) {
-                gen_integer_conversion(e->u.call.args[0], argument_types[0]);
+                Expr* a0 = e->u.call.args[0];
+                bool p0_int32 = !g_direct_asm && g_opt_level >= 2 && !need_al &&
+                                0 < e->u.call.n_parameters && argument_types[0] &&
+                                (argument_types[0]->kind == T_INT || argument_types[0]->kind == T_UINT);
+                if (p0_int32) {
+                    long long imm;
+                    if (a0->kind == NK_BIN && (a0->u.bin.op == OP_ADD || a0->u.bin.op == OP_SUB)) {
+                        VarInfo* av = simple_local_var(a0->u.bin.l);
+                        if (av && av->reg_id > 0 && ty_size(av->ty) == 4 && ty_is_signed(av->ty) &&
+                            a0->ty && ty_size(a0->ty) == 4 && ty_is_signed(a0->ty) &&
+                            (!a0->u.bin.arithmetic_ty ||
+                             (a0->u.bin.arithmetic_ty->kind != T_UINT &&
+                              a0->u.bin.arithmetic_ty->kind != T_BITINT &&
+                              !is_flt_ty(a0->u.bin.arithmetic_ty))) &&
+                            expr_simple_imm32(a0->u.bin.r, &imm)) {
+                            long long delta = (a0->u.bin.op == OP_ADD) ? imm : -imm;
+                            if (delta >= -2147483648LL && delta <= 2147483647LL) {
+                                if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
+                                if (delta == 0) emit("\tmovl\t%%%s, %%edi", k_reg32[av->reg_id]);
+                                else emit("\tleal\t%lld(%%%s), %%edi", delta, k_reg64[av->reg_id]);
+                                emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
+                                if (!aligned) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
+                                return;
+                            }
+                        }
+                    }
+                    VarInfo* av = simple_local_var(a0);
+                    if (av && av->reg_id > 0 && ty_size(av->ty) == 4 && av->ty->kind != T_BOOL) {
+                        if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
+                        emit("\tmovl\t%%%s, %%edi", k_reg32[av->reg_id]);
+                        emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
+                        if (!aligned) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
+                        return;
+                    }
+                    if (expr_simple_imm32(a0, &imm)) {
+                        if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
+                        emit("\tmovl\t$%lld, %%edi", imm);
+                        emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
+                        if (!aligned) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
+                        return;
+                    }
+                    if (!a0->ty || (!is_flt_ty(a0->ty) && !is_i128_ty(a0->ty) && !is_cplx_ty(a0->ty)))
+                        gen_expr_int(a0);
+                    else
+                        gen_integer_conversion(a0, argument_types[0]);
+                    if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
+                    emit("\tmovl\t%%eax, %%edi");
+                    emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
+                    if (!aligned) { emit("\taddq\t$8, %%rsp"); g_sp_depth -= 8; }
+                    return;
+                }
+                gen_integer_conversion(a0, argument_types[0]);
                 if (!aligned) { emit("\tsubq\t$8, %%rsp"); g_sp_depth += 8; }
                 if (g_direct_asm && !g_pic) {
                     static const unsigned char m[] = {0x48,0x89,0xc7};
@@ -1387,10 +1489,18 @@ void gen_call(Expr* e) {
             if (simple_args && n == 2 && aligned) {
                 Expr* a0 = e->u.call.args[0];
                 Expr* a1 = e->u.call.args[1];
+                bool proto2 = !g_direct_asm && g_opt_level >= 2 && !need_al && e->u.call.n_parameters >= 2;
+                bool p0_int32 = proto2 && argument_types[0] &&
+                                (argument_types[0]->kind == T_INT || argument_types[0]->kind == T_UINT);
+                bool p1_int32 = proto2 && argument_types[1] &&
+                                (argument_types[1]->kind == T_INT || argument_types[1]->kind == T_UINT);
                 long long imm1;
                 VarInfo* v1 = simple_local_var(a1);
                 if (expr_simple_imm32(a1, &imm1) && (!argument_types[1] || argument_types[1]->kind != T_BOOL)) {
-                    gen_integer_conversion(a0, argument_types[0]);
+                    if (p0_int32 && (!a0->ty || (!is_flt_ty(a0->ty) && !is_i128_ty(a0->ty) && !is_cplx_ty(a0->ty))))
+                        gen_expr_int(a0);
+                    else
+                        gen_integer_conversion(a0, argument_types[0]);
                     if (g_direct_asm && !g_pic) {
                         static const unsigned char m1[] = {0x48,0x89,0xc7};
                         asm_stream_bytes(m1, 3);
@@ -1399,16 +1509,22 @@ void gen_call(Expr* e) {
                         asm_stream_call_sym(callee);
                         return;
                     }
-                    emit("\tmovq\t%%rax, %%rdi");
-                    emit("\tmovq\t$%lld, %%rsi", imm1);
+                    emit(p0_int32 ? "\tmovl\t%%eax, %%edi" : "\tmovq\t%%rax, %%rdi");
+                    emit(p1_int32 ? "\tmovl\t$%lld, %%esi" : "\tmovq\t$%lld, %%rsi", imm1);
                     if (need_al) emit("\tmovl\t$0, %%eax");
                     emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                     return;
                 }
                 if (v1 && (!argument_types[1] || (argument_types[1]->kind == v1->ty->kind && argument_types[1]->size == v1->ty->size && argument_types[1]->is_signed == v1->ty->is_signed))) {
-                    gen_integer_conversion(a0, argument_types[0]);
-                    emit("\tmovq\t%%rax, %%rdi");
-                    emit_load_local_var(v1, "rsi", "esi");
+                    if (p0_int32 && (!a0->ty || (!is_flt_ty(a0->ty) && !is_i128_ty(a0->ty) && !is_cplx_ty(a0->ty))))
+                        gen_expr_int(a0);
+                    else
+                        gen_integer_conversion(a0, argument_types[0]);
+                    emit(p0_int32 ? "\tmovl\t%%eax, %%edi" : "\tmovq\t%%rax, %%rdi");
+                    if (p1_int32 && v1->reg_id > 0 && ty_size(v1->ty) == 4)
+                        emit("\tmovl\t%%%s, %%esi", k_reg32[v1->reg_id]);
+                    else
+                        emit_load_local_var(v1, "rsi", "esi");
                     if (need_al) emit("\tmovl\t$0, %%eax");
                     emit(g_pic ? "\tcall\t%s@PLT" : "\tcall\t%s", callee);
                     return;
@@ -1477,6 +1593,10 @@ void gen_call(Expr* e) {
         emit("\tsubq\t$%d, %%rsp", sret_sz);
         g_sp_depth += sret_sz;
     }
+    FuncInfo* gen_cfi = (!g_win64 && !g_direct_asm && g_opt_level >= 2 && !indirect && fn->kind == NK_IDENT)
+                        ? sema_find_func(fn->u.ident.name) : NULL;
+    bool proto_nonvar = gen_cfi && !gen_cfi->variadic &&
+                        !(gen_cfi->declaration && gen_cfi->declaration->no_prototype);
     int pushed = 0;
     for (int i = 0; i < n; i++) {
         Expr* a = e->u.call.args[i];
@@ -1536,6 +1656,10 @@ void gen_call(Expr* e) {
                 emit("\tcvtsd2ss\t%%xmm0, %%xmm2");
                 emit("\tvcvtps2ph\t$0, %%xmm2, %%xmm2");
                 emit("\tmovd\t%%xmm2, %%eax");
+            } else if (proto_nonvar && i < e->u.call.n_parameters && type &&
+                       (type->kind == T_INT || type->kind == T_UINT) &&
+                       (!a->ty || (!is_flt_ty(a->ty) && !is_i128_ty(a->ty) && !is_cplx_ty(a->ty)))) {
+                gen_expr_int(a);
             } else {
                 gen_integer_conversion(a, type);
             }
@@ -1555,6 +1679,7 @@ void gen_call(Expr* e) {
         }
     }
     static const char* argreg[6] = { "rdi", "rsi", "rdx", "rcx", "r8", "r9" };
+    static const char* argreg32[6] = { "edi", "esi", "edx", "ecx", "r8d", "r9d" };
     static const char* win_argreg[4] = { "rcx", "rdx", "r8", "r9" };
     for (int i = 0; i < n; i++) {
         int location = locations[i];
@@ -1574,10 +1699,14 @@ void gen_call(Expr* e) {
         if (is_i128_ty(argument_types[i])) {
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i] + 8, argreg[location + 1]);
-        } else if (passes_in_xmm(argument_types[i]))
+        } else if (passes_in_xmm(argument_types[i])) {
             emit("\tmovq\t%d(%%rsp), %%xmm%d", stage[i], location);
-        else
+        } else if (proto_nonvar && i < e->u.call.n_parameters && argument_types[i] &&
+                   (argument_types[i]->kind == T_INT || argument_types[i]->kind == T_UINT)) {
+            emit("\tmovl\t%d(%%rsp), %%%s", stage[i], argreg32[location]);
+        } else {
             emit("\tmovq\t%d(%%rsp), %%%s", stage[i], argreg[location]);
+        }
     }
     int shadow = g_win64 ? 32 : 0;
     int total_stack = shadow + nstack;
@@ -1945,6 +2074,26 @@ void gen_branch_if(Expr* e, int target, bool jump_if_true) {
         }
     }
     if (!e->ty || (!is_i128_ty(e->ty) && !is_cplx_ty(e->ty) && !is_flt_ty(e->ty))) {
+        if (!g_direct_asm && g_opt_level >= 2 && e->kind == NK_INDEX &&
+            e->ty && is_int_ty(e->ty) && !is_i128_ty(e->ty) && e->ty->kind != T_BITINT &&
+            e->ty->kind != T_POINTER && !e->ty->is_atomic && !(e->ty->qualifiers & QUAL_VOLATILE)) {
+            int elem = ty_size(e->ty);
+            VarInfo* bv = simple_local_var(e->u.index.base);
+            VarInfo* iv = simple_local_var(e->u.index.index);
+            if ((elem == 1 || elem == 4) && bv && bv->reg_id > 0 &&
+                bv->ty && bv->ty->kind == T_POINTER &&
+                !(bv->ty->qualifiers & QUAL_VOLATILE) &&
+                (!bv->ty->elem || !(bv->ty->elem->qualifiers & QUAL_VOLATILE)) &&
+                !has_evaluated_array_bound(bv->ty->elem) &&
+                iv && iv->reg_id > 0 && iv->ty->kind != T_BOOL &&
+                (ty_size(iv->ty) == 4 || ty_size(iv->ty) == 8)) {
+                emit_load_local_var(iv, "rax", "eax");
+                if (elem == 1) emit("\tcmpb\t$0, (%%%s,%%rax)", k_reg64[bv->reg_id]);
+                else emit("\tcmpl\t$0, (%%%s,%%rax,4)", k_reg64[bv->reg_id]);
+                emit(jump_if_true ? "\tjne\t.L%d" : "\tje\t.L%d", target);
+                return;
+            }
+        }
         gen_expr_int(e);
         if (g_direct_asm) {
             static const unsigned char t[] = {0x48,0x85,0xc0};
@@ -2332,7 +2481,11 @@ void gen_expr_int(Expr* e) {
                 int sz = ty_size(incv->ty);
                 if (incv->reg_id > 0) {
                     if (post && !discard) emit_load_local_var(incv, "rax", "eax");
-                    emit("\t%s\t$%d, %%%s", inc ? "addq" : "subq", step, k_reg64[incv->reg_id]);
+                    if (sz == 4) {
+                        emit("\t%s\t$%d, %%%s", inc ? "addl" : "subl", step, k_reg32[incv->reg_id]);
+                    } else {
+                        emit("\t%s\t$%d, %%%s", inc ? "addq" : "subq", step, k_reg64[incv->reg_id]);
+                    }
                     if (!post && !discard) emit_load_local_var(incv, "rax", "eax");
                     return;
                 }
@@ -2672,18 +2825,44 @@ void gen_expr_int(Expr* e) {
             if (clv && clv->ty->kind != T_BOOL) {
                 long long rimm;
                 VarInfo* crv = simple_local_var(e->u.bin.r);
-                if (clv->reg_id > 0 && (plain == OP_ADD || plain == OP_SUB) &&
-                    clv->ty->kind != T_POINTER && ty_size(clv->ty) == 8 &&
-                    (!e->u.bin.arithmetic_ty || (e->u.bin.arithmetic_ty->kind != T_UINT && e->u.bin.arithmetic_ty->kind != T_BITINT))) {
-                    if (expr_simple_imm32(e->u.bin.r, &rimm)) {
-                        emit(plain == OP_ADD ? "\taddq\t$%lld, %%%s" : "\tsubq\t$%lld, %%%s", rimm, k_reg64[clv->reg_id]);
-                        if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
-                        return;
+                if (clv->reg_id > 0 && clv->ty->kind != T_POINTER &&
+                    (plain == OP_ADD || plain == OP_SUB || plain == OP_BIT_AND ||
+                     plain == OP_BIT_OR || plain == OP_BIT_XOR) &&
+                    (!e->u.bin.arithmetic_ty ||
+                     (!is_flt_ty(e->u.bin.arithmetic_ty) && e->u.bin.arithmetic_ty->kind != T_BITINT &&
+                      !is_i128_ty(e->u.bin.arithmetic_ty)))) {
+                    int csz = ty_size(clv->ty);
+                    if (csz == 8 && (plain == OP_ADD || plain == OP_SUB) &&
+                        (!e->u.bin.arithmetic_ty || e->u.bin.arithmetic_ty->kind != T_UINT)) {
+                        if (expr_simple_imm32(e->u.bin.r, &rimm)) {
+                            emit(plain == OP_ADD ? "\taddq\t$%lld, %%%s" : "\tsubq\t$%lld, %%%s", rimm, k_reg64[clv->reg_id]);
+                            if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
+                            return;
+                        }
+                        if (crv) {
+                            emit_load_local_var(crv, "rax", "eax");
+                            emit(plain == OP_ADD ? "\taddq\t%%rax, %%%s" : "\tsubq\t%%rax, %%%s", k_reg64[clv->reg_id]);
+                            if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
+                            return;
+                        }
                     }
-                    if (crv) {
-                        emit_load_local_var(crv, "rax", "eax");
-                        emit(plain == OP_ADD ? "\taddq\t%%rax, %%%s" : "\tsubq\t%%rax, %%%s", k_reg64[clv->reg_id]);
-                        if (!discard) emit("\tmovq\t%%%s, %%rax", k_reg64[clv->reg_id]);
+                    if (!g_direct_asm && csz == 4 && (!e->u.bin.r->ty || !is_i128_ty(e->u.bin.r->ty))) {
+                        const char* mnem = (plain == OP_ADD) ? "addl" :
+                                           (plain == OP_SUB) ? "subl" :
+                                           (plain == OP_BIT_AND) ? "andl" :
+                                           (plain == OP_BIT_OR) ? "orl" : "xorl";
+                        const char* d32 = k_reg32[clv->reg_id];
+                        if (expr_simple_imm32(e->u.bin.r, &rimm)) {
+                            emit("\t%s\t$%lld, %%%s", mnem, rimm, d32);
+                        } else if (crv && crv->reg_id > 0 && ty_size(crv->ty) == 4) {
+                            emit("\t%s\t%%%s, %%%s", mnem, k_reg32[crv->reg_id], d32);
+                        } else {
+                            gen_expr_int(e->u.bin.r);
+                            emit("\t%s\t%%eax, %%%s", mnem, d32);
+                        }
+                        if (!discard) {
+                            emit(ty_is_signed(clv->ty) ? "\tmovslq\t%%%s, %%rax" : "\tmovl\t%%%s, %%eax", d32);
+                        }
                         return;
                     }
                 }
@@ -2776,6 +2955,44 @@ void gen_expr_int(Expr* e) {
             }
             VarInfo* lv = simple_local_var(e->u.bin.l);
             if (lv) {
+                if (!g_direct_asm && lv->reg_id > 0 && ty_size(lv->ty) == 4 &&
+                    lv->ty->kind != T_BOOL && lv->ty->kind != T_BITINT && !lv->ty->is_atomic) {
+                    Expr* rhs = e->u.bin.r;
+                    long long imm;
+                    if (rhs->kind == NK_BIN && (rhs->u.bin.op == OP_ADD || rhs->u.bin.op == OP_SUB) &&
+                        simple_local_var(rhs->u.bin.l) == lv && expr_simple_imm32(rhs->u.bin.r, &imm) &&
+                        (!rhs->ty || (!is_flt_ty(rhs->ty) && !is_cplx_ty(rhs->ty) && !is_i128_ty(rhs->ty))) &&
+                        (!rhs->u.bin.arithmetic_ty ||
+                         (!is_flt_ty(rhs->u.bin.arithmetic_ty) && !is_cplx_ty(rhs->u.bin.arithmetic_ty) &&
+                          rhs->u.bin.arithmetic_ty->kind != T_BITINT && !is_i128_ty(rhs->u.bin.arithmetic_ty)))) {
+                        long long delta = (rhs->u.bin.op == OP_ADD) ? imm : -imm;
+                        if (discard) {
+                            emit(rhs->u.bin.op == OP_ADD ? "\taddl\t$%lld, %%%s" : "\tsubl\t$%lld, %%%s",
+                                 imm, k_reg32[lv->reg_id]);
+                            return;
+                        }
+                        if (delta >= -2147483648LL && delta <= 2147483647LL) {
+                            if (delta != 0) emit("\tleal\t%lld(%%%s), %%%s", delta, k_reg64[lv->reg_id], k_reg32[lv->reg_id]);
+                            emit(ty_is_signed(lv->ty) ? "\tmovslq\t%%%s, %%rax" : "\tmovl\t%%%s, %%eax",
+                                 k_reg32[lv->reg_id]);
+                            return;
+                        }
+                    }
+                    if (discard && (!rhs->ty || (!is_flt_ty(rhs->ty) && !is_i128_ty(rhs->ty) && !is_cplx_ty(rhs->ty)))) {
+                        if (expr_simple_imm32(rhs, &imm)) {
+                            emit("\tmovl\t$%lld, %%%s", imm, k_reg32[lv->reg_id]);
+                            return;
+                        }
+                        VarInfo* rv = simple_local_var(rhs);
+                        if (rv && rv->reg_id > 0 && ty_size(rv->ty) == 4) {
+                            emit("\tmovl\t%%%s, %%%s", k_reg32[rv->reg_id], k_reg32[lv->reg_id]);
+                            return;
+                        }
+                        gen_expr_int(rhs);
+                        emit("\tmovl\t%%eax, %%%s", k_reg32[lv->reg_id]);
+                        return;
+                    }
+                }
                 gen_integer_conversion(e->u.bin.r, lv->ty);
                 emit_store_local_var_rax(lv);
                 return;
@@ -3062,12 +3279,18 @@ int codegen_emit_obj(Program* p, const char* obj_path) {
             size_t l = strlen(s);
             if (l < sizeof(lbuf)) {
                 memcpy(lbuf, s, l + 1);
-                asm_stream_text_line(lbuf);
+                if (g_asm_lines[i].noopt)
+                    asm_stream_text_line(lbuf);
+                else
+                    asm_stream_single_line(lbuf);
             } else {
                 g_out_len = 0;
                 out_bytes(s, l);
                 out_char('\0');
-                asm_stream_text_line(g_out_buf);
+                if (g_asm_lines[i].noopt)
+                    asm_stream_text_line(g_out_buf);
+                else
+                    asm_stream_single_line(g_out_buf);
             }
         }
         arena_free(&g_peep_arena);

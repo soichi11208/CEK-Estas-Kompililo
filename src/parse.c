@@ -189,23 +189,12 @@ static int type_def_reserve(const char* name, TypeKind kind) {
     return g_program.n_type_defs++;
 }
 
-void next_token(void) { lex_next_into(&g_lx, &g_cur); }
 bool check_punct_multi(const char* s) {
     if (g_cur.punct != 128 || g_cur.start[0] != s[0] || g_cur.start[1] != s[1]) return false;
     if (!s[2]) return g_cur.len == 2;
     return g_cur.len == 3 && g_cur.start[2] == s[2];
 }
-bool check_kw(const char* s) {
-    if (g_cur.kind != TK_IDENT || g_cur.start[0] != s[0]) return false;
-    const char* p = g_cur.start;
-    int n = g_cur.len;
-    int i = 1;
-    while (i < n && s[i] == p[i]) i++;
-    return i == n && s[i] == '\0';
-}
-bool accept_punct_ch(unsigned char c) { if (g_cur.punct == c) { next_token(); return true; } return false; }
 bool accept_punct_multi(const char* s) { if (check_punct_multi(s)) { next_token(); return true; } return false; }
-bool accept_kw(const char* s) { if (check_kw(s)) { next_token(); return true; } return false; }
 // 構文エラー後の同期点(`;` `}` 文頭キーワード)までトークンを進める。
 static bool is_sync_token(void) {
     if (check_punct(";") || check_punct("}")) return true;
@@ -1478,7 +1467,7 @@ static Type* parse_type_inner(bool allow_void) {
 
     if (check_kw("unsigned") || check_kw("signed") || check_kw("__signed__") || check_kw("__signed")) {
         bool is_unsigned = accept_kw("unsigned");
-        if (!is_unsigned) { if (!accept_kw("signed")) { accept_kw("__signed__") || accept_kw("__signed"); } }
+        if (!is_unsigned) { if (!accept_kw("signed")) { (void)(accept_kw("__signed__") || accept_kw("__signed")); } }
         if (accept_kw("long")) {
             int n = 1;
             while (accept_kw("long")) n++;

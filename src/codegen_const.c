@@ -1,14 +1,54 @@
 #include "codegen_internal.h"
 
+static char g_byte_dec[256][4];
+static unsigned char g_byte_dlen[256];
+static int g_byte_dec_ready;
+
+static void init_byte_dec_table(void) {
+    for (int i = 0; i < 256; i++) {
+        int n = 0;
+        if (i >= 100) {
+            g_byte_dec[i][n++] = (char)('0' + i / 100);
+            g_byte_dec[i][n++] = (char)('0' + (i / 10) % 10);
+            g_byte_dec[i][n++] = (char)('0' + i % 10);
+        } else if (i >= 10) {
+            g_byte_dec[i][n++] = (char)('0' + i / 10);
+            g_byte_dec[i][n++] = (char)('0' + i % 10);
+        } else {
+            g_byte_dec[i][n++] = (char)('0' + i);
+        }
+        g_byte_dec[i][n] = '\0';
+        g_byte_dlen[i] = (unsigned char)n;
+    }
+    g_byte_dec_ready = 1;
+}
+
 void emit_rodata_string(int id, const char* s, int length) {
+    if (!g_byte_dec_ready) init_byte_dec_table();
     emit("\t.section .rodata");
     emit(".LC%d:", id);
     for (int offset = 0; offset < length;) {
         char buf[128];
-        int pos = snprintf(buf, sizeof(buf), "\t.byte\t");
+        buf[0] = '\t';
+        buf[1] = '.';
+        buf[2] = 'b';
+        buf[3] = 'y';
+        buf[4] = 't';
+        buf[5] = 'e';
+        buf[6] = '\t';
+        int pos = 7;
         for (int i = 0; i < 16 && offset < length; i++, offset++) {
-            pos += snprintf(buf + pos, sizeof(buf) - (size_t)pos, "%s%u", i ? "," : "", (unsigned char)s[offset]);
+            if (i) buf[pos++] = ',';
+            unsigned v = (unsigned char)s[offset];
+            unsigned l = g_byte_dlen[v];
+            buf[pos] = g_byte_dec[v][0];
+            if (l > 1) {
+                buf[pos + 1] = g_byte_dec[v][1];
+                if (l > 2) buf[pos + 2] = g_byte_dec[v][2];
+            }
+            pos += (int)l;
         }
+        buf[pos] = '\0';
         emit("%s", buf);
     }
     emit("\t.byte\t0");
@@ -1381,43 +1421,53 @@ int alloc_func_regs(FuncDef* fd, VarInfo* out_vars[9], bool* out_frameless, bool
     return n_alloc;
 }
 
-static bool asm_is_inst(const AsmLine* l) {
-    return l && !l->noopt && l->text && l->text[0] == '\t' && l->text[1] != '.' && l->text[1] != '#';
-}
+#define asm_text_is_inst(s) ((s) && (s)[0] == '\t' && (s)[1] != '.' && (s)[1] != '#')
+#define asm_is_inst_at(idx) (!g_asm_lines[(idx)].noopt && asm_text_is_inst(g_asm_lines[(idx)].text))
+
+#define asm_starts_with(s, pfx) \
+    ((s)[0] == (pfx)[0] && (s)[1] == (pfx)[1] && (s)[2] == (pfx)[2] && \
+     (sizeof(pfx) <= 4 || strncmp((s), (pfx), sizeof(pfx) - 1) == 0))
+
+#define asm_starts_with_len(s, slen, pfx) \
+    ((slen) >= sizeof(pfx) - 1 && (s)[0] == (pfx)[0] && (s)[1] == (pfx)[1] && (s)[2] == (pfx)[2] && \
+     (sizeof(pfx) <= 4 || memcmp((s), (pfx), sizeof(pfx) - 1) == 0))
+
+#define asm_ends_with_lit(s, slen, suf) \
+    ((slen) >= sizeof(suf) - 1 && \
+     (s)[(slen) - 1] == (suf)[sizeof(suf) - 2] && \
+     memcmp((s) + (slen) - (sizeof(suf) - 1), (suf), sizeof(suf) - 1) == 0)
 
 static bool asm_mentions_rax(const char* s) {
     return strstr(s, "%rax") || strstr(s, "%eax") || strstr(s, "%ax") || strstr(s, "%al") || strstr(s, "%ah");
 }
 
-static bool asm_ends_with(const char* s, const char* suffix) {
-    size_t slen = strlen(s), tlen = strlen(suffix);
-    return slen >= tlen && strcmp(s + slen - tlen, suffix) == 0;
-}
-
-static bool asm_starts_with(const char* s, const char* prefix) {
-    return strncmp(s, prefix, strlen(prefix)) == 0;
-}
-
 static bool asm_reads_flags(const char* s) {
     if (!s || s[0] != '\t') return true;
     const char* p = s + 1;
-    if (asm_starts_with(p, "jmp\t")) return false;
-    if (p[0] == 'j' || asm_starts_with(p, "set") || asm_starts_with(p, "cmov") ||
-        asm_starts_with(p, "adc") || asm_starts_with(p, "sbb"))
-        return true;
+    if (p[0] == 'j') return !asm_starts_with(p, "jmp\t");
+    if (p[0] == 's') return asm_starts_with(p, "set") || asm_starts_with(p, "sbb");
+    if (p[0] == 'c') return asm_starts_with(p, "cmov");
+    if (p[0] == 'a') return asm_starts_with(p, "adc");
     return false;
 }
 
 static bool asm_overwrites_rax_purely(const char* s) {
     if (!s || s[0] != '\t') return false;
-    if (strcmp(s, "\tpopq\t%rax") == 0) return true;
-    if (strcmp(s, "\txorl\t%eax, %eax") == 0) return true;
-    if (!asm_ends_with(s, ", %rax") && !asm_ends_with(s, ", %eax")) return false;
-    if (!(asm_starts_with(s, "\tmovq\t") || asm_starts_with(s, "\tmovl\t") ||
-          asm_starts_with(s, "\tmovzbl\t") || asm_starts_with(s, "\tmovzwl\t") ||
-          asm_starts_with(s, "\tmovslq\t") || asm_starts_with(s, "\tmovabsq\t") ||
-          asm_starts_with(s, "\tleaq\t")))
-        return false;
+    char c1 = s[1];
+    if (c1 == 'p') return strcmp(s, "\tpopq\t%rax") == 0;
+    if (c1 == 'x') return strcmp(s, "\txorl\t%eax, %eax") == 0;
+    if (c1 != 'm' && c1 != 'l') return false;
+    size_t slen = strlen(s);
+    if (slen < 12 || s[slen - 1] != 'x' || s[slen - 2] != 'a') return false;
+    if (!asm_ends_with_lit(s, slen, ", %rax") && !asm_ends_with_lit(s, slen, ", %eax")) return false;
+    if (c1 == 'l') {
+        if (!asm_starts_with_len(s, slen, "\tleaq\t")) return false;
+    } else {
+        if (!(asm_starts_with_len(s, slen, "\tmovq\t") || asm_starts_with_len(s, slen, "\tmovl\t") ||
+              asm_starts_with_len(s, slen, "\tmovzbl\t") || asm_starts_with_len(s, slen, "\tmovzwl\t") ||
+              asm_starts_with_len(s, slen, "\tmovslq\t") || asm_starts_with_len(s, slen, "\tmovabsq\t")))
+            return false;
+    }
     const char* comma = strrchr(s, ',');
     if (!comma) return false;
     size_t src_len = (size_t)(comma - s);
@@ -1428,12 +1478,52 @@ static bool asm_overwrites_rax_purely(const char* s) {
     return !asm_mentions_rax(src);
 }
 
-static bool asm_writes_32bit_zero_ext(const char* s, const char* reg32) {
-    char pat[16];
-    snprintf(pat, sizeof(pat), ", %%%s", reg32);
-    if (!asm_ends_with(s, pat)) return false;
-    return asm_starts_with(s, "\tmovl\t") || asm_starts_with(s, "\tmovzbl\t") ||
-           asm_starts_with(s, "\tmovzwl\t") || asm_starts_with(s, "\txorl\t");
+static bool asm_writes_32bit_zero_ext(const char* s, size_t slen, const char* pat6) {
+    if (slen < 8 || memcmp(s + slen - 6, pat6, 6) != 0) return false;
+    switch (s[1]) {
+    case 'm': return asm_starts_with_len(s, slen, "\tmovl\t") ||
+                     asm_starts_with_len(s, slen, "\tmovzbl\t") ||
+                     asm_starts_with_len(s, slen, "\tmovzwl\t");
+    case 'x': return asm_starts_with_len(s, slen, "\txorl\t");
+    case 'l': return asm_starts_with_len(s, slen, "\tleal\t");
+    case 'a': return asm_starts_with_len(s, slen, "\taddl\t") || asm_starts_with_len(s, slen, "\tandl\t");
+    case 's': return asm_starts_with_len(s, slen, "\tsubl\t");
+    case 'i': return asm_starts_with_len(s, slen, "\timull\t");
+    case 'o': return asm_starts_with_len(s, slen, "\torl\t");
+    default: return false;
+    }
+}
+
+static const char* reg64_to_32(const char* r64) {
+    if (strcmp(r64, "rbx") == 0) return "ebx";
+    if (strcmp(r64, "rcx") == 0) return "ecx";
+    if (strcmp(r64, "rdx") == 0) return "edx";
+    if (strcmp(r64, "rsi") == 0) return "esi";
+    if (strcmp(r64, "rdi") == 0) return "edi";
+    if (r64[0] == 'r' && r64[1] >= '8' && r64[1] <= '9' && r64[2] == '\0') {
+        static const char* r8_9[2] = { "r8d", "r9d" };
+        return r8_9[r64[1] - '8'];
+    }
+    if (r64[0] == 'r' && r64[1] == '1' && r64[2] >= '0' && r64[2] <= '5' && r64[3] == '\0') {
+        static const char* r10_15[6] = { "r10d", "r11d", "r12d", "r13d", "r14d", "r15d" };
+        return r10_15[r64[2] - '0'];
+    }
+    return NULL;
+}
+
+static bool parse_movq_pos_imm32_rax(const char* s, size_t slen, long long* out) {
+    if (!asm_starts_with_len(s, slen, "\tmovq\t$")) return false;
+    const char* p = s + 7;
+    if (*p < '0' || *p > '9') return false;
+    unsigned long long v = 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (unsigned long long)(*p - '0');
+        if (v > 2147483647ULL) return false;
+        p++;
+    }
+    if (strcmp(p, ", %rax") != 0) return false;
+    *out = (long long)v;
+    return true;
 }
 
 static char* asm_replace_fmt(const char* fmt, ...) {
@@ -1451,209 +1541,314 @@ static char* asm_replace_fmt(const char* fmt, ...) {
 }
 
 void peephole_optimize(void) {
-    for (int pass = 0; pass < 8; pass++) {
+    for (int pass = 0; pass < 2; pass++) {
         bool changed = false;
         bool in_text = false;
         int out = 0;
         for (int i = 0; i < g_n_asm_lines; i++) {
             AsmLine cur = g_asm_lines[i];
-            if (strcmp(cur.text, "\t.text") == 0 || asm_starts_with(cur.text, "\t.section .text")) {
-                in_text = true;
-            } else if (asm_starts_with(cur.text, "\t.section ") ||
-                       strcmp(cur.text, "\t.data") == 0 ||
-                       strcmp(cur.text, "\t.bss") == 0) {
-                in_text = false;
+            const char* ct = cur.text;
+            if (ct[0] == '\t' && ct[1] == '.') {
+                if (strcmp(ct, "\t.text") == 0 || asm_starts_with(ct, "\t.section .text")) {
+                    in_text = true;
+                } else if (asm_starts_with(ct, "\t.section ") ||
+                           strcmp(ct, "\t.data") == 0 ||
+                           strcmp(ct, "\t.bss") == 0) {
+                    in_text = false;
+                }
+                g_asm_lines[out++] = cur;
+                continue;
             }
-            if (!in_text || cur.noopt) {
+            if (!in_text || cur.noopt || !asm_text_is_inst(ct)) {
                 g_asm_lines[out++] = cur;
                 continue;
             }
 
-            // 1. jmp .Lxxx followed immediately by .Lxxx:
-            if (asm_starts_with(cur.text, "\tjmp\t") && i + 1 < g_n_asm_lines) {
-                const char* target = cur.text + 5;
-                size_t tlen = strlen(target);
-                const char* next = g_asm_lines[i + 1].text;
-                if (strncmp(next, target, tlen) == 0 && next[tlen] == ':' && next[tlen + 1] == '\0') {
-                    changed = true;
-                    continue;
-                }
-            }
-
-            // 2. Redundant self-move / addq $0 / subq $0
-            if (asm_is_inst(&cur)) {
-                if (strcmp(cur.text, "\tmovq\t%rax, %rax") == 0 ||
-                    strcmp(cur.text, "\tmovq\t%rcx, %rcx") == 0 ||
-                    strcmp(cur.text, "\tmovq\t%rdx, %rdx") == 0) {
-                    changed = true;
-                    continue;
-                }
-                if ((asm_starts_with(cur.text, "\taddq\t$0, %") ||
-                     asm_starts_with(cur.text, "\tsubq\t$0, %")) &&
-                    (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
-                    changed = true;
-                    continue;
-                }
-            }
-
-            // 2b. Dead movslq %eax, %rax before 32-bit %eax ALU (addl/subl/imull/andl/orl/xorl ..., %eax)
-            if (g_opt_level >= 2 && strcmp(cur.text, "\tmovslq\t%eax, %rax") == 0 &&
-                i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1])) {
-                const char* n1 = g_asm_lines[i + 1].text;
-                if (asm_ends_with(n1, ", %eax") &&
-                    (asm_starts_with(n1, "\taddl\t") || asm_starts_with(n1, "\tsubl\t") ||
-                     asm_starts_with(n1, "\timull\t") || asm_starts_with(n1, "\tandl\t") ||
-                     asm_starts_with(n1, "\torl\t") || asm_starts_with(n1, "\txorl\t"))) {
-                    changed = true;
-                    continue;
-                }
-            }
-
-            // 3. pushq %rax + popq ...
-            if (strcmp(cur.text, "\tpushq\t%rax") == 0 && i + 1 < g_n_asm_lines &&
-                asm_is_inst(&g_asm_lines[i + 1])) {
-                const char* n1 = g_asm_lines[i + 1].text;
-                if (strcmp(n1, "\tpopq\t%rax") == 0) {
-                    i += 1;
-                    changed = true;
-                    continue;
-                }
-                if (asm_starts_with(n1, "\tpopq\t%") && strcmp(n1, "\tpopq\t%rsp") != 0) {
-                    cur.text = asm_replace_fmt("\tmovq\t%%rax, %s", n1 + 6);
-                    i += 1;
-                    g_asm_lines[out++] = cur;
-                    changed = true;
-                    continue;
-                }
-                // pushq %rax ; <pure load into %rax/%eax> ; movq %rax, %rcx ; popq %rax
-                if (i + 3 < g_n_asm_lines &&
-                    asm_is_inst(&g_asm_lines[i + 2]) &&
-                    asm_is_inst(&g_asm_lines[i + 3]) &&
-                    strcmp(g_asm_lines[i + 2].text, "\tmovq\t%rax, %rcx") == 0 &&
-                    strcmp(g_asm_lines[i + 3].text, "\tpopq\t%rax") == 0 &&
-                    asm_overwrites_rax_purely(n1)) {
-                    const char* comma = strrchr(n1, ',');
-                    if (comma && (strcmp(comma, ", %rax") == 0 || strcmp(comma, ", %eax") == 0)) {
-                        int prefix_len = (int)(comma - n1);
-                        const char* dst = strcmp(comma, ", %rax") == 0 ? "%rcx" : "%ecx";
-                        if (strcmp(n1, "\txorl\t%eax, %eax") == 0) {
-                            cur.text = "\txorl\t%ecx, %ecx";
-                        } else {
-                            cur.text = asm_replace_fmt("%.*s, %s", prefix_len, n1, dst);
-                        }
-                        i += 3;
-                        g_asm_lines[out++] = cur;
+            size_t ct_len = strlen(ct);
+            switch (ct[1]) {
+            case 'j':
+                // 1. jmp .Lxxx followed immediately by .Lxxx:
+                if (asm_starts_with_len(ct, ct_len, "\tjmp\t") && i + 1 < g_n_asm_lines) {
+                    const char* target = ct + 5;
+                    size_t tlen = ct_len - 5;
+                    const char* next = g_asm_lines[i + 1].text;
+                    if (strncmp(next, target, tlen) == 0 && next[tlen] == ':' && next[tlen + 1] == '\0') {
                         changed = true;
                         continue;
                     }
                 }
-            }
+                break;
 
-            // 4. leaq OFF(%rbp), %rax + load/store (%rax)
-            if (asm_starts_with(cur.text, "\tleaq\t") && asm_ends_with(cur.text, "(%rbp), %rax") &&
-                i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1])) {
-                const char* comma = strrchr(cur.text, ',');
-                int mem_len = (int)(comma - (cur.text + 6));
-                const char* mem = cur.text + 6;
-                const char* n1 = g_asm_lines[i + 1].text;
-                const char* p_ind = strstr(n1, "(%rax)");
-                bool next_overwrites_rax = (i + 2 < g_n_asm_lines && asm_overwrites_rax_purely(g_asm_lines[i + 2].text));
-                bool writes_rax_itself = asm_ends_with(n1, ", %rax") || asm_ends_with(n1, ", %eax");
-                if (p_ind && (writes_rax_itself || next_overwrites_rax)) {
-                    int pre_len = (int)(p_ind - n1);
-                    const char* post = p_ind + 6;
-                    bool extra_rax = false;
-                    for (int k = 0; k <= pre_len - 4; k++) {
-                        if (strncmp(n1 + k, "%rax", 4) == 0 || strncmp(n1 + k, "%eax", 4) == 0) {
-                            extra_rax = true;
-                            break;
-                        }
+            case 'a':
+            case 's':
+                // 2. Redundant addq $0 / subq $0
+                if ((asm_starts_with_len(ct, ct_len, "\taddq\t$0, %") ||
+                     asm_starts_with_len(ct, ct_len, "\tsubq\t$0, %")) &&
+                    (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
+                    changed = true;
+                    continue;
+                }
+                break;
+
+            case 'p':
+                // 3. pushq %rax + popq ...
+                if (strcmp(ct, "\tpushq\t%rax") == 0 && i + 1 < g_n_asm_lines &&
+                    asm_is_inst_at(i + 1)) {
+                    const char* n1 = g_asm_lines[i + 1].text;
+                    if (strcmp(n1, "\tpopq\t%rax") == 0) {
+                        i += 1;
+                        changed = true;
+                        continue;
                     }
-                    if (!extra_rax && !writes_rax_itself && asm_mentions_rax(post)) extra_rax = true;
-                    if (!extra_rax) {
-                        char* replaced = asm_replace_fmt("%.*s%.*s%s", pre_len, n1, mem_len, mem, post);
-                        cur.text = replaced;
+                    if (asm_starts_with(n1, "\tpopq\t%") && strcmp(n1, "\tpopq\t%rsp") != 0) {
+                        cur.text = asm_replace_fmt("\tmovq\t%%rax, %s", n1 + 6);
                         i += 1;
                         g_asm_lines[out++] = cur;
                         changed = true;
                         continue;
                     }
+                    // pushq %rax ; <pure load into %rax/%eax> ; movq %rax, %rcx ; popq %rax
+                    if (i + 3 < g_n_asm_lines &&
+                        asm_is_inst_at(i + 2) &&
+                        asm_is_inst_at(i + 3) &&
+                        strcmp(g_asm_lines[i + 2].text, "\tmovq\t%rax, %rcx") == 0 &&
+                        strcmp(g_asm_lines[i + 3].text, "\tpopq\t%rax") == 0 &&
+                        asm_overwrites_rax_purely(n1)) {
+                        const char* comma = strrchr(n1, ',');
+                        if (comma && (strcmp(comma, ", %rax") == 0 || strcmp(comma, ", %eax") == 0)) {
+                            int prefix_len = (int)(comma - n1);
+                            const char* dst = strcmp(comma, ", %rax") == 0 ? "%rcx" : "%ecx";
+                            if (strcmp(n1, "\txorl\t%eax, %eax") == 0) {
+                                cur.text = "\txorl\t%ecx, %ecx";
+                            } else {
+                                cur.text = asm_replace_fmt("%.*s, %s", prefix_len, n1, dst);
+                            }
+                            i += 3;
+                            g_asm_lines[out++] = cur;
+                            changed = true;
+                            continue;
+                        }
+                    }
                 }
-            }
+                break;
 
-            // 5. cvtss2sd %xmm0, %xmm0 + cvtsd2ss %xmm0, %xmm0
-            if (strcmp(cur.text, "\tcvtss2sd\t%xmm0, %xmm0") == 0 && i + 1 < g_n_asm_lines &&
-                strcmp(g_asm_lines[i + 1].text, "\tcvtsd2ss\t%xmm0, %xmm0") == 0) {
-                i += 1;
-                changed = true;
-                continue;
-            }
+            case 'l':
+                // 4. leaq OFF(%rbp), %rax + load/store (%rax)
+                if (asm_starts_with_len(ct, ct_len, "\tleaq\t") && asm_ends_with_lit(ct, ct_len, "(%rbp), %rax") &&
+                    i + 1 < g_n_asm_lines && asm_is_inst_at(i + 1)) {
+                    const char* comma = strrchr(ct, ',');
+                    int mem_len = (int)(comma - (ct + 6));
+                    const char* mem = ct + 6;
+                    const char* n1 = g_asm_lines[i + 1].text;
+                    size_t n1_len = strlen(n1);
+                    const char* p_ind = strstr(n1, "(%rax)");
+                    bool next_overwrites_rax = (i + 2 < g_n_asm_lines && asm_overwrites_rax_purely(g_asm_lines[i + 2].text));
+                    bool writes_rax_itself = asm_ends_with_lit(n1, n1_len, ", %rax") || asm_ends_with_lit(n1, n1_len, ", %eax");
+                    if (p_ind && (writes_rax_itself || next_overwrites_rax)) {
+                        int pre_len = (int)(p_ind - n1);
+                        const char* post = p_ind + 6;
+                        bool extra_rax = false;
+                        for (int k = 0; k <= pre_len - 4; k++) {
+                            if (strncmp(n1 + k, "%rax", 4) == 0 || strncmp(n1 + k, "%eax", 4) == 0) {
+                                extra_rax = true;
+                                break;
+                            }
+                        }
+                        if (!extra_rax && !writes_rax_itself && asm_mentions_rax(post)) extra_rax = true;
+                        if (!extra_rax) {
+                            char* replaced = asm_replace_fmt("%.*s%.*s%s", pre_len, n1, mem_len, mem, post);
+                            cur.text = replaced;
+                            i += 1;
+                            g_asm_lines[out++] = cur;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                }
+                break;
 
-            // 6. Redundant reverse move or redundant 32-bit zero-extension using previous kept instruction
-            if (out > 0 && asm_is_inst(&cur) && asm_is_inst(&g_asm_lines[out - 1])) {
-                const char* prev = g_asm_lines[out - 1].text;
-                if ((strcmp(prev, "\tmovq\t%rdx, %rax") == 0 && strcmp(cur.text, "\tmovq\t%rax, %rdx") == 0) ||
-                    (strcmp(prev, "\tmovq\t%rax, %rdx") == 0 && strcmp(cur.text, "\tmovq\t%rdx, %rax") == 0) ||
-                    (strcmp(prev, "\tmovq\t%rcx, %rax") == 0 && strcmp(cur.text, "\tmovq\t%rax, %rcx") == 0) ||
-                    (strcmp(prev, "\tmovq\t%rax, %rcx") == 0 && strcmp(cur.text, "\tmovq\t%rcx, %rax") == 0)) {
+            case 'c':
+                // 5. cvtss2sd %xmm0, %xmm0 + cvtsd2ss %xmm0, %xmm0
+                if (strcmp(ct, "\tcvtss2sd\t%xmm0, %xmm0") == 0 && i + 1 < g_n_asm_lines &&
+                    strcmp(g_asm_lines[i + 1].text, "\tcvtsd2ss\t%xmm0, %xmm0") == 0) {
+                    i += 1;
                     changed = true;
                     continue;
                 }
-                if (strcmp(cur.text, "\tmovl\t%eax, %eax") == 0 && asm_writes_32bit_zero_ext(prev, "eax")) {
+                break;
+
+            case 'x':
+                // xorl %eax, %eax; movq %rax, %rX (+ pure overwrite of %rax) -> xorl %rXd, %rXd
+                if (g_opt_level >= 2 && strcmp(ct, "\txorl\t%eax, %eax") == 0 &&
+                    i + 2 < g_n_asm_lines && asm_is_inst_at(i + 1) &&
+                    asm_is_inst_at(i + 2)) {
+                    const char* n1 = g_asm_lines[i + 1].text;
+                    if (asm_starts_with(n1, "\tmovq\t%rax, %") &&
+                        asm_overwrites_rax_purely(g_asm_lines[i + 2].text)) {
+                        const char* r32 = reg64_to_32(n1 + 13);
+                        if (r32) {
+                            cur.text = asm_replace_fmt("\txorl\t%%%s, %%%s", r32, r32);
+                            i += 1;
+                            g_asm_lines[out++] = cur;
+                            changed = true;
+                            continue;
+                        }
+                    }
+                }
+                break;
+
+            case 'm': {
+                // 2. Redundant self-move
+                if (strcmp(ct, "\tmovq\t%rax, %rax") == 0 ||
+                    strcmp(ct, "\tmovq\t%rcx, %rcx") == 0 ||
+                    strcmp(ct, "\tmovq\t%rdx, %rdx") == 0) {
                     changed = true;
                     continue;
                 }
-                if (strcmp(cur.text, "\tmovl\t%edx, %edx") == 0 && asm_writes_32bit_zero_ext(prev, "edx")) {
-                    changed = true;
-                    continue;
-                }
-                if (strcmp(cur.text, "\tmovslq\t%edx, %rdx") == 0 &&
-                    asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rdx")) {
-                    changed = true;
-                    continue;
-                }
-                if (strcmp(cur.text, "\tmovslq\t%eax, %rax") == 0 &&
-                    ((asm_starts_with(prev, "\tmovslq\t") && asm_ends_with(prev, ", %rax")) ||
-                     strcmp(prev, "\txorl\t%eax, %eax") == 0)) {
-                    changed = true;
-                    continue;
-                }
-                if (g_opt_level >= 2 && asm_starts_with(prev, "\tmovq\t%rax, %r") &&
-                    asm_starts_with(cur.text, "\tmovq\t%r") && asm_ends_with(cur.text, ", %rax")) {
-                    const char* dst_r = prev + 12; // "%r..."
-                    size_t dlen = strlen(dst_r);
-                    if (strncmp(cur.text + 6, dst_r, dlen) == 0 && cur.text[6 + dlen] == ',') {
+
+                // 2b. Dead movslq %eax, %rax before 32-bit %eax ALU, movl %eax, %eax, or 32-bit %eax read + overwrite
+                if (g_opt_level >= 2 && strcmp(ct, "\tmovslq\t%eax, %rax") == 0 &&
+                    i + 1 < g_n_asm_lines && asm_is_inst_at(i + 1)) {
+                    const char* n1 = g_asm_lines[i + 1].text;
+                    size_t n1_len = strlen(n1);
+                    if (strcmp(n1, "\tmovl\t%eax, %eax") == 0) {
                         changed = true;
                         continue;
                     }
-                }
-                if (g_opt_level >= 2 && asm_starts_with(prev, "\tmovq\t%r") && asm_ends_with(prev, ", %rax") &&
-                    asm_starts_with(cur.text, "\tmovq\t%rax, %r")) {
-                    const char* src_r = prev + 6;
-                    const char* comma = strchr(src_r, ',');
-                    const char* dst_r = cur.text + 12;
-                    if (comma && i + 1 < g_n_asm_lines && asm_is_inst(&g_asm_lines[i + 1]) &&
-                        asm_overwrites_rax_purely(g_asm_lines[i + 1].text)) {
-                        g_asm_lines[out - 1].text = asm_replace_fmt("\tmovq\t%.*s, %s", (int)(comma - src_r), src_r, dst_r);
+                    if (asm_ends_with_lit(n1, n1_len, ", %eax") &&
+                        (asm_starts_with_len(n1, n1_len, "\taddl\t") || asm_starts_with_len(n1, n1_len, "\tsubl\t") ||
+                         asm_starts_with_len(n1, n1_len, "\timull\t") || asm_starts_with_len(n1, n1_len, "\tandl\t") ||
+                         asm_starts_with_len(n1, n1_len, "\torl\t") || asm_starts_with_len(n1, n1_len, "\txorl\t"))) {
                         changed = true;
                         continue;
                     }
+                    if (i + 2 < g_n_asm_lines && asm_is_inst_at(i + 2) &&
+                        asm_overwrites_rax_purely(g_asm_lines[i + 2].text) &&
+                        (asm_starts_with_len(n1, n1_len, "\tmovl\t%eax, ") || asm_starts_with_len(n1, n1_len, "\taddl\t%eax, ") ||
+                         asm_starts_with_len(n1, n1_len, "\tsubl\t%eax, ") || asm_starts_with_len(n1, n1_len, "\tandl\t%eax, ") ||
+                         asm_starts_with_len(n1, n1_len, "\torl\t%eax, ") || asm_starts_with_len(n1, n1_len, "\txorl\t%eax, ") ||
+                         asm_starts_with_len(n1, n1_len, "\tcmpl\t%eax, "))) {
+                        const char* comma = strrchr(n1, ',');
+                        if (comma && !asm_mentions_rax(comma)) {
+                            changed = true;
+                            continue;
+                        }
+                    }
                 }
+
+                // movq $IMM32, %rax; [movslq %eax, %rax;] movq %rax, %rX (+ pure overwrite of %rax) -> movl $IMM32, %rXd
+                long long imm32;
+                if (g_opt_level >= 2 && parse_movq_pos_imm32_rax(ct, ct_len, &imm32)) {
+                    if (i + 3 < g_n_asm_lines && asm_is_inst_at(i + 1) &&
+                        asm_is_inst_at(i + 2) && asm_is_inst_at(i + 3) &&
+                        strcmp(g_asm_lines[i + 1].text, "\tmovslq\t%eax, %rax") == 0) {
+                        const char* n2 = g_asm_lines[i + 2].text;
+                        if (asm_starts_with(n2, "\tmovq\t%rax, %") &&
+                            asm_overwrites_rax_purely(g_asm_lines[i + 3].text)) {
+                            const char* r32 = reg64_to_32(n2 + 13);
+                            if (r32) {
+                                cur.text = asm_replace_fmt("\tmovl\t$%lld, %%%s", imm32, r32);
+                                i += 2;
+                                g_asm_lines[out++] = cur;
+                                changed = true;
+                                continue;
+                            }
+                        }
+                    }
+                    if (i + 2 < g_n_asm_lines && asm_is_inst_at(i + 1) &&
+                        asm_is_inst_at(i + 2)) {
+                        const char* n1 = g_asm_lines[i + 1].text;
+                        if (asm_starts_with(n1, "\tmovq\t%rax, %") &&
+                            asm_overwrites_rax_purely(g_asm_lines[i + 2].text)) {
+                            const char* r32 = reg64_to_32(n1 + 13);
+                            if (r32) {
+                                cur.text = asm_replace_fmt("\tmovl\t$%lld, %%%s", imm32, r32);
+                                i += 1;
+                                g_asm_lines[out++] = cur;
+                                changed = true;
+                                continue;
+                            }
+                        }
+                    }
+                }
+
+                // 6. Redundant reverse move or redundant 32-bit zero/sign-extension using previous kept instruction
+                if (out > 0 && asm_is_inst_at(out - 1)) {
+                    const char* prev = g_asm_lines[out - 1].text;
+                    size_t prev_len = strlen(prev);
+                    if ((strcmp(prev, "\tmovq\t%rdx, %rax") == 0 && strcmp(ct, "\tmovq\t%rax, %rdx") == 0) ||
+                        (strcmp(prev, "\tmovq\t%rax, %rdx") == 0 && strcmp(ct, "\tmovq\t%rdx, %rax") == 0) ||
+                        (strcmp(prev, "\tmovq\t%rcx, %rax") == 0 && strcmp(ct, "\tmovq\t%rax, %rcx") == 0) ||
+                        (strcmp(prev, "\tmovq\t%rax, %rcx") == 0 && strcmp(ct, "\tmovq\t%rcx, %rax") == 0)) {
+                        changed = true;
+                        continue;
+                    }
+                    if (strcmp(ct, "\tmovl\t%eax, %eax") == 0 && asm_writes_32bit_zero_ext(prev, prev_len, ", %eax")) {
+                        changed = true;
+                        continue;
+                    }
+                    if (strcmp(ct, "\tmovl\t%edx, %edx") == 0 && asm_writes_32bit_zero_ext(prev, prev_len, ", %edx")) {
+                        changed = true;
+                        continue;
+                    }
+                    if (strcmp(ct, "\tmovslq\t%edx, %rdx") == 0 &&
+                        asm_starts_with_len(prev, prev_len, "\tmovslq\t") && asm_ends_with_lit(prev, prev_len, ", %rdx")) {
+                        changed = true;
+                        continue;
+                    }
+                    if (strcmp(ct, "\tmovslq\t%eax, %rax") == 0) {
+                        long long pimm;
+                        if ((asm_starts_with_len(prev, prev_len, "\tmovslq\t") && asm_ends_with_lit(prev, prev_len, ", %rax")) ||
+                            strcmp(prev, "\txorl\t%eax, %eax") == 0 ||
+                            ((asm_starts_with_len(prev, prev_len, "\tmovzbl\t") || asm_starts_with_len(prev, prev_len, "\tmovzwl\t")) &&
+                             asm_ends_with_lit(prev, prev_len, ", %eax")) ||
+                            parse_movq_pos_imm32_rax(prev, prev_len, &pimm)) {
+                            changed = true;
+                            continue;
+                        }
+                    }
+                    if (g_opt_level >= 2 && asm_starts_with_len(prev, prev_len, "\tmovq\t%rax, %r") &&
+                        asm_starts_with_len(ct, ct_len, "\tmovq\t%r") && asm_ends_with_lit(ct, ct_len, ", %rax")) {
+                        const char* dst_r = prev + 12; // "%r..."
+                        size_t dlen = prev_len - 12;
+                        if (strncmp(ct + 6, dst_r, dlen) == 0 && ct[6 + dlen] == ',') {
+                            changed = true;
+                            continue;
+                        }
+                    }
+                    if (g_opt_level >= 2 && asm_starts_with_len(prev, prev_len, "\tmovq\t%r") && asm_ends_with_lit(prev, prev_len, ", %rax") &&
+                        asm_starts_with_len(ct, ct_len, "\tmovq\t%rax, %r")) {
+                        const char* src_r = prev + 6;
+                        const char* comma = strchr(src_r, ',');
+                        const char* dst_r = ct + 12;
+                        if (comma && i + 1 < g_n_asm_lines && asm_is_inst_at(i + 1) &&
+                            asm_overwrites_rax_purely(g_asm_lines[i + 1].text)) {
+                            g_asm_lines[out - 1].text = asm_replace_fmt("\tmovq\t%.*s, %s", (int)(comma - src_r), src_r, dst_r);
+                            changed = true;
+                            continue;
+                        }
+                    }
+                }
+
+                // 7. movq $0, %rax -> xorl %eax, %eax (when flags not read)
+                if (g_opt_level >= 2 &&
+                    (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
+                    if (strcmp(ct, "\tmovq\t$0, %rax") == 0) {
+                        cur.text = "\txorl\t%eax, %eax";
+                        changed = true;
+                    } else if (strcmp(ct, "\tmovq\t$0, %rcx") == 0) {
+                        cur.text = "\txorl\t%ecx, %ecx";
+                        changed = true;
+                    } else if (strcmp(ct, "\tmovq\t$0, %rdx") == 0) {
+                        cur.text = "\txorl\t%edx, %edx";
+                        changed = true;
+                    }
+                }
+                break;
             }
 
-            // 7. movq $0, %rax -> xorl %eax, %eax (when flags not read)
-            if (g_opt_level >= 2 && asm_is_inst(&cur) &&
-                (i + 1 >= g_n_asm_lines || !asm_reads_flags(g_asm_lines[i + 1].text))) {
-                if (strcmp(cur.text, "\tmovq\t$0, %rax") == 0) {
-                    cur.text = "\txorl\t%eax, %eax";
-                    changed = true;
-                } else if (strcmp(cur.text, "\tmovq\t$0, %rcx") == 0) {
-                    cur.text = "\txorl\t%ecx, %ecx";
-                    changed = true;
-                } else if (strcmp(cur.text, "\tmovq\t$0, %rdx") == 0) {
-                    cur.text = "\txorl\t%edx, %edx";
-                    changed = true;
-                }
+            default:
+                break;
             }
 
             g_asm_lines[out++] = cur;

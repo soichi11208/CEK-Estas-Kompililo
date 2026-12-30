@@ -40,11 +40,22 @@ static void buf_ensure(Buf* b, size_t extra) {
     }
 }
 
-static void buf_putc(Buf* b, int c) {
+static void buf_putc_slow(Buf* b, int c) {
     buf_ensure(b, 2);
     b->text[b->len++] = (char)c;
     b->text[b->len] = '\0';
 }
+
+#define buf_putc(b, c) do { \
+    Buf* _buf_putc_b = (b); \
+    int _buf_putc_c = (c); \
+    if (_buf_putc_b->len + 1 < _buf_putc_b->cap) { \
+        _buf_putc_b->text[_buf_putc_b->len++] = (char)_buf_putc_c; \
+        _buf_putc_b->text[_buf_putc_b->len] = '\0'; \
+    } else { \
+        buf_putc_slow(_buf_putc_b, _buf_putc_c); \
+    } \
+} while (0)
 
 static void buf_putn(Buf* b, const char* s, size_t n) {
     if (n == 0) return;

@@ -334,7 +334,8 @@ static ArgumentResult parse_arguments(int argc, char** argv, DriverOptions* opti
         else if (strncmp(arg, "-O", 2) == 0) {
             if (arg[2] == '\0' || arg[2] == '1') options->opt_level = 1;
             else if (arg[2] == '0') options->opt_level = 0;
-            else if (arg[2] == '2' || arg[2] == '3' || arg[2] == 's' || arg[2] == 'f') options->opt_level = 2;
+            else if (arg[2] == '2' || arg[2] == 's') options->opt_level = 2;
+            else if (arg[2] == '3' || arg[2] == 'f') options->opt_level = 3;
             else options->opt_level = 1;
         }
         else if (strncmp(arg, "-g", 2) == 0 || strncmp(arg, "-f", 2) == 0 ||
@@ -460,10 +461,14 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
     // Sort compilation order by file size descending so the heaviest files start first,
     // and let the parent compile a medium/light file after launching all heavy children.
     int order[MAX_SOURCES];
+    int prio[MAX_SOURCES];
     long sizes[MAX_SOURCES];
     for (int i = 0; i < nsrc; i++) {
         order[i] = i;
         sizes[i] = 0;
+        const char* slash = strrchr(options->sources[i], '/');
+        const char* base = slash ? slash + 1 : options->sources[i];
+        prio[i] = (strcmp(base, "asm.c") == 0) ? 1 : 0;
         FILE* f = fopen(options->sources[i], "rb");
         if (f) {
             fseek(f, 0, SEEK_END);
@@ -473,9 +478,10 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
     }
     for (int i = 1; i < nsrc; i++) {
         int oi = order[i];
+        int pi = prio[oi];
         long si = sizes[oi];
         int j = i - 1;
-        while (j >= 0 && sizes[order[j]] < si) {
+        while (j >= 0 && (prio[order[j]] < pi || (prio[order[j]] == pi && sizes[order[j]] < si))) {
             order[j + 1] = order[j];
             j--;
         }
@@ -503,7 +509,7 @@ static int link_compiled_sources(const DriverOptions* options, const char* stand
         pids[i] = pid;
         child_idx[n_children++] = i;
     }
-    bool preload = !failed && !options->system_tools && nsrc > 0;
+    bool preload = !failed && !options->system_tools && !options->target_win64 && nsrc > 0;
     if (!failed && nsrc > 0) {
         if (compile_one(options->sources[parent_idx], objects[parent_idx], false, standard, options) != 0)
             failed = 1;

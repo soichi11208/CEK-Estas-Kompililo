@@ -44,6 +44,7 @@ VarInfo* sema_var_at(int idx);
 VarInfo* sema_find_local(const char* name);
 FuncInfo* sema_find_func(const char* name);
 int sema_frame_size(void); // 直前の関数のフレームサイズ
+int sema_add_temp_local(FuncDef* fd, Type* ty); // 1-based var_slot, 0 = 失敗
 int sema_global_offset(VarInfo* v);
 
 Op compound_base_op(Op op);

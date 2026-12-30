@@ -7,6 +7,7 @@ int assemble_memory(char* text, size_t len, const char* obj_path);
 /* Direct streaming binary emitter (for -O0 fast path) */
 void asm_stream_begin(void);
 void asm_stream_text_line(char* line);
+void asm_stream_single_line(char* line);
 void asm_stream_bytes(const void* data, size_t n);
 void asm_stream_u8(unsigned b);
 void asm_stream_disp_rbp(unsigned char rex, unsigned char op, int disp);

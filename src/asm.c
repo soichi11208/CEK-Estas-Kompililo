@@ -212,7 +212,7 @@ static void as_err(int line, const char* msg) {
 }
 
 enum { OP_NONE, OP_REG, OP_IMM, OP_MEM, OP_LABEL };
-enum { RK_GP, RK_XMM, RK_ST, RK_SEG };
+enum { RK_GP, RK_XMM, RK_ST, RK_SEG, RK_YMM };
 
 typedef struct {
     int kind;
@@ -290,6 +290,13 @@ static int reg_lookup(const char* name, int* size, int* cls) {
     } else if (c0 == 'x' && name[1] == 'm' && name[2] == 'm') {
         int n = atoi(name + 3);
         if (n >= 0 && n < 16) { *size = 128; *cls = RK_XMM; return n; }
+    } else if (c0 == 'y' && name[1] == 'm' && name[2] == 'm' && name[3] >= '0' && name[3] <= '9') {
+        int n = name[3] - '0';
+        if (!name[4]) { *size = 256; *cls = RK_YMM; return n; }
+        if (name[4] >= '0' && name[4] <= '9' && !name[5]) {
+            n = n * 10 + (name[4] - '0');
+            if (n < 16) { *size = 256; *cls = RK_YMM; return n; }
+        }
     }
     for (int i = 0; i < 16; i++) {
         if (strcmp(name, gp16[i]) == 0) { *size = 16; *cls = RK_GP; return i; }
@@ -589,7 +596,7 @@ static void i_rm(Inst* I, int reg_field, Operand* m, int line, int sec, int sizi
     int is_tpoff = (tls_rel == R_X86_64_TPOFF32 || tls_rel == R_X86_64_DTPOFF32);
     int mod = 0;
     if (is_tpoff) mod = 2;   // disp32 に再配置を置く
-    else if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5 && m->index < 0) mod = 0;
+    else if (m->disp == 0 && (m->base >= 0) && (m->base & 7) != 5) mod = 0;
     else if (m->disp >= -128 && m->disp <= 127) mod = 1;
     else mod = 2;
     int need_sib = (m->index >= 0) || (m->base < 0) || ((m->base & 7) == 4);
@@ -648,6 +655,28 @@ static void i_emit(Inst* I, int sec, int sizing) {
             add_reloc(sec, off, I->prel[i].sym, I->prel[i].type, I->prel[i].addend);
         }
     }
+}
+
+static void emit_vex(int sec, int sizing, int mm, int pp, int W, int L, int vvvv,
+                     unsigned opcode, int reg, Operand* rm, int line) {
+    Inst I;
+    inst_init(&I);
+    if (rm && rm->seg) I.seg = rm->seg;
+    i_b(&I, opcode);
+    i_rm(&I, reg, rm, line, sec, sizing);
+    int vex_r = I.rex_r;
+    int vex_x = I.rex_x;
+    int vex_b = I.rex_b;
+    I.rex_w = I.rex_r = I.rex_x = I.rex_b = I.force_rex = 0;
+    if (mm == 1 && W == 0 && !vex_x && !vex_b) {
+        i_pre(&I, 0xC5);
+        i_pre(&I, (unsigned)(((!vex_r) << 7) | ((~vvvv & 0xF) << 3) | ((L & 1) << 2) | (pp & 0x3)));
+    } else {
+        i_pre(&I, 0xC4);
+        i_pre(&I, (unsigned)(((!vex_r) << 7) | ((!vex_x) << 6) | ((!vex_b) << 5) | (mm & 0x1F)));
+        i_pre(&I, (unsigned)(((W & 1) << 7) | ((~vvvv & 0xF) << 3) | ((L & 1) << 2) | (pp & 0x3)));
+    }
+    i_emit(&I, sec, sizing);
 }
 
 static int gp_rex(int r) { return r >= 8 ? 1 : 0; }
@@ -729,6 +758,73 @@ static void encode_insn(int sec, const char* mn, Operand* o, int n, int line, in
         }
         i_emit(&I, sec, sizing);
         return;
+    }
+
+    if (mn[0] == 'v') {
+        if (strcmp(mn, "vzeroupper") == 0) {
+            i_b(&I, 0xC5); i_b(&I, 0xF8); i_b(&I, 0x77);
+            i_emit(&I, sec, sizing);
+            return;
+        }
+        if (strcmp(mn, "vmovdqu") == 0 || strcmp(mn, "vmovups") == 0 || strcmp(mn, "vmovupd") == 0) {
+            if (n < 2) { as_err(line, "expected 2 operands"); return; }
+            int pp = (mn[4] == 'd') ? 2 : (mn[6] == 'd') ? 1 : 0;
+            unsigned op_ld = (mn[4] == 'd') ? 0x6F : 0x10;
+            unsigned op_st = (mn[4] == 'd') ? 0x7F : 0x11;
+            if (o[1].kind == OP_REG) {
+                int L = (o[1].regclass == RK_YMM) ? 1 : 0;
+                emit_vex(sec, sizing, 1, pp, 0, L, 0, op_ld, o[1].reg, &o[0], line);
+            } else if (o[0].kind == OP_REG) {
+                int L = (o[0].regclass == RK_YMM) ? 1 : 0;
+                emit_vex(sec, sizing, 1, pp, 0, L, 0, op_st, o[0].reg, &o[1], line);
+            } else {
+                as_err(line, "invalid vmov operand");
+            }
+            return;
+        }
+        if (strcmp(mn, "vpbroadcastd") == 0 || strcmp(mn, "vbroadcastss") == 0 ||
+            strcmp(mn, "vbroadcastsd") == 0) {
+            if (n < 2 || o[1].kind != OP_REG) { as_err(line, "invalid broadcast operand"); return; }
+            int is_sd = (strcmp(mn, "vbroadcastsd") == 0);
+            int L = is_sd ? 1 : ((o[1].regclass == RK_YMM) ? 1 : 0);
+            unsigned op = (mn[1] == 'p') ? 0x58 : (is_sd ? 0x19 : 0x18);
+            emit_vex(sec, sizing, 2, 1, 0, L, 0, op, o[1].reg, &o[0], line);
+            return;
+        }
+        if (strcmp(mn, "vpmovmskb") == 0) {
+            if (n < 2 || o[0].kind != OP_REG || o[1].kind != OP_REG ||
+                (o[0].regclass != RK_YMM && o[0].regclass != RK_XMM)) {
+                as_err(line, "invalid vpmovmskb operand");
+                return;
+            }
+            int L = (o[0].regclass == RK_YMM) ? 1 : 0;
+            emit_vex(sec, sizing, 1, 1, 0, L, 0, 0xD7, o[1].reg, &o[0], line);
+            return;
+        }
+        if (strcmp(mn, "vpmulld") == 0 || strcmp(mn, "vpaddd") == 0 ||
+            strcmp(mn, "vpsubd") == 0 || strcmp(mn, "vpxor") == 0 ||
+            strcmp(mn, "vpcmpeqb") == 0 ||
+            strcmp(mn, "vmulps") == 0 || strcmp(mn, "vaddps") == 0 ||
+            strcmp(mn, "vmulpd") == 0 || strcmp(mn, "vaddpd") == 0) {
+            if (n < 3 || o[1].kind != OP_REG || o[2].kind != OP_REG) {
+                as_err(line, "expected 3 operands for VEX instruction");
+                return;
+            }
+            int mm = 1, pp = 1;
+            unsigned op = 0;
+            if (strcmp(mn, "vpmulld") == 0)       { mm = 2; pp = 1; op = 0x40; }
+            else if (strcmp(mn, "vpaddd") == 0)   { mm = 1; pp = 1; op = 0xFE; }
+            else if (strcmp(mn, "vpsubd") == 0)   { mm = 1; pp = 1; op = 0xFA; }
+            else if (strcmp(mn, "vpxor") == 0)    { mm = 1; pp = 1; op = 0xEF; }
+            else if (strcmp(mn, "vpcmpeqb") == 0) { mm = 1; pp = 1; op = 0x74; }
+            else if (strcmp(mn, "vmulps") == 0)   { mm = 1; pp = 0; op = 0x59; }
+            else if (strcmp(mn, "vaddps") == 0)   { mm = 1; pp = 0; op = 0x58; }
+            else if (strcmp(mn, "vmulpd") == 0)   { mm = 1; pp = 1; op = 0x59; }
+            else                                  { mm = 1; pp = 1; op = 0x58; }
+            int L = (o[2].regclass == RK_YMM) ? 1 : 0;
+            emit_vex(sec, sizing, mm, pp, 0, L, o[1].reg, op, o[2].reg, &o[0], line);
+            return;
+        }
     }
 
     int len = (int)strlen(mn);
@@ -1493,21 +1589,62 @@ static void parse_directive(char* text, int line) {
             if (ok) {
                 for (int k = 0; k < sz; k++) buf_u8(&g_sec[g_cur_sec], (unsigned)((v >> (8 * k)) & 0xff));
             } else {
-                // シンボル (+ オフセット)
+                // シンボル (+ オフセット) または symA - symB (+ オフセット)
                 char nm[MAX_IDENT]; int k = 0;
-                while (*it && *it != '+' && *it != '-' && *it != ' ' && k < MAX_IDENT - 1) nm[k++] = *it++;
+                while (*it && *it != '+' && *it != '-' && *it != ' ' && *it != '\t' && k < MAX_IDENT - 1) nm[k++] = *it++;
                 nm[k] = '\0';
+                while (*it == ' ' || *it == '\t') it++;
+                int has_sub_sym = 0;
+                char nm2[MAX_IDENT]; nm2[0] = '\0';
+                if (*it == '-') {
+                    char* q = it + 1;
+                    while (*q == ' ' || *q == '\t') q++;
+                    if (isalpha((unsigned char)*q) || *q == '_' || *q == '.') {
+                        int k2 = 0;
+                        while (*q && *q != '+' && *q != '-' && *q != ' ' && *q != '\t' && k2 < MAX_IDENT - 1) nm2[k2++] = *q++;
+                        nm2[k2] = '\0';
+                        while (*q == ' ' || *q == '\t') q++;
+                        it = q;
+                        has_sub_sym = 1;
+                    }
+                }
                 long long off = 0;
                 if (*it == '+' || *it == '-') { int ok2 = 0; off = parse_imm_str(it, &ok2); }
-                int pos = g_sec[g_cur_sec].len;
+                int pos = (int)g_sec[g_cur_sec].len;
                 for (int z = 0; z < sz; z++) buf_u8(&g_sec[g_cur_sec], 0);
-                if (sz == 8) {
+                if (sz == 8 && !has_sub_sym) {
                     int si = find_sym(nm);
                     if (si >= 0 && g_syms[si].defined && g_syms[si].section == g_cur_sec && g_pass == 2) {
                         int64_t val = g_syms[si].offset + off;
                         memcpy(g_sec[g_cur_sec].buf + pos, &val, 8);
                     } else if (!g_quiet) {
                         add_reloc(g_cur_sec, pos, nm, R_X86_64_64, off);
+                    }
+                } else if (sz == 4 && has_sub_sym) {
+                    int have_b = 0;
+                    long long sb_off = 0;
+                    int lid_b = parse_local_lbl_id(nm2);
+                    if (lid_b >= 0 && lid_b < g_llbl_cap && g_llbl_sec[lid_b] == g_cur_sec) {
+                        sb_off = g_llbl_off[lid_b];
+                        have_b = 1;
+                    } else {
+                        int sb = find_sym(nm2);
+                        if (sb >= 0 && g_syms[sb].defined && g_syms[sb].section == g_cur_sec) {
+                            sb_off = g_syms[sb].offset;
+                            have_b = 1;
+                        }
+                    }
+                    if (!have_b) {
+                        if (!g_quiet) as_err(line, "undefined base symbol in .long expression");
+                    } else if (!g_quiet) {
+                        long long addend = (long long)pos - sb_off + off;
+                        int lid_a = parse_local_lbl_id(nm);
+                        if (lid_a >= 0 && lid_a < g_llbl_cap && g_llbl_sec[lid_a] == g_cur_sec) {
+                            int32_t val = (int32_t)((long long)g_llbl_off[lid_a] + addend - (long long)pos);
+                            memcpy(g_sec[g_cur_sec].buf + pos, &val, 4);
+                        } else {
+                            add_reloc(g_cur_sec, pos, nm, R_X86_64_PC32, addend);
+                        }
                     }
                 } else if (!g_quiet) {
                     as_err(line, "symbol initializer requires .quad");
@@ -1628,6 +1765,221 @@ static void emit_fast_rel32(Buf* b, const char* sym, int rel_type) {
     }
 }
 
+static void emit_fast_disp_rbp_r(Buf* b, int regf, unsigned char op, int disp) {
+    unsigned char tmp[8];
+    int k = 0;
+    if (regf >= 8) tmp[k++] = 0x44;
+    tmp[k++] = op;
+    unsigned char rm = (unsigned char)(((regf & 7) << 3) | 5);
+    if (disp >= -128 && disp <= 127) {
+        tmp[k++] = (unsigned char)(0x40 | rm);
+        tmp[k++] = (unsigned char)(disp & 0xff);
+    } else {
+        tmp[k++] = (unsigned char)(0x80 | rm);
+        uint32_t d = (uint32_t)disp;
+        tmp[k++] = (unsigned char)(d & 0xff);
+        tmp[k++] = (unsigned char)((d >> 8) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 16) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 24) & 0xff);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_disp_base_r(Buf* b, int regf, unsigned char op, int base, int disp) {
+    unsigned char tmp[10];
+    int k = 0;
+    unsigned char rex = (unsigned char)((regf >= 8 ? 4 : 0) | (base >= 8 ? 1 : 0));
+    if (rex) tmp[k++] = (unsigned char)(0x40 | rex);
+    tmp[k++] = op;
+    int mod = (disp == 0 && (base & 7) != 5) ? 0 : (disp >= -128 && disp <= 127) ? 1 : 2;
+    if ((base & 7) == 4) {
+        tmp[k++] = (unsigned char)((mod << 6) | ((regf & 7) << 3) | 4);
+        tmp[k++] = 0x24;
+    } else {
+        tmp[k++] = (unsigned char)((mod << 6) | ((regf & 7) << 3) | (base & 7));
+    }
+    if (mod == 1) {
+        tmp[k++] = (unsigned char)(disp & 0xff);
+    } else if (mod == 2) {
+        uint32_t d = (uint32_t)disp;
+        tmp[k++] = (unsigned char)(d & 0xff);
+        tmp[k++] = (unsigned char)((d >> 8) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 16) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 24) & 0xff);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_disp_base64_r(Buf* b, int regf, unsigned char op, int base, int disp) {
+    unsigned char tmp[10];
+    int k = 0;
+    tmp[k++] = (unsigned char)(0x48 | (regf >= 8 ? 4 : 0) | (base >= 8 ? 1 : 0));
+    tmp[k++] = op;
+    int mod = (disp == 0 && (base & 7) != 5) ? 0 : (disp >= -128 && disp <= 127) ? 1 : 2;
+    if ((base & 7) == 4) {
+        tmp[k++] = (unsigned char)((mod << 6) | ((regf & 7) << 3) | 4);
+        tmp[k++] = 0x24;
+    } else {
+        tmp[k++] = (unsigned char)((mod << 6) | ((regf & 7) << 3) | (base & 7));
+    }
+    if (mod == 1) {
+        tmp[k++] = (unsigned char)(disp & 0xff);
+    } else if (mod == 2) {
+        uint32_t d = (uint32_t)disp;
+        tmp[k++] = (unsigned char)(d & 0xff);
+        tmp[k++] = (unsigned char)((d >> 8) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 16) & 0xff);
+        tmp[k++] = (unsigned char)((d >> 24) & 0xff);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_alu32_rr(Buf* b, int alu_idx, int src, int dst) {
+    unsigned char tmp[4];
+    int k = 0;
+    unsigned char rex = (unsigned char)((src >= 8 ? 4 : 0) | (dst >= 8 ? 1 : 0));
+    if (rex) tmp[k++] = (unsigned char)(0x40 | rex);
+    tmp[k++] = (unsigned char)(0x01 + alu_idx * 8);
+    tmp[k++] = (unsigned char)(0xC0 | ((src & 7) << 3) | (dst & 7));
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_alu32_imm_reg(Buf* b, int alu_idx, int32_t imm, int dst) {
+    unsigned char tmp[8];
+    int k = 0;
+    if (dst >= 8) tmp[k++] = 0x41;
+    if (imm >= -128 && imm <= 127) {
+        tmp[k++] = 0x83;
+        tmp[k++] = (unsigned char)(0xC0 | (alu_idx << 3) | (dst & 7));
+        tmp[k++] = (unsigned char)(imm & 0xff);
+    } else {
+        uint32_t u = (uint32_t)imm;
+        tmp[k++] = 0x81;
+        tmp[k++] = (unsigned char)(0xC0 | (alu_idx << 3) | (dst & 7));
+        tmp[k++] = (unsigned char)(u);
+        tmp[k++] = (unsigned char)(u >> 8);
+        tmp[k++] = (unsigned char)(u >> 16);
+        tmp[k++] = (unsigned char)(u >> 24);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static void emit_fast_alu64_imm_reg(Buf* b, int alu_idx, int32_t imm, int dst) {
+    unsigned char tmp[8];
+    int k = 0;
+    if (imm >= -128 && imm <= 127) {
+        tmp[k++] = (unsigned char)(0x48 | (dst >= 8 ? 1 : 0));
+        tmp[k++] = 0x83;
+        tmp[k++] = (unsigned char)(0xC0 | (alu_idx << 3) | (dst & 7));
+        tmp[k++] = (unsigned char)(imm & 0xff);
+    } else if (dst == 0) {
+        uint32_t u = (uint32_t)imm;
+        tmp[k++] = 0x48;
+        tmp[k++] = (unsigned char)(0x05 + alu_idx * 8);
+        tmp[k++] = (unsigned char)(u);
+        tmp[k++] = (unsigned char)(u >> 8);
+        tmp[k++] = (unsigned char)(u >> 16);
+        tmp[k++] = (unsigned char)(u >> 24);
+    } else {
+        uint32_t u = (uint32_t)imm;
+        tmp[k++] = (unsigned char)(0x48 | (dst >= 8 ? 1 : 0));
+        tmp[k++] = 0x81;
+        tmp[k++] = (unsigned char)(0xC0 | (alu_idx << 3) | (dst & 7));
+        tmp[k++] = (unsigned char)(u);
+        tmp[k++] = (unsigned char)(u >> 8);
+        tmp[k++] = (unsigned char)(u >> 16);
+        tmp[k++] = (unsigned char)(u >> 24);
+    }
+    buf_bytes(b, tmp, (size_t)k);
+}
+
+static int parse_fast_imm32(const char* p, int32_t* imm_out, const char** rest_out) {
+    if (*p != '$') return 0;
+    p++;
+    int neg = 0;
+    if (*p == '-') { neg = 1; p++; }
+    if (*p < '0' || *p > '9') return 0;
+    if (p[0] == '0' && (p[1] >= '0' && p[1] <= '9')) return 0;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) return 0;
+    long long v = 0;
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (++digits > 10) return 0;
+        v = v * 10 + (*p - '0');
+        p++;
+    }
+    if (neg) v = -v;
+    if (v < -2147483648LL || v > 2147483647LL) return 0;
+    *imm_out = (int32_t)v;
+    *rest_out = p;
+    return 1;
+}
+
+static int parse_fast_gp32(const char* p, int* reg_out, const char** rest_out) {
+    if (*p != '%') return 0;
+    p++;
+    if (p[0] == 'e') {
+        if (p[1] == 'a' && p[2] == 'x') { *reg_out = 0; *rest_out = p + 3; return 1; }
+        if (p[1] == 'c' && p[2] == 'x') { *reg_out = 1; *rest_out = p + 3; return 1; }
+        if (p[1] == 'd' && p[2] == 'x') { *reg_out = 2; *rest_out = p + 3; return 1; }
+        if (p[1] == 'b' && p[2] == 'x') { *reg_out = 3; *rest_out = p + 3; return 1; }
+        if (p[1] == 's' && p[2] == 'p') { *reg_out = 4; *rest_out = p + 3; return 1; }
+        if (p[1] == 'b' && p[2] == 'p') { *reg_out = 5; *rest_out = p + 3; return 1; }
+        if (p[1] == 's' && p[2] == 'i') { *reg_out = 6; *rest_out = p + 3; return 1; }
+        if (p[1] == 'd' && p[2] == 'i') { *reg_out = 7; *rest_out = p + 3; return 1; }
+        return 0;
+    }
+    if (p[0] == 'r') {
+        if (p[1] >= '8' && p[1] <= '9' && p[2] == 'd') { *reg_out = p[1] - '0'; *rest_out = p + 3; return 1; }
+        if (p[1] == '1' && p[2] >= '0' && p[2] <= '5' && p[3] == 'd') { *reg_out = 10 + (p[2] - '0'); *rest_out = p + 4; return 1; }
+    }
+    return 0;
+}
+
+static int parse_fast_gp64(const char* p, int* reg_out, const char** rest_out) {
+    if (*p != '%') return 0;
+    p++;
+    if (p[0] != 'r') return 0;
+    if (p[1] == 'a' && p[2] == 'x') { *reg_out = 0; *rest_out = p + 3; return 1; }
+    if (p[1] == 'c' && p[2] == 'x') { *reg_out = 1; *rest_out = p + 3; return 1; }
+    if (p[1] == 'd' && p[2] == 'x') { *reg_out = 2; *rest_out = p + 3; return 1; }
+    if (p[1] == 'b' && p[2] == 'x') { *reg_out = 3; *rest_out = p + 3; return 1; }
+    if (p[1] == 's' && p[2] == 'p') { *reg_out = 4; *rest_out = p + 3; return 1; }
+    if (p[1] == 'b' && p[2] == 'p') { *reg_out = 5; *rest_out = p + 3; return 1; }
+    if (p[1] == 's' && p[2] == 'i') { *reg_out = 6; *rest_out = p + 3; return 1; }
+    if (p[1] == 'd' && p[2] == 'i') { *reg_out = 7; *rest_out = p + 3; return 1; }
+    if (p[1] >= '8' && p[1] <= '9') { *reg_out = p[1] - '0'; *rest_out = p + 2; return 1; }
+    if (p[1] == '1' && p[2] >= '0' && p[2] <= '5') { *reg_out = 10 + (p[2] - '0'); *rest_out = p + 3; return 1; }
+    return 0;
+}
+
+static int parse_fast_disp_base64(const char* p, int* disp_out, int* base_out, const char** rest_out) {
+    int neg = 0;
+    long long v = 0;
+    if (*p == '-') {
+        neg = 1; p++;
+        if (*p < '0' || *p > '9') return 0;
+    }
+    if (*p == '0' && (p[1] == 'x' || p[1] == 'X')) return 0;
+    if (*p == '0' && (p[1] >= '0' && p[1] <= '9')) return 0;
+    int digits = 0;
+    while (*p >= '0' && *p <= '9') {
+        if (++digits > 10) return 0;
+        v = v * 10 + (*p - '0');
+        p++;
+    }
+    if (*p != '(') return 0;
+    p++;
+    int base = -1;
+    if (!parse_fast_gp64(p, &base, &p) || *p != ')') return 0;
+    if (neg) v = -v;
+    if (v < -2147483648LL || v > 2147483647LL) return 0;
+    *disp_out = (int)v;
+    *base_out = base;
+    *rest_out = p + 1;
+    return 1;
+}
+
 static int parse_fast_rbp_disp(const char* p, int* disp_out, const char** rest_out) {
     int neg = 0;
     if (*p == '-') { neg = 1; p++; }
@@ -1641,10 +1993,12 @@ static int parse_fast_rbp_disp(const char* p, int* disp_out, const char** rest_o
 }
 
 static int is_simple_sym(const char* s) {
-    if (!*s) return 0;
-    for (const char* p = s; *p; p++) {
-        char c = *p;
-        if (c == ' ' || c == '\t' || c == '(' || c == '*' || c == '@' || c == '+' || c == '-' || c == ',') return 0;
+    unsigned char c = (unsigned char)*s;
+    if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_' || c == '.')) return 0;
+    for (const char* p = s + 1; *p; p++) {
+        c = (unsigned char)*p;
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+              (c >= '0' && c <= '9') || c == '_' || c == '.')) return 0;
     }
     return 1;
 }
@@ -1685,65 +2039,116 @@ static void parse_line(char* line, int lineno) {
     switch (s[0]) {
     case 'm':
         if (s[1] == 'o' && s[2] == 'v') {
-            if (s[3] == 'q' && s[4] == '\t') {
+            if (s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
                 const char* op = s + 5;
+                while (*op == ' ' || *op == '\t') op++;
                 if (op[0] == '%' && op[1] == 'r') {
-                    if (strcmp(op, "%rdx, %rax") == 0) { static const unsigned char b[] = {0x48,0x89,0xd0}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "%rax, %rdx") == 0) { static const unsigned char b[] = {0x48,0x89,0xc2}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "%rax, %rcx") == 0) { static const unsigned char b[] = {0x48,0x89,0xc1}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "%rax, %rdi") == 0) { static const unsigned char b[] = {0x48,0x89,0xc7}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "%rax, %rsi") == 0) { static const unsigned char b[] = {0x48,0x89,0xc6}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "%rsp, %rbp") == 0) { static const unsigned char b[] = {0x48,0x89,0xe5}; buf_bytes(secb, b, 3); return; }
-                    if (op[2] == 'a' && op[3] == 'x' && op[4] == ',' && op[5] == ' ') {
-                        int disp; const char* rest;
-                        if (parse_fast_rbp_disp(op + 6, &disp, &rest) && !*rest) {
+                    int r1, r2, disp, base;
+                    const char* rest;
+                    if (parse_fast_gp64(op, &r1, &rest) && *rest == ',') {
+                        const char* rhs = rest + 1;
+                        while (*rhs == ' ' || *rhs == '\t') rhs++;
+                        if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                            unsigned char tmp[3];
+                            tmp[0] = (unsigned char)(0x48 | (r1 >= 8 ? 4 : 0) | (r2 >= 8 ? 1 : 0));
+                            tmp[1] = 0x89;
+                            tmp[2] = (unsigned char)(0xC0 | ((r1 & 7) << 3) | (r2 & 7));
+                            buf_bytes(secb, tmp, 3); return;
+                        }
+                        if (r1 == 0 && parse_fast_disp_base64(rhs, &disp, &base, &rest) && !*rest && base == 5) {
                             emit_fast_disp_rbp(secb, 0x48, 0x89, disp); return;
                         }
                     }
-                } else if (op[0] == '(' && op[1] == '%') {
-                    if (strcmp(op, "(%rax), %rax") == 0) { static const unsigned char b[] = {0x48,0x8b,0x00}; buf_bytes(secb, b, 3); return; }
-                    if (strcmp(op, "(%rax), %rdx") == 0) { static const unsigned char b[] = {0x48,0x8b,0x10}; buf_bytes(secb, b, 3); return; }
-                } else if (op[0] == '-' || (op[0] >= '0' && op[0] <= '9')) {
-                    int disp; const char* rest;
-                    if (parse_fast_rbp_disp(op, &disp, &rest) && strcmp(rest, ", %rax") == 0) {
-                        emit_fast_disp_rbp(secb, 0x48, 0x8b, disp); return;
+                } else if (op[0] == '-' || op[0] == '(' || (op[0] >= '0' && op[0] <= '9')) {
+                    int disp, base, r2;
+                    const char* rest;
+                    if (parse_fast_disp_base64(op, &disp, &base, &rest) && *rest == ',') {
+                        const char* rhs = rest + 1;
+                        while (*rhs == ' ' || *rhs == '\t') rhs++;
+                        if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                            emit_fast_disp_base64_r(secb, r2, 0x8B, base, disp); return;
+                        }
                     }
                 } else if (op[0] == '$') {
-                    const char* p2 = op + 1;
-                    int neg = 0; if (*p2 == '-') { neg = 1; p2++; }
-                    if (*p2 >= '0' && *p2 <= '9') {
-                        long long v = 0;
-                        while (*p2 >= '0' && *p2 <= '9') { v = v * 10 + (*p2 - '0'); p2++; }
-                        if (neg) v = -v;
-                        if (v >= -2147483648LL && v <= 2147483647LL && p2[0] == ',' && p2[1] == ' ' && p2[2] == '%' && p2[3] == 'r') {
+                    int32_t imm;
+                    const char* rest;
+                    if (parse_fast_imm32(op, &imm, &rest) && *rest == ',') {
+                        const char* rhs = rest + 1;
+                        while (*rhs == ' ' || *rhs == '\t') rhs++;
+                        if (rhs[0] == '%' && rhs[1] == 'r') {
                             int reg = -1;
-                            if (p2[4] == 'a' && p2[5] == 'x' && !p2[6]) reg = 0;
-                            else if (p2[4] == 'c' && p2[5] == 'x' && !p2[6]) reg = 1;
-                            else if (p2[4] == 's' && p2[5] == 'i' && !p2[6]) reg = 6;
+                            if (rhs[2] == 'a' && rhs[3] == 'x' && !rhs[4]) reg = 0;
+                            else if (rhs[2] == 'c' && rhs[3] == 'x' && !rhs[4]) reg = 1;
+                            else if (rhs[2] == 's' && rhs[3] == 'i' && !rhs[4]) reg = 6;
                             if (reg >= 0) {
-                                uint32_t imm = (uint32_t)(int32_t)v;
+                                uint32_t u = (uint32_t)imm;
                                 unsigned char b[7] = {0x48, 0xc7, (unsigned char)(0xc0 + reg),
-                                    (unsigned char)(imm), (unsigned char)(imm>>8), (unsigned char)(imm>>16), (unsigned char)(imm>>24)};
+                                    (unsigned char)(u), (unsigned char)(u>>8), (unsigned char)(u>>16), (unsigned char)(u>>24)};
                                 buf_bytes(secb, b, 7); return;
                             }
                         }
                     }
                 }
-            } else if (s[3] == 'l' && s[4] == '\t') {
+            } else if (s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
                 const char* op = s + 5;
+                while (*op == ' ' || *op == '\t') op++;
                 if (strcmp(op, "$0, %eax") == 0) { static const unsigned char b[] = {0xb8,0x00,0x00,0x00,0x00}; buf_bytes(secb, b, 5); return; }
-                if (op[0] == '%' && op[1] == 'e' && op[2] == 'a' && op[3] == 'x' && op[4] == ',' && op[5] == ' ') {
-                    int disp; const char* rest;
-                    if (parse_fast_rbp_disp(op + 6, &disp, &rest) && !*rest) {
-                        emit_fast_disp_rbp(secb, 0, 0x89, disp); return;
+                int r1, r2, disp; int32_t imm; const char* rest;
+                if (parse_fast_gp32(op, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                    const char* rhs = rest + 2;
+                    if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                        unsigned char tmp[4]; int k = 0;
+                        unsigned char rex = (unsigned char)((r1 >= 8 ? 4 : 0) | (r2 >= 8 ? 1 : 0));
+                        if (rex) tmp[k++] = (unsigned char)(0x40 | rex);
+                        tmp[k++] = 0x89;
+                        tmp[k++] = (unsigned char)(0xC0 | ((r1 & 7) << 3) | (r2 & 7));
+                        buf_bytes(secb, tmp, (size_t)k); return;
+                    }
+                    if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                        emit_fast_disp_rbp_r(secb, r1, 0x89, disp); return;
+                    }
+                } else if (parse_fast_imm32(op, &imm, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                    const char* rhs = rest + 2;
+                    if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                        unsigned char tmp[6]; int k = 0;
+                        if (r2 >= 8) tmp[k++] = 0x41;
+                        tmp[k++] = (unsigned char)(0xB8 + (r2 & 7));
+                        uint32_t u = (uint32_t)imm;
+                        tmp[k++] = (unsigned char)(u); tmp[k++] = (unsigned char)(u >> 8);
+                        tmp[k++] = (unsigned char)(u >> 16); tmp[k++] = (unsigned char)(u >> 24);
+                        buf_bytes(secb, tmp, (size_t)k); return;
+                    }
+                    if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                        emit_fast_disp_rbp_r(secb, 0, 0xC7, disp);
+                        uint32_t u = (uint32_t)imm;
+                        unsigned char ib[4] = { (unsigned char)u, (unsigned char)(u>>8), (unsigned char)(u>>16), (unsigned char)(u>>24) };
+                        buf_bytes(secb, ib, 4); return;
+                    }
+                } else if (parse_fast_rbp_disp(op, &disp, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                    if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                        emit_fast_disp_rbp_r(secb, r2, 0x8B, disp); return;
                     }
                 }
-            } else if (s[3] == 's' && s[4] == 'l' && s[5] == 'q' && s[6] == '\t') {
+            } else if (s[3] == 's' && s[4] == 'l' && s[5] == 'q' && (s[6] == '\t' || s[6] == ' ')) {
                 const char* op = s + 7;
-                if (strcmp(op, "%eax, %rax") == 0) { static const unsigned char b[] = {0x48,0x63,0xc0}; buf_bytes(secb, b, 3); return; }
-                if (strcmp(op, "(%rax), %rax") == 0) { static const unsigned char b[] = {0x48,0x63,0x00}; buf_bytes(secb, b, 3); return; }
-                if (strcmp(op, "(%rax), %rdx") == 0) { static const unsigned char b[] = {0x48,0x63,0x10}; buf_bytes(secb, b, 3); return; }
-                if (op[0] == '-' || (op[0] >= '0' && op[0] <= '9')) {
+                while (*op == ' ' || *op == '\t') op++;
+                if (op[0] == '%') {
+                    int r1, r2; const char* rest;
+                    if (parse_fast_gp32(op, &r1, &rest) && *rest == ',') {
+                        const char* rhs = rest + 1;
+                        while (*rhs == ' ' || *rhs == '\t') rhs++;
+                        if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                            unsigned char tmp[3];
+                            tmp[0] = (unsigned char)(0x48 | (r2 >= 8 ? 4 : 0) | (r1 >= 8 ? 1 : 0));
+                            tmp[1] = 0x63;
+                            tmp[2] = (unsigned char)(0xC0 | ((r2 & 7) << 3) | (r1 & 7));
+                            buf_bytes(secb, tmp, 3); return;
+                        }
+                    }
+                } else if (op[0] == '(' && op[1] == '%') {
+                    if (strcmp(op, "(%rax), %rax") == 0) { static const unsigned char b[] = {0x48,0x63,0x00}; buf_bytes(secb, b, 3); return; }
+                    if (strcmp(op, "(%rax), %rdx") == 0) { static const unsigned char b[] = {0x48,0x63,0x10}; buf_bytes(secb, b, 3); return; }
+                } else if (op[0] == '-' || (op[0] >= '0' && op[0] <= '9')) {
                     int disp; const char* rest;
                     if (parse_fast_rbp_disp(op, &disp, &rest) && strcmp(rest, ", %rax") == 0) {
                         emit_fast_disp_rbp(secb, 0x48, 0x63, disp); return;
@@ -1766,26 +2171,233 @@ static void parse_line(char* line, int lineno) {
         }
         break;
     case 'c':
-        if (s[1] == 'a' && s[2] == 'l' && s[3] == 'l' && s[4] == '\t' && is_simple_sym(s + 5)) {
-            buf_u8(secb, 0xe8); emit_fast_rel32(secb, s + 5, R_X86_64_PLT32); return;
+        if (s[1] == 'a' && s[2] == 'l' && s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            if (is_simple_sym(op)) {
+                buf_u8(secb, 0xe8); emit_fast_rel32(secb, op, R_X86_64_PLT32); return;
+            }
+        }
+        if (s[1] == 'm' && s[2] == 'p' && s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r2; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && *rest == ',') {
+                const char* rhs = rest + 1;
+                while (*rhs == ' ' || *rhs == '\t') rhs++;
+                if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu64_imm_reg(secb, 7, imm, r2); return;
+                }
+            }
+        }
+        if (s[1] == 'm' && s[2] == 'p' && s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r1, r2, disp; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_imm_reg(secb, 7, imm, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    if (imm >= -128 && imm <= 127) {
+                        emit_fast_disp_rbp_r(secb, 7, 0x83, disp);
+                        buf_u8(secb, (unsigned)(imm & 0xff)); return;
+                    }
+                    emit_fast_disp_rbp_r(secb, 7, 0x81, disp);
+                    uint32_t u = (uint32_t)imm;
+                    unsigned char ib[4] = { (unsigned char)u, (unsigned char)(u>>8), (unsigned char)(u>>16), (unsigned char)(u>>24) };
+                    buf_bytes(secb, ib, 4); return;
+                }
+            } else if (parse_fast_gp32(op, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_rr(secb, 7, r1, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r1, 0x39, disp); return;
+                }
+            } else if (parse_fast_rbp_disp(op, &disp, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r2, 0x3B, disp); return;
+                }
+            }
         }
         break;
     case 'p':
-        if (s[1] == 'u' && strcmp(s, "pushq\t%rax") == 0) { buf_u8(secb, 0x50); return; }
-        if (s[1] == 'u' && strcmp(s, "pushq\t%rbp") == 0) { buf_u8(secb, 0x55); return; }
-        if (s[1] == 'o' && strcmp(s, "popq\t%rax") == 0)  { buf_u8(secb, 0x58); return; }
-        if (s[1] == 'o' && strcmp(s, "popq\t%rbp") == 0)  { buf_u8(secb, 0x5d); return; }
-        if (s[1] == 'o' && strcmp(s, "popq\t%rcx") == 0)  { buf_u8(secb, 0x59); return; }
+        if (s[1] == 'u' && s[2] == 's' && s[3] == 'h' && s[4] == 'q' && (s[5] == '\t' || s[5] == ' ')) {
+            const char* op = s + 6;
+            while (*op == ' ' || *op == '\t') op++;
+            int r; const char* rest;
+            if (parse_fast_gp64(op, &r, &rest) && !*rest) {
+                if (r >= 8) {
+                    unsigned char tmp[2] = { 0x41, (unsigned char)(0x50 + (r & 7)) };
+                    buf_bytes(secb, tmp, 2);
+                } else {
+                    buf_u8(secb, (unsigned)(0x50 + r));
+                }
+                return;
+            }
+        } else if (s[1] == 'o' && s[2] == 'p' && s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r; const char* rest;
+            if (parse_fast_gp64(op, &r, &rest) && !*rest) {
+                if (r >= 8) {
+                    unsigned char tmp[2] = { 0x41, (unsigned char)(0x58 + (r & 7)) };
+                    buf_bytes(secb, tmp, 2);
+                } else {
+                    buf_u8(secb, (unsigned)(0x58 + r));
+                }
+                return;
+            }
+        }
         break;
     case 't':
         if (strcmp(s, "testq\t%rax, %rax") == 0) { static const unsigned char b[] = {0x48,0x85,0xc0}; buf_bytes(secb, b, 3); return; }
         break;
     case 'a':
-        if (strcmp(s, "addq\t$8, %rsp") == 0)  { static const unsigned char b[] = {0x48,0x83,0xc4,0x08}; buf_bytes(secb, b, 4); return; }
-        if (strcmp(s, "addq\t$16, %rsp") == 0) { static const unsigned char b[] = {0x48,0x83,0xc4,0x10}; buf_bytes(secb, b, 4); return; }
+        if (s[1] == 'd' && s[2] == 'd' && s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r1, r2; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && *rest == ',') {
+                const char* rhs = rest + 1;
+                while (*rhs == ' ' || *rhs == '\t') rhs++;
+                if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu64_imm_reg(secb, 0, imm, r2); return;
+                }
+            } else if (parse_fast_gp64(op, &r1, &rest) && *rest == ',') {
+                const char* rhs = rest + 1;
+                while (*rhs == ' ' || *rhs == '\t') rhs++;
+                if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                    unsigned char tmp[3] = {
+                        (unsigned char)(0x48 | (r1 >= 8 ? 4 : 0) | (r2 >= 8 ? 1 : 0)),
+                        0x01,
+                        (unsigned char)(0xC0 | ((r1 & 7) << 3) | (r2 & 7))
+                    };
+                    buf_bytes(secb, tmp, 3); return;
+                }
+            }
+        }
+        if (s[1] == 'd' && s[2] == 'd' && s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r1, r2, disp; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_imm_reg(secb, 0, imm, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    if (imm >= -128 && imm <= 127) {
+                        emit_fast_disp_rbp_r(secb, 0, 0x83, disp);
+                        buf_u8(secb, (unsigned)(imm & 0xff)); return;
+                    }
+                    emit_fast_disp_rbp_r(secb, 0, 0x81, disp);
+                    uint32_t u = (uint32_t)imm;
+                    unsigned char ib[4] = { (unsigned char)u, (unsigned char)(u>>8), (unsigned char)(u>>16), (unsigned char)(u>>24) };
+                    buf_bytes(secb, ib, 4); return;
+                }
+            } else if (parse_fast_gp32(op, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_rr(secb, 0, r1, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r1, 0x01, disp); return;
+                }
+            } else if (parse_fast_rbp_disp(op, &disp, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r2, 0x03, disp); return;
+                }
+            }
+        }
         break;
     case 's':
-        if (strcmp(s, "subq\t$8, %rsp") == 0)  { static const unsigned char b[] = {0x48,0x83,0xec,0x08}; buf_bytes(secb, b, 4); return; }
+        if (s[1] == 'u' && s[2] == 'b' && s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r2; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && *rest == ',') {
+                const char* rhs = rest + 1;
+                while (*rhs == ' ' || *rhs == '\t') rhs++;
+                if (parse_fast_gp64(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu64_imm_reg(secb, 5, imm, r2); return;
+                }
+            }
+        }
+        if (s[1] == 'u' && s[2] == 'b' && s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
+            const char* op = s + 5;
+            while (*op == ' ' || *op == '\t') op++;
+            int r1, r2, disp; int32_t imm; const char* rest;
+            if (parse_fast_imm32(op, &imm, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_imm_reg(secb, 5, imm, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    if (imm >= -128 && imm <= 127) {
+                        emit_fast_disp_rbp_r(secb, 5, 0x83, disp);
+                        buf_u8(secb, (unsigned)(imm & 0xff)); return;
+                    }
+                    emit_fast_disp_rbp_r(secb, 5, 0x81, disp);
+                    uint32_t u = (uint32_t)imm;
+                    unsigned char ib[4] = { (unsigned char)u, (unsigned char)(u>>8), (unsigned char)(u>>16), (unsigned char)(u>>24) };
+                    buf_bytes(secb, ib, 4); return;
+                }
+            } else if (parse_fast_gp32(op, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                const char* rhs = rest + 2;
+                if (parse_fast_gp32(rhs, &r2, &rest) && !*rest) {
+                    emit_fast_alu32_rr(secb, 5, r1, r2); return;
+                }
+                if (parse_fast_rbp_disp(rhs, &disp, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r1, 0x29, disp); return;
+                }
+            } else if (parse_fast_rbp_disp(op, &disp, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                    emit_fast_disp_rbp_r(secb, r2, 0x2B, disp); return;
+                }
+            }
+        }
+        break;
+    case 'i':
+        if (s[1] == 'm' && s[2] == 'u' && s[3] == 'l' && s[4] == 'l' && (s[5] == '\t' || s[5] == ' ')) {
+            const char* op = s + 6;
+            while (*op == ' ' || *op == '\t') op++;
+            int r1, r2; int32_t imm; const char* rest;
+            if (parse_fast_gp32(op, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                    unsigned char tmp[5]; int k = 0;
+                    unsigned char rex = (unsigned char)((r2 >= 8 ? 4 : 0) | (r1 >= 8 ? 1 : 0));
+                    if (rex) tmp[k++] = (unsigned char)(0x40 | rex);
+                    tmp[k++] = 0x0F;
+                    tmp[k++] = 0xAF;
+                    tmp[k++] = (unsigned char)(0xC0 | ((r2 & 7) << 3) | (r1 & 7));
+                    buf_bytes(secb, tmp, (size_t)k); return;
+                }
+            } else if (parse_fast_imm32(op, &imm, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                if (parse_fast_gp32(rest + 2, &r1, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                    if (parse_fast_gp32(rest + 2, &r2, &rest) && !*rest) {
+                        unsigned char tmp[8]; int k = 0;
+                        unsigned char rex = (unsigned char)((r2 >= 8 ? 4 : 0) | (r1 >= 8 ? 1 : 0));
+                        if (rex) tmp[k++] = (unsigned char)(0x40 | rex);
+                        if (imm >= -128 && imm <= 127) {
+                            tmp[k++] = 0x6B;
+                            tmp[k++] = (unsigned char)(0xC0 | ((r2 & 7) << 3) | (r1 & 7));
+                            tmp[k++] = (unsigned char)(imm & 0xff);
+                        } else {
+                            uint32_t u = (uint32_t)imm;
+                            tmp[k++] = 0x69;
+                            tmp[k++] = (unsigned char)(0xC0 | ((r2 & 7) << 3) | (r1 & 7));
+                            tmp[k++] = (unsigned char)(u); tmp[k++] = (unsigned char)(u >> 8);
+                            tmp[k++] = (unsigned char)(u >> 16); tmp[k++] = (unsigned char)(u >> 24);
+                        }
+                        buf_bytes(secb, tmp, (size_t)k); return;
+                    }
+                }
+            }
+        }
         break;
     case 'x':
         if (strcmp(s, "xorl\t%eax, %eax") == 0) { static const unsigned char b[] = {0x31,0xc0}; buf_bytes(secb, b, 2); return; }
@@ -1793,16 +2405,39 @@ static void parse_line(char* line, int lineno) {
     case 'l':
         if (s[1] == 'e' && s[2] == 'a') {
             if (s[3] == 'v' && s[4] == 'e' && !s[5]) { buf_u8(secb, 0xc9); return; }
-            if (s[3] == 'q' && s[4] == '\t') {
-                const char* lp = strchr(s + 5, '(');
-                if (lp && lp > s + 5 && strcmp(lp, "(%rip), %rax") == 0) {
-                    char sym[MAX_IDENT];
-                    size_t sl = (size_t)(lp - (s + 5));
-                    if (sl < MAX_IDENT) {
-                        memcpy(sym, s + 5, sl); sym[sl] = '\0';
-                        if (is_simple_sym(sym)) {
-                            static const unsigned char b[] = {0x48, 0x8d, 0x05}; buf_bytes(secb, b, 3);
-                            emit_fast_rel32(secb, sym, R_X86_64_PC32); return;
+            if (s[3] == 'l' && (s[4] == '\t' || s[4] == ' ')) {
+                const char* op = s + 5;
+                while (*op == ' ' || *op == '\t') op++;
+                int disp, base, dst; const char* rest;
+                if (parse_fast_disp_base64(op, &disp, &base, &rest) && rest[0] == ',' && rest[1] == ' ') {
+                    if (parse_fast_gp32(rest + 2, &dst, &rest) && !*rest) {
+                        emit_fast_disp_base_r(secb, dst, 0x8D, base, disp); return;
+                    }
+                }
+            }
+            if (s[3] == 'q' && (s[4] == '\t' || s[4] == ' ')) {
+                const char* op = s + 5;
+                while (*op == ' ' || *op == '\t') op++;
+                if (op[0] == '-' || op[0] == '(' || (op[0] >= '0' && op[0] <= '9')) {
+                    int disp, base, dst; const char* rest;
+                    if (parse_fast_disp_base64(op, &disp, &base, &rest) && *rest == ',') {
+                        const char* rhs = rest + 1;
+                        while (*rhs == ' ' || *rhs == '\t') rhs++;
+                        if (parse_fast_gp64(rhs, &dst, &rest) && !*rest) {
+                            emit_fast_disp_base64_r(secb, dst, 0x8D, base, disp); return;
+                        }
+                    }
+                } else {
+                    const char* lp = strchr(op, '(');
+                    if (lp && lp > op && strcmp(lp, "(%rip), %rax") == 0) {
+                        char sym[MAX_IDENT];
+                        size_t sl = (size_t)(lp - op);
+                        if (sl < MAX_IDENT) {
+                            memcpy(sym, op, sl); sym[sl] = '\0';
+                            if (is_simple_sym(sym)) {
+                                static const unsigned char b[] = {0x48, 0x8d, 0x05}; buf_bytes(secb, b, 3);
+                                emit_fast_rel32(secb, sym, R_X86_64_PC32); return;
+                            }
                         }
                     }
                 }
@@ -2083,10 +2718,26 @@ static void asm_resolve_and_patch(void) {
         Reloc* r = &g_relocs[i];
         if (r->type == R_X86_64_PC32 || r->type == R_X86_64_PLT32) {
             int lid = parse_local_lbl_id(r->sym);
-            if (lid >= 0 && lid < g_llbl_cap && g_llbl_sec[lid] == r->section) {
-                int32_t v = (int32_t)((long long)g_llbl_off[lid] + r->addend - (long long)r->offset);
-                memcpy(g_sec[r->section].buf + r->offset, &v, 4);
-                continue;
+            if (lid >= 0 && lid < g_llbl_cap && g_llbl_sec[lid] >= 0) {
+                if (g_llbl_sec[lid] == r->section) {
+                    int32_t v = (int32_t)((long long)g_llbl_off[lid] + r->addend - (long long)r->offset);
+                    memcpy(g_sec[r->section].buf + r->offset, &v, 4);
+                    int si = find_sym(r->sym);
+                    if (si >= 0 && !g_syms[si].defined) {
+                        g_syms[si].defined = 1;
+                        g_syms[si].section = g_llbl_sec[lid];
+                        g_syms[si].offset = g_llbl_off[lid];
+                        g_syms[si].is_global = 0;
+                    }
+                    continue;
+                }
+                int si = find_sym(r->sym);
+                if (si >= 0 && !g_syms[si].defined) {
+                    g_syms[si].defined = 1;
+                    g_syms[si].section = g_llbl_sec[lid];
+                    g_syms[si].offset = g_llbl_off[lid];
+                    g_syms[si].is_global = 0;
+                }
             }
             int si = find_sym(r->sym);
             if (si >= 0 && g_syms[si].defined && g_syms[si].section == r->section) {
@@ -2223,14 +2874,28 @@ static void parse_line_semi(char* ln, int lineno) {
     }
 }
 
+void asm_stream_single_line(char* line) {
+    parse_line(line, 0);
+}
+
 void asm_stream_text_line(char* line) {
     char* p = line;
     for (;;) {
-        char* nl = strchr(p, '\n');
-        if (!nl) { parse_line_semi(p, 0); break; }
-        *nl = '\0';
-        parse_line_semi(p, 0);
-        p = nl + 1;
+        char* q = p;
+        int has_semi = 0;
+        while (*q && *q != '\n') {
+            if (*q == ';') has_semi = 1;
+            q++;
+        }
+        if (*q == '\0') {
+            if (has_semi) parse_line_semi(p, 0);
+            else parse_line(p, 0);
+            break;
+        }
+        *q = '\0';
+        if (has_semi) parse_line_semi(p, 0);
+        else parse_line(p, 0);
+        p = q + 1;
     }
 }
 

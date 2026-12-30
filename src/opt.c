@@ -454,6 +454,1388 @@ static Stmt* opt_stmt(Stmt* s, int level) {
     }
 }
 
+void optimize_program(Program* prog, int level);
+
+/* ================= Helpers for TCO & LICM ================= */
+
+static bool is_opt_int_type(Type* t) {
+    if (!t || !is_plain_int_type(t)) return false;
+    if (t->kind == T_BOOL || t->kind == T_BITINT || t->is_atomic || is_volatile_type(t))
+        return false;
+    return t->size >= 1 && t->size <= 8;
+}
+
+static bool same_int_type(Type* a, Type* b) {
+    if (!a || !b) return false;
+    return a->kind == b->kind && a->size == b->size && a->is_signed == b->is_signed &&
+           a->is_atomic == b->is_atomic &&
+           (a->qualifiers & QUAL_VOLATILE) == (b->qualifiers & QUAL_VOLATILE);
+}
+
+static bool is_tco_param_type(Type* t) {
+    if (!t || t->is_atomic || is_volatile_type(t)) return false;
+    if (is_opt_int_type(t)) return true;
+    return t->kind == T_POINTER;
+}
+
+static bool same_scalar_type(Type* a, Type* b) {
+    if (!a || !b) return false;
+    if (a->kind == T_POINTER && b->kind == T_POINTER) return true;
+    return same_int_type(a, b);
+}
+
+static Expr* make_ident_expr(const char* name, int var_slot, Type* ty, int line, int col) {
+    Expr* e = ast_calloc(1, sizeof(Expr));
+    e->kind = NK_IDENT;
+    e->line = line;
+    e->col = col;
+    e->ty = ty;
+    e->var_slot = var_slot;
+    e->u.ident.name = (char*)name;
+    return e;
+}
+
+static Expr* make_bin_expr(Op op, Expr* l, Expr* r, Type* ty, int line, int col) {
+    Expr* e = ast_calloc(1, sizeof(Expr));
+    e->kind = NK_BIN;
+    e->line = line;
+    e->col = col;
+    e->ty = ty;
+    e->u.bin.op = op;
+    e->u.bin.l = l;
+    e->u.bin.r = r;
+    e->u.bin.arithmetic_ty = ty;
+    return e;
+}
+
+static Expr* make_cast_expr(Type* ty, Expr* inner, int line, int col) {
+    Expr* e = ast_calloc(1, sizeof(Expr));
+    e->kind = NK_CAST;
+    e->line = line;
+    e->col = col;
+    e->ty = ty;
+    e->cast_ty = ty;
+    e->u.sizeof_e.e = inner;
+    return e;
+}
+
+static Stmt* make_expr_stmt(Expr* e) {
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
+    s->kind = SK_EXPR_STMT;
+    s->line = e->line;
+    s->col = e->col;
+    s->u.expr.expr = e;
+    return s;
+}
+
+static Stmt* make_decl_stmt(const char* name, int var_slot, Type* ty, Expr* init, int line, int col) {
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
+    s->kind = SK_DECL;
+    s->line = line;
+    s->col = col;
+    s->u.decl.ty = ty;
+    s->u.decl.name = (char*)name;
+    s->u.decl.init = init;
+    s->u.decl.var_slot = var_slot;
+    return s;
+}
+
+static Stmt* make_block_stmt(Stmt** stmts, int n, int line, int col) {
+    Stmt* b = ast_calloc(1, sizeof(Stmt));
+    b->kind = SK_BLOCK;
+    b->line = line;
+    b->col = col;
+    b->u.block.stmts = stmts;
+    b->u.block.n = n;
+    return b;
+}
+
+static Stmt* make_return_stmt(Expr* e, int line, int col) {
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
+    s->kind = SK_RETURN;
+    s->line = line;
+    s->col = col;
+    s->u.return_.expr = e;
+    return s;
+}
+
+static Stmt* make_continue_stmt(int line, int col) {
+    Stmt* s = ast_calloc(1, sizeof(Stmt));
+    s->kind = SK_CONTINUE;
+    s->line = line;
+    s->col = col;
+    return s;
+}
+
+static bool can_clone_expr(Expr* e) {
+    if (!e) return false;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_CHAR:
+    case NK_BOOL:
+    case NK_IDENT:
+        return !is_volatile_type(e->ty);
+    case NK_CAST:
+        return can_clone_expr(e->u.sizeof_e.e);
+    case NK_UNARY:
+        if (e->u.un.op == OP_INC || e->u.un.op == OP_DEC ||
+            e->u.un.op == OP_POSTINC || e->u.un.op == OP_POSTDEC ||
+            e->u.un.op == OP_ADDR || e->u.un.op == OP_DEREF)
+            return false;
+        return can_clone_expr(e->u.un.e);
+    case NK_BIN:
+        if (e->u.bin.op >= OP_ASSIGN && e->u.bin.op <= OP_XOR_ASSIGN) return false;
+        return can_clone_expr(e->u.bin.l) && can_clone_expr(e->u.bin.r);
+    case NK_TERNARY:
+        return can_clone_expr(e->u.ternary.cond) &&
+               can_clone_expr(e->u.ternary.then_) &&
+               can_clone_expr(e->u.ternary.else_);
+    default:
+        return false;
+    }
+}
+
+static Expr* clone_expr(Expr* e) {
+    if (!e) return NULL;
+    Expr* c = ast_calloc(1, sizeof(Expr));
+    *c = *e;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_CHAR:
+    case NK_BOOL:
+    case NK_IDENT:
+        return c;
+    case NK_CAST:
+        c->u.sizeof_e.e = clone_expr(e->u.sizeof_e.e);
+        return c;
+    case NK_UNARY:
+        c->u.un.e = clone_expr(e->u.un.e);
+        return c;
+    case NK_BIN:
+        c->u.bin.l = clone_expr(e->u.bin.l);
+        c->u.bin.r = clone_expr(e->u.bin.r);
+        return c;
+    case NK_TERNARY:
+        c->u.ternary.cond = clone_expr(e->u.ternary.cond);
+        c->u.ternary.then_ = clone_expr(e->u.ternary.then_);
+        c->u.ternary.else_ = clone_expr(e->u.ternary.else_);
+        return c;
+    default:
+        return NULL;
+    }
+}
+
+static bool is_special_barrier_call(const char* name) {
+    if (!name) return false;
+    return strcmp(name, "alloca") == 0 ||
+           strcmp(name, "__builtin_alloca") == 0 ||
+           strcmp(name, "setjmp") == 0 ||
+           strcmp(name, "_setjmp") == 0 ||
+           strcmp(name, "sigsetjmp") == 0 ||
+           strcmp(name, "__sigsetjmp") == 0 ||
+           strcmp(name, "vfork") == 0;
+}
+
+static int addr_taken_root_slot(Expr* e) {
+    while (e) {
+        if (e->kind == NK_IDENT) return e->var_slot;
+        if (e->kind == NK_FIELD) {
+            if (!e->u.field.base || !e->u.field.base->ty ||
+                e->u.field.base->ty->kind == T_POINTER)
+                return 0;
+            e = e->u.field.base;
+            continue;
+        }
+        if (e->kind == NK_INDEX) {
+            if (!e->u.index.base || !e->u.index.base->ty ||
+                e->u.index.base->ty->kind != T_ARRAY)
+                return 0;
+            e = e->u.index.base;
+            continue;
+        }
+        return 0;
+    }
+    return 0;
+}
+
+/* ================= 1. Tail-Recursion & Associative-Accumulator TCO ================= */
+
+static bool is_assoc_acc_op(Op op) {
+    return op == OP_ADD || op == OP_MUL || op == OP_BIT_OR ||
+           op == OP_BIT_XOR || op == OP_BIT_AND;
+}
+
+static Op assoc_compound_op(Op op) {
+    switch (op) {
+    case OP_ADD:     return OP_ADD_ASSIGN;
+    case OP_MUL:     return OP_MUL_ASSIGN;
+    case OP_BIT_OR:  return OP_OR_ASSIGN;
+    case OP_BIT_XOR: return OP_XOR_ASSIGN;
+    case OP_BIT_AND: return OP_AND_ASSIGN;
+    default:         return OP_ASSIGN;
+    }
+}
+
+static int64_t assoc_identity(Op op) {
+    switch (op) {
+    case OP_MUL:     return 1;
+    case OP_BIT_AND: return -1;
+    default:         return 0;
+    }
+}
+
+static bool is_self_call(Expr* e, const FuncDef* fd) {
+    if (!e || e->kind != NK_CALL || !fd || !fd->name) return false;
+    Expr* fn = e->u.call.fn;
+    if (!fn || fn->kind != NK_IDENT || fn->var_slot != 0 || !fn->u.ident.name) return false;
+    if (strcmp(fn->u.ident.name, fd->name) != 0) return false;
+    return e->u.call.n_args == fd->n_params;
+}
+
+static bool expr_has_self_call(Expr* e, const FuncDef* fd) {
+    if (!e) return false;
+    if (is_self_call(e, fd)) return true;
+    switch (e->kind) {
+    case NK_CAST:
+    case NK_SIZEOF:
+        return expr_has_self_call(e->u.sizeof_e.e, fd);
+    case NK_UNARY:
+        return expr_has_self_call(e->u.un.e, fd);
+    case NK_BIN:
+        return expr_has_self_call(e->u.bin.l, fd) || expr_has_self_call(e->u.bin.r, fd);
+    case NK_TERNARY:
+        return expr_has_self_call(e->u.ternary.cond, fd) ||
+               expr_has_self_call(e->u.ternary.then_, fd) ||
+               expr_has_self_call(e->u.ternary.else_, fd);
+    case NK_CALL:
+        if (expr_has_self_call(e->u.call.fn, fd)) return true;
+        for (int i = 0; i < e->u.call.n_args; i++)
+            if (expr_has_self_call(e->u.call.args[i], fd)) return true;
+        return false;
+    case NK_INDEX:
+        return expr_has_self_call(e->u.index.base, fd) ||
+               expr_has_self_call(e->u.index.index, fd);
+    case NK_FIELD:
+        return expr_has_self_call(e->u.field.base, fd);
+    case NK_INIT_LIST:
+        for (int i = 0; i < e->u.init.n; i++)
+            if (expr_has_self_call(e->u.init.items[i].value, fd)) return true;
+        return false;
+    case NK_COMPOUND:
+        return expr_has_self_call(e->u.compound.init, fd);
+    case NK_CREAL:
+    case NK_CIMAG:
+        return expr_has_self_call(e->u.cpart.e, fd);
+    default:
+        return false;
+    }
+}
+
+static bool is_param_slot(const FuncDef* fd, int slot) {
+    if (slot <= 0) return false;
+    for (int i = 0; i < fd->n_params; i++)
+        if (fd->param_slots[i] == slot) return true;
+    return false;
+}
+
+static bool expr_modifies_param(Expr* e, const FuncDef* fd) {
+    if (!e) return false;
+    switch (e->kind) {
+    case NK_CAST:
+    case NK_SIZEOF:
+        return expr_modifies_param(e->u.sizeof_e.e, fd);
+    case NK_UNARY:
+        if ((e->u.un.op == OP_INC || e->u.un.op == OP_DEC ||
+             e->u.un.op == OP_POSTINC || e->u.un.op == OP_POSTDEC) &&
+            e->u.un.e && e->u.un.e->kind == NK_IDENT &&
+            is_param_slot(fd, e->u.un.e->var_slot))
+            return true;
+        return expr_modifies_param(e->u.un.e, fd);
+    case NK_BIN:
+        if (e->u.bin.op >= OP_ASSIGN && e->u.bin.op <= OP_XOR_ASSIGN &&
+            e->u.bin.l && e->u.bin.l->kind == NK_IDENT &&
+            is_param_slot(fd, e->u.bin.l->var_slot))
+            return true;
+        return expr_modifies_param(e->u.bin.l, fd) ||
+               expr_modifies_param(e->u.bin.r, fd);
+    case NK_TERNARY:
+        return expr_modifies_param(e->u.ternary.cond, fd) ||
+               expr_modifies_param(e->u.ternary.then_, fd) ||
+               expr_modifies_param(e->u.ternary.else_, fd);
+    case NK_CALL:
+        if (expr_modifies_param(e->u.call.fn, fd)) return true;
+        for (int i = 0; i < e->u.call.n_args; i++)
+            if (expr_modifies_param(e->u.call.args[i], fd)) return true;
+        return false;
+    case NK_INDEX:
+        return expr_modifies_param(e->u.index.base, fd) ||
+               expr_modifies_param(e->u.index.index, fd);
+    case NK_FIELD:
+        return expr_modifies_param(e->u.field.base, fd);
+    default:
+        return false;
+    }
+}
+
+static bool match_tail_return(Expr* ret_e, const FuncDef* fd,
+                              Expr** out_call, Expr** out_acc_rhs, Op* out_acc_op) {
+    if (!ret_e || !fd) return false;
+    if (is_self_call(ret_e, fd)) {
+        if (!same_scalar_type(ret_e->ty, fd->ret_ty)) return false;
+        *out_call = ret_e;
+        *out_acc_rhs = NULL;
+        return true;
+    }
+    if (ret_e->kind == NK_BIN && is_assoc_acc_op(ret_e->u.bin.op) &&
+        is_opt_int_type(fd->ret_ty)) {
+        Expr* l = ret_e->u.bin.l;
+        Expr* r = ret_e->u.bin.r;
+        if (!l || !r ||
+            !is_opt_int_type(ret_e->ty) || !is_opt_int_type(l->ty) || !is_opt_int_type(r->ty) ||
+            !same_int_type(ret_e->ty, fd->ret_ty) ||
+            !same_int_type(l->ty, fd->ret_ty) ||
+            !same_int_type(r->ty, fd->ret_ty))
+            return false;
+        /* Prefer tail-looping on the right operand (e.g. in fib(n-1)+fib(n-2), loop on n-2). */
+        if (is_self_call(r, fd) && !expr_modifies_param(l, fd)) {
+            *out_call = r;
+            *out_acc_rhs = l;
+            *out_acc_op = ret_e->u.bin.op;
+            return true;
+        }
+        if (is_self_call(l, fd) && !expr_modifies_param(r, fd)) {
+            *out_call = l;
+            *out_acc_rhs = r;
+            *out_acc_op = ret_e->u.bin.op;
+            return true;
+        }
+    }
+    return false;
+}
+
+typedef struct {
+    const FuncDef* fd;
+    bool bad;
+    int n_pure_tail;
+    int n_acc_tail;
+    bool has_acc_op;
+    Op acc_op;
+    bool has_null_return;
+} TcoScan;
+
+static void tco_scan_expr(TcoScan* ts, Expr* e) {
+    if (!e || ts->bad) return;
+    switch (e->kind) {
+    case NK_ASM:
+    case NK_VA_START:
+    case NK_VA_ARG:
+    case NK_STMT_EXPR:
+        ts->bad = true;
+        return;
+    case NK_CALL:
+        if (e->u.call.fn && e->u.call.fn->kind == NK_IDENT &&
+            is_special_barrier_call(e->u.call.fn->u.ident.name)) {
+            ts->bad = true;
+            return;
+        }
+        tco_scan_expr(ts, e->u.call.fn);
+        for (int i = 0; i < e->u.call.n_args; i++)
+            tco_scan_expr(ts, e->u.call.args[i]);
+        return;
+    case NK_UNARY:
+        if (e->u.un.op == OP_ADDR) {
+            int slot = addr_taken_root_slot(e->u.un.e);
+            if (is_param_slot(ts->fd, slot)) {
+                ts->bad = true;
+                return;
+            }
+        }
+        tco_scan_expr(ts, e->u.un.e);
+        return;
+    case NK_BIN:
+        tco_scan_expr(ts, e->u.bin.l);
+        tco_scan_expr(ts, e->u.bin.r);
+        return;
+    case NK_TERNARY:
+        tco_scan_expr(ts, e->u.ternary.cond);
+        tco_scan_expr(ts, e->u.ternary.then_);
+        tco_scan_expr(ts, e->u.ternary.else_);
+        return;
+    case NK_CAST:
+    case NK_SIZEOF:
+        tco_scan_expr(ts, e->u.sizeof_e.e);
+        return;
+    case NK_INDEX:
+        tco_scan_expr(ts, e->u.index.base);
+        tco_scan_expr(ts, e->u.index.index);
+        return;
+    case NK_FIELD:
+        tco_scan_expr(ts, e->u.field.base);
+        return;
+    case NK_INIT_LIST:
+        for (int i = 0; i < e->u.init.n; i++)
+            tco_scan_expr(ts, e->u.init.items[i].value);
+        return;
+    case NK_COMPOUND:
+        tco_scan_expr(ts, e->u.compound.init);
+        return;
+    case NK_CREAL:
+    case NK_CIMAG:
+        tco_scan_expr(ts, e->u.cpart.e);
+        return;
+    case NK_ATOMICRMW:
+        ts->bad = true;
+        return;
+    case NK_BUILTIN1:
+        tco_scan_expr(ts, e->u.builtin1.arg);
+        return;
+    default:
+        return;
+    }
+}
+
+static void tco_scan_stmt(TcoScan* ts, Stmt* s, int inner_depth) {
+    if (!s || ts->bad) return;
+    switch (s->kind) {
+    case SK_LABEL:
+    case SK_GOTO:
+        ts->bad = true;
+        return;
+    case SK_DECL:
+        if (s->u.decl.vla_stack_slot > 0 || s->u.decl.variably_modified) {
+            ts->bad = true;
+            return;
+        }
+        tco_scan_expr(ts, s->u.decl.init);
+        return;
+    case SK_EXPR_STMT:
+        tco_scan_expr(ts, s->u.expr.expr);
+        return;
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            tco_scan_stmt(ts, s->u.block.stmts[i], inner_depth);
+        return;
+    case SK_IF:
+        tco_scan_expr(ts, s->u.if_.cond);
+        tco_scan_stmt(ts, s->u.if_.then, inner_depth);
+        tco_scan_stmt(ts, s->u.if_.else_, inner_depth);
+        return;
+    case SK_WHILE:
+        tco_scan_expr(ts, s->u.while_.cond);
+        tco_scan_stmt(ts, s->u.while_.body, inner_depth + 1);
+        return;
+    case SK_DO:
+        tco_scan_stmt(ts, s->u.do_.body, inner_depth + 1);
+        tco_scan_expr(ts, s->u.do_.cond);
+        return;
+    case SK_FOR:
+        tco_scan_stmt(ts, s->u.for_.init_stmt, inner_depth + 1);
+        tco_scan_expr(ts, s->u.for_.cond);
+        tco_scan_expr(ts, s->u.for_.post);
+        tco_scan_stmt(ts, s->u.for_.body, inner_depth + 1);
+        return;
+    case SK_SWITCH:
+        tco_scan_expr(ts, s->u.switch_.cond);
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            tco_scan_stmt(ts, s->u.switch_.body[i], inner_depth + 1);
+        return;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            tco_scan_stmt(ts, s->u.case_.body[i], inner_depth + 1);
+        return;
+    case SK_RETURN: {
+        Expr* re = s->u.return_.expr;
+        if (!re) {
+            ts->has_null_return = true;
+            return;
+        }
+        tco_scan_expr(ts, re);
+        if (ts->bad || inner_depth > 0) return;
+        Expr* call = NULL;
+        Expr* acc_rhs = NULL;
+        Op aop = OP_ADD;
+        if (match_tail_return(re, ts->fd, &call, &acc_rhs, &aop)) {
+            if (!acc_rhs) {
+                ts->n_pure_tail++;
+            } else {
+                if (!ts->has_acc_op) {
+                    ts->has_acc_op = true;
+                    ts->acc_op = aop;
+                } else if (ts->acc_op != aop) {
+                    ts->bad = true;
+                    return;
+                }
+                ts->n_acc_tail++;
+            }
+        }
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+static Stmt* unwrap_single_return(Stmt* s) {
+    if (!s) return NULL;
+    if (s->kind == SK_RETURN) return s;
+    if (s->kind == SK_BLOCK && s->u.block.n == 1 &&
+        s->u.block.stmts[0] && s->u.block.stmts[0]->kind == SK_RETURN)
+        return s->u.block.stmts[0];
+    return NULL;
+}
+
+static bool stmt_always_exits(Stmt* s) {
+    if (!s) return false;
+    switch (s->kind) {
+    case SK_RETURN:
+    case SK_CONTINUE:
+    case SK_BREAK:
+    case SK_GOTO:
+        return true;
+    case SK_BLOCK:
+        if (s->u.block.n <= 0) return false;
+        return stmt_always_exits(s->u.block.stmts[s->u.block.n - 1]);
+    case SK_IF:
+        return s->u.if_.else_ &&
+               stmt_always_exits(s->u.if_.then) &&
+               stmt_always_exits(s->u.if_.else_);
+    default:
+        return false;
+    }
+}
+
+typedef struct {
+    FuncDef* fd;
+    bool use_acc;
+    Op acc_op;
+    int acc_slot;
+    int tmp_slots[16];
+} TcoCtx;
+
+static Expr* wrap_with_acc(TcoCtx* ctx, Expr* e, int line, int col) {
+    if (!same_int_type(e->ty, ctx->fd->ret_ty))
+        e = make_cast_expr(ctx->fd->ret_ty, e, line, col);
+    Expr* acc = make_ident_expr("__tco_acc", ctx->acc_slot, ctx->fd->ret_ty, line, col);
+    return make_bin_expr(ctx->acc_op, acc, e, ctx->fd->ret_ty, line, col);
+}
+
+static Stmt* build_tail_step(TcoCtx* ctx, Expr* call, Expr* acc_rhs,
+                             bool emit_continue, int line, int col) {
+    FuncDef* fd = ctx->fd;
+    int np = fd->n_params;
+    int changed[16];
+    int n_changed = 0;
+    for (int i = 0; i < np; i++) {
+        Expr* arg = call->u.call.args[i];
+        if (arg->kind == NK_IDENT && arg->var_slot == fd->param_slots[i]) {
+            changed[i] = 0;
+        } else {
+            changed[i] = 1;
+            n_changed++;
+        }
+    }
+
+    int cap = 1 + n_changed * 2 + (emit_continue ? 1 : 0);
+    Stmt** out = ast_calloc((size_t)(cap > 0 ? cap : 1), sizeof(Stmt*));
+    int n = 0;
+
+    if (acc_rhs) {
+        Expr* acc_lhs = make_ident_expr("__tco_acc", ctx->acc_slot, fd->ret_ty, line, col);
+        Expr* upd = make_bin_expr(assoc_compound_op(ctx->acc_op), acc_lhs, acc_rhs,
+                                  fd->ret_ty, line, col);
+        out[n++] = make_expr_stmt(upd);
+    }
+
+    if (n_changed == 1) {
+        for (int i = 0; i < np; i++) {
+            if (!changed[i]) continue;
+            Expr* arg = call->u.call.args[i];
+            Type* pty = fd->param_types[i];
+            Expr* lhs = make_ident_expr(fd->param_names[i], fd->param_slots[i], pty, line, col);
+            out[n++] = make_expr_stmt(make_bin_expr(OP_ASSIGN, lhs, arg, pty, line, col));
+        }
+    } else if (n_changed > 1) {
+        for (int i = 0; i < np; i++) {
+            if (!changed[i]) continue;
+            Type* pty = fd->param_types[i];
+            if (ctx->tmp_slots[i] == 0)
+                ctx->tmp_slots[i] = sema_add_temp_local(fd, pty);
+            Expr* lhs = make_ident_expr("__tco_p", ctx->tmp_slots[i], pty, line, col);
+            out[n++] = make_expr_stmt(make_bin_expr(OP_ASSIGN, lhs, call->u.call.args[i], pty, line, col));
+        }
+        for (int i = 0; i < np; i++) {
+            if (!changed[i]) continue;
+            Type* pty = fd->param_types[i];
+            Expr* lhs = make_ident_expr(fd->param_names[i], fd->param_slots[i], pty, line, col);
+            Expr* rhs = make_ident_expr("__tco_p", ctx->tmp_slots[i], pty, line, col);
+            out[n++] = make_expr_stmt(make_bin_expr(OP_ASSIGN, lhs, rhs, pty, line, col));
+        }
+    }
+
+    if (emit_continue)
+        out[n++] = make_continue_stmt(line, col);
+
+    if (n == 1) return out[0];
+    return make_block_stmt(out, n, line, col);
+}
+
+static Stmt* tco_rewrite_stmt(TcoCtx* ctx, Stmt* s, int inner_depth) {
+    if (!s) return NULL;
+    switch (s->kind) {
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            s->u.block.stmts[i] = tco_rewrite_stmt(ctx, s->u.block.stmts[i], inner_depth);
+        return s;
+    case SK_IF:
+        s->u.if_.then = tco_rewrite_stmt(ctx, s->u.if_.then, inner_depth);
+        if (s->u.if_.else_)
+            s->u.if_.else_ = tco_rewrite_stmt(ctx, s->u.if_.else_, inner_depth);
+        return s;
+    case SK_WHILE:
+        s->u.while_.body = tco_rewrite_stmt(ctx, s->u.while_.body, inner_depth + 1);
+        return s;
+    case SK_DO:
+        s->u.do_.body = tco_rewrite_stmt(ctx, s->u.do_.body, inner_depth + 1);
+        return s;
+    case SK_FOR:
+        s->u.for_.body = tco_rewrite_stmt(ctx, s->u.for_.body, inner_depth + 1);
+        return s;
+    case SK_SWITCH:
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            s->u.switch_.body[i] = tco_rewrite_stmt(ctx, s->u.switch_.body[i], inner_depth + 1);
+        return s;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            s->u.case_.body[i] = tco_rewrite_stmt(ctx, s->u.case_.body[i], inner_depth + 1);
+        return s;
+    case SK_RETURN: {
+        Expr* re = s->u.return_.expr;
+        if (!re) return s;
+        if (inner_depth == 0) {
+            Expr* call = NULL;
+            Expr* acc_rhs = NULL;
+            Op aop = OP_ADD;
+            if (match_tail_return(re, ctx->fd, &call, &acc_rhs, &aop)) {
+                return build_tail_step(ctx, call, acc_rhs, true, s->line, s->col);
+            }
+        }
+        if (ctx->use_acc)
+            s->u.return_.expr = wrap_with_acc(ctx, re, s->line, s->col);
+        return s;
+    }
+    default:
+        return s;
+    }
+}
+
+static void strip_trailing_continue(Stmt* s) {
+    if (!s || s->kind != SK_BLOCK || s->u.block.n <= 0) return;
+    Stmt* last = s->u.block.stmts[s->u.block.n - 1];
+    if (!last) return;
+    if (last->kind == SK_CONTINUE) {
+        s->u.block.n--;
+    } else if (last->kind == SK_BLOCK && last->u.block.n > 0 &&
+               last->u.block.stmts[last->u.block.n - 1] &&
+               last->u.block.stmts[last->u.block.n - 1]->kind == SK_CONTINUE) {
+        last->u.block.n--;
+    }
+}
+
+static Expr* make_cond_true(int line, int col) {
+    Type* ty = ast_calloc(1, sizeof(Type));
+    ty->kind = T_INT;
+    ty->size = 4;
+    ty->is_signed = true;
+    return make_int_like(1, ty, line, col);
+}
+
+static bool try_tco_func(FuncDef* fd) {
+    if (!fd || !fd->is_definition || fd->variadic || !fd->body ||
+        fd->body->kind != SK_BLOCK || fd->body->u.block.n <= 0)
+        return false;
+    if (fd->n_params <= 0 || fd->n_params > 16 || !fd->param_slots)
+        return false;
+    if (!is_tco_param_type(fd->ret_ty))
+        return false;
+    for (int i = 0; i < fd->n_params; i++) {
+        if (fd->param_slots[i] <= 0 || !is_tco_param_type(fd->param_types[i]))
+            return false;
+    }
+
+    TcoScan ts;
+    memset(&ts, 0, sizeof(ts));
+    ts.fd = fd;
+    tco_scan_stmt(&ts, fd->body, 0);
+    if (ts.bad) return false;
+    if (ts.n_pure_tail == 0 && ts.n_acc_tail == 0) return false;
+
+    bool use_acc = (ts.n_acc_tail > 0);
+    if (use_acc) {
+        if (!is_opt_int_type(fd->ret_ty) || ts.has_null_return) return false;
+        for (int i = 0; i < fd->n_params; i++) {
+            /* All params are already checked by is_tco_param_type (plain int or ptr). */
+        }
+    }
+
+    TcoCtx ctx;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.fd = fd;
+    ctx.use_acc = use_acc;
+    ctx.acc_op = ts.acc_op;
+
+    if (use_acc) {
+        ctx.acc_slot = sema_add_temp_local(fd, fd->ret_ty);
+        if (ctx.acc_slot <= 0) return false;
+    }
+
+    Stmt** stmts = fd->body->u.block.stmts;
+    int n_stmts = fd->body->u.block.n;
+
+    /* Check if stmts[0] is a pure base-case guard: if (cond) return base; */
+    bool has_guard = false;
+    Expr* guard_cond = NULL;
+    Expr* guard_base = NULL;
+    Stmt* guard_stmt = NULL;
+    if (stmts[0] && stmts[0]->kind == SK_IF && !stmts[0]->u.if_.else_) {
+        Stmt* rs = unwrap_single_return(stmts[0]->u.if_.then);
+        if (rs && rs->u.return_.expr &&
+            !expr_has_self_call(stmts[0]->u.if_.cond, fd) &&
+            !expr_has_self_call(rs->u.return_.expr, fd)) {
+            has_guard = true;
+            guard_stmt = stmts[0];
+            guard_cond = stmts[0]->u.if_.cond;
+            guard_base = rs->u.return_.expr;
+        }
+    }
+
+    /* Fast path for 2-statement guard + tail-return (e.g. fib, fact):
+     *   if (cond) return base;
+     *   T __tco_acc = id;
+     *   do { <step without continue> } while (!(cond));
+     *   return __tco_acc OP base;
+     */
+    if (use_acc && has_guard && n_stmts == 2 &&
+        stmts[1] && stmts[1]->kind == SK_RETURN && stmts[1]->u.return_.expr &&
+        !has_side_effect(guard_cond) && can_clone_expr(guard_cond) &&
+        !has_side_effect(guard_base) && can_clone_expr(guard_base)) {
+        Expr* call = NULL;
+        Expr* acc_rhs = NULL;
+        Op aop = OP_ADD;
+        if (match_tail_return(stmts[1]->u.return_.expr, fd, &call, &acc_rhs, &aop) &&
+            acc_rhs) {
+            Expr* cond_clone = clone_expr(guard_cond);
+            Expr* base_clone = clone_expr(guard_base);
+            if (cond_clone && base_clone) {
+                Stmt* step = build_tail_step(&ctx, call, acc_rhs, false,
+                                             stmts[1]->line, stmts[1]->col);
+                Expr* not_cond = ast_calloc(1, sizeof(Expr));
+                not_cond->kind = NK_UNARY;
+                not_cond->line = guard_cond->line;
+                not_cond->col = guard_cond->col;
+                not_cond->ty = guard_cond->ty;
+                not_cond->u.un.op = OP_NOT;
+                not_cond->u.un.e = cond_clone;
+
+                Stmt* loop = ast_calloc(1, sizeof(Stmt));
+                loop->kind = SK_DO;
+                loop->line = stmts[1]->line;
+                loop->col = stmts[1]->col;
+                loop->u.do_.body = step;
+                loop->u.do_.cond = not_cond;
+
+                Expr* init_e = make_int_like(assoc_identity(ctx.acc_op), fd->ret_ty,
+                                             fd->line, fd->col);
+                Stmt* acc_decl = make_decl_stmt("__tco_acc", ctx.acc_slot, fd->ret_ty,
+                                                init_e, fd->line, fd->col);
+                Expr* ret_e = wrap_with_acc(&ctx, base_clone, guard_base->line, guard_base->col);
+                Stmt* ret_s = make_return_stmt(ret_e, guard_base->line, guard_base->col);
+
+                int n_out = 4;
+                Stmt** out = ast_calloc((size_t)n_out, sizeof(Stmt*));
+                out[0] = guard_stmt;
+                out[1] = acc_decl;
+                out[2] = loop;
+                out[3] = ret_s;
+                fd->body = make_block_stmt(out, n_out, fd->body->line, fd->body->col);
+                return true;
+            }
+        }
+    }
+
+    /* General path: while (1) { ... } with optional pre-loop pure guard. */
+    bool hoist_guard = use_acc && has_guard && n_stmts >= 2 &&
+                       can_clone_expr(guard_cond) && can_clone_expr(guard_base) &&
+                       !has_side_effect(guard_cond) && !has_side_effect(guard_base);
+
+    Stmt* loop_body = fd->body;
+    if (hoist_guard) {
+        /* Rewrite guard inside loop so it exits with __tco_acc OP base. */
+        Expr* cond_c = clone_expr(guard_cond);
+        Expr* base_c = clone_expr(guard_base);
+        Stmt* guard_in_loop = ast_calloc(1, sizeof(Stmt));
+        guard_in_loop->kind = SK_IF;
+        guard_in_loop->line = guard_stmt->line;
+        guard_in_loop->col = guard_stmt->col;
+        guard_in_loop->u.if_.cond = cond_c;
+        guard_in_loop->u.if_.then = make_return_stmt(base_c, guard_base->line, guard_base->col);
+        Stmt** new_stmts = ast_calloc((size_t)n_stmts, sizeof(Stmt*));
+        new_stmts[0] = guard_in_loop;
+        for (int i = 1; i < n_stmts; i++) new_stmts[i] = stmts[i];
+        loop_body = make_block_stmt(new_stmts, n_stmts, fd->body->line, fd->body->col);
+    }
+
+    loop_body = tco_rewrite_stmt(&ctx, loop_body, 0);
+    if (!stmt_always_exits(loop_body)) {
+        Stmt** padded = ast_calloc((size_t)(loop_body->u.block.n + 1), sizeof(Stmt*));
+        for (int i = 0; i < loop_body->u.block.n; i++)
+            padded[i] = loop_body->u.block.stmts[i];
+        Stmt* brk = ast_calloc(1, sizeof(Stmt));
+        brk->kind = SK_BREAK;
+        brk->line = fd->body->line;
+        brk->col = fd->body->col;
+        padded[loop_body->u.block.n] = brk;
+        loop_body->u.block.stmts = padded;
+        loop_body->u.block.n++;
+    } else {
+        strip_trailing_continue(loop_body);
+    }
+
+    Stmt* loop = ast_calloc(1, sizeof(Stmt));
+    loop->kind = SK_WHILE;
+    loop->line = fd->body->line;
+    loop->col = fd->body->col;
+    loop->u.while_.cond = make_cond_true(fd->line, fd->col);
+    loop->u.while_.body = loop_body;
+
+    int cap = 3;
+    Stmt** out = ast_calloc((size_t)cap, sizeof(Stmt*));
+    int n_out = 0;
+    if (hoist_guard)
+        out[n_out++] = guard_stmt;
+    if (use_acc) {
+        Expr* init_e = make_int_like(assoc_identity(ctx.acc_op), fd->ret_ty,
+                                     fd->line, fd->col);
+        out[n_out++] = make_decl_stmt("__tco_acc", ctx.acc_slot, fd->ret_ty,
+                                      init_e, fd->line, fd->col);
+    }
+    out[n_out++] = loop;
+    fd->body = make_block_stmt(out, n_out, fd->body->line, fd->body->col);
+    return true;
+}
+
+/* ================= 2. Loop-Invariant Code Motion (LICM) ================= */
+
+#define LICM_MAX_SLOTS 1024
+#define LICM_MAX_HOIST 4
+
+typedef struct {
+    int slots[LICM_MAX_SLOTS];
+    int n;
+    bool full;
+} SlotSet;
+
+static void slotset_add(SlotSet* ss, int slot) {
+    if (slot <= 0 || ss->full) return;
+    for (int i = 0; i < ss->n; i++)
+        if (ss->slots[i] == slot) return;
+    if (ss->n >= LICM_MAX_SLOTS) { ss->full = true; return; }
+    ss->slots[ss->n++] = slot;
+}
+
+static bool slotset_has(const SlotSet* ss, int slot) {
+    if (slot <= 0) return false;
+    if (ss->full) return true;
+    for (int i = 0; i < ss->n; i++)
+        if (ss->slots[i] == slot) return true;
+    return false;
+}
+
+static bool licm_scan_func_expr(Expr* e, SlotSet* addr_taken) {
+    if (!e) return true;
+    switch (e->kind) {
+    case NK_ASM:
+        return false;
+    case NK_CALL:
+        if (e->u.call.fn && e->u.call.fn->kind == NK_IDENT &&
+            is_special_barrier_call(e->u.call.fn->u.ident.name))
+            return false;
+        if (!licm_scan_func_expr(e->u.call.fn, addr_taken)) return false;
+        for (int i = 0; i < e->u.call.n_args; i++)
+            if (!licm_scan_func_expr(e->u.call.args[i], addr_taken)) return false;
+        return true;
+    case NK_UNARY:
+        if (e->u.un.op == OP_ADDR) {
+            int slot = addr_taken_root_slot(e->u.un.e);
+            if (slot > 0) slotset_add(addr_taken, slot);
+        }
+        return licm_scan_func_expr(e->u.un.e, addr_taken);
+    case NK_BIN:
+        return licm_scan_func_expr(e->u.bin.l, addr_taken) &&
+               licm_scan_func_expr(e->u.bin.r, addr_taken);
+    case NK_TERNARY:
+        return licm_scan_func_expr(e->u.ternary.cond, addr_taken) &&
+               licm_scan_func_expr(e->u.ternary.then_, addr_taken) &&
+               licm_scan_func_expr(e->u.ternary.else_, addr_taken);
+    case NK_CAST:
+    case NK_SIZEOF:
+        return licm_scan_func_expr(e->u.sizeof_e.e, addr_taken);
+    case NK_INDEX:
+        return licm_scan_func_expr(e->u.index.base, addr_taken) &&
+               licm_scan_func_expr(e->u.index.index, addr_taken);
+    case NK_FIELD:
+        return licm_scan_func_expr(e->u.field.base, addr_taken);
+    case NK_INIT_LIST:
+        for (int i = 0; i < e->u.init.n; i++)
+            if (!licm_scan_func_expr(e->u.init.items[i].value, addr_taken)) return false;
+        return true;
+    case NK_COMPOUND:
+        return licm_scan_func_expr(e->u.compound.init, addr_taken);
+    case NK_CREAL:
+    case NK_CIMAG:
+        return licm_scan_func_expr(e->u.cpart.e, addr_taken);
+    case NK_VA_START:
+    case NK_VA_ARG:
+        if (e->u.va.ap && e->u.va.ap->kind == NK_IDENT)
+            slotset_add(addr_taken, e->u.va.ap->var_slot);
+        return licm_scan_func_expr(e->u.va.ap, addr_taken);
+    case NK_ATOMICRMW:
+        if (e->u.armw.addr && e->u.armw.addr->kind == NK_IDENT)
+            slotset_add(addr_taken, e->u.armw.addr->var_slot);
+        if (e->u.armw.expected && e->u.armw.expected->kind == NK_IDENT)
+            slotset_add(addr_taken, e->u.armw.expected->var_slot);
+        return licm_scan_func_expr(e->u.armw.addr, addr_taken) &&
+               licm_scan_func_expr(e->u.armw.val, addr_taken) &&
+               licm_scan_func_expr(e->u.armw.expected, addr_taken);
+    case NK_STMT_EXPR:
+        return false;
+    case NK_BUILTIN1:
+        return licm_scan_func_expr(e->u.builtin1.arg, addr_taken);
+    default:
+        return true;
+    }
+}
+
+static bool licm_scan_func_stmt(Stmt* s, SlotSet* addr_taken) {
+    if (!s) return true;
+    switch (s->kind) {
+    case SK_EXPR_STMT:
+        return licm_scan_func_expr(s->u.expr.expr, addr_taken);
+    case SK_DECL:
+        return licm_scan_func_expr(s->u.decl.init, addr_taken);
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            if (!licm_scan_func_stmt(s->u.block.stmts[i], addr_taken)) return false;
+        return true;
+    case SK_IF:
+        return licm_scan_func_expr(s->u.if_.cond, addr_taken) &&
+               licm_scan_func_stmt(s->u.if_.then, addr_taken) &&
+               licm_scan_func_stmt(s->u.if_.else_, addr_taken);
+    case SK_WHILE:
+        return licm_scan_func_expr(s->u.while_.cond, addr_taken) &&
+               licm_scan_func_stmt(s->u.while_.body, addr_taken);
+    case SK_DO:
+        return licm_scan_func_stmt(s->u.do_.body, addr_taken) &&
+               licm_scan_func_expr(s->u.do_.cond, addr_taken);
+    case SK_FOR:
+        return licm_scan_func_stmt(s->u.for_.init_stmt, addr_taken) &&
+               licm_scan_func_expr(s->u.for_.cond, addr_taken) &&
+               licm_scan_func_expr(s->u.for_.post, addr_taken) &&
+               licm_scan_func_stmt(s->u.for_.body, addr_taken);
+    case SK_SWITCH:
+        if (!licm_scan_func_expr(s->u.switch_.cond, addr_taken)) return false;
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            if (!licm_scan_func_stmt(s->u.switch_.body[i], addr_taken)) return false;
+        return true;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            if (!licm_scan_func_stmt(s->u.case_.body[i], addr_taken)) return false;
+        return true;
+    case SK_RETURN:
+        return licm_scan_func_expr(s->u.return_.expr, addr_taken);
+    default:
+        return true;
+    }
+}
+
+static bool licm_collect_expr(Expr* e, SlotSet* mod) {
+    if (!e) return true;
+    switch (e->kind) {
+    case NK_ASM:
+    case NK_STMT_EXPR:
+        return false;
+    case NK_UNARY:
+        if (e->u.un.op == OP_INC || e->u.un.op == OP_DEC ||
+            e->u.un.op == OP_POSTINC || e->u.un.op == OP_POSTDEC) {
+            int slot = addr_taken_root_slot(e->u.un.e);
+            if (slot > 0) slotset_add(mod, slot);
+        } else if (e->u.un.op == OP_ADDR) {
+            int slot = addr_taken_root_slot(e->u.un.e);
+            if (slot > 0) slotset_add(mod, slot);
+        }
+        return licm_collect_expr(e->u.un.e, mod);
+    case NK_BIN:
+        if (e->u.bin.op >= OP_ASSIGN && e->u.bin.op <= OP_XOR_ASSIGN) {
+            int slot = addr_taken_root_slot(e->u.bin.l);
+            if (slot > 0) slotset_add(mod, slot);
+        }
+        return licm_collect_expr(e->u.bin.l, mod) &&
+               licm_collect_expr(e->u.bin.r, mod);
+    case NK_TERNARY:
+        return licm_collect_expr(e->u.ternary.cond, mod) &&
+               licm_collect_expr(e->u.ternary.then_, mod) &&
+               licm_collect_expr(e->u.ternary.else_, mod);
+    case NK_CAST:
+    case NK_SIZEOF:
+        return licm_collect_expr(e->u.sizeof_e.e, mod);
+    case NK_CALL:
+        if (!licm_collect_expr(e->u.call.fn, mod)) return false;
+        for (int i = 0; i < e->u.call.n_args; i++)
+            if (!licm_collect_expr(e->u.call.args[i], mod)) return false;
+        return true;
+    case NK_INDEX:
+        return licm_collect_expr(e->u.index.base, mod) &&
+               licm_collect_expr(e->u.index.index, mod);
+    case NK_FIELD:
+        return licm_collect_expr(e->u.field.base, mod);
+    case NK_INIT_LIST:
+        for (int i = 0; i < e->u.init.n; i++)
+            if (!licm_collect_expr(e->u.init.items[i].value, mod)) return false;
+        return true;
+    case NK_COMPOUND:
+        return licm_collect_expr(e->u.compound.init, mod);
+    case NK_CREAL:
+    case NK_CIMAG:
+        return licm_collect_expr(e->u.cpart.e, mod);
+    case NK_ATOMICRMW: {
+        int s1 = addr_taken_root_slot(e->u.armw.addr);
+        int s2 = addr_taken_root_slot(e->u.armw.expected);
+        if (s1 > 0) slotset_add(mod, s1);
+        if (s2 > 0) slotset_add(mod, s2);
+        return licm_collect_expr(e->u.armw.addr, mod) &&
+               licm_collect_expr(e->u.armw.val, mod) &&
+               licm_collect_expr(e->u.armw.expected, mod);
+    }
+    case NK_BUILTIN1:
+        return licm_collect_expr(e->u.builtin1.arg, mod);
+    default:
+        return true;
+    }
+}
+
+static bool licm_collect_stmt(Stmt* s, SlotSet* mod, SlotSet* decls) {
+    if (!s) return true;
+    switch (s->kind) {
+    case SK_LABEL:
+    case SK_GOTO:
+        return false;
+    case SK_DECL:
+        if (s->u.decl.vla_stack_slot > 0 || s->u.decl.variably_modified)
+            return false;
+        if (s->u.decl.var_slot > 0) slotset_add(decls, s->u.decl.var_slot);
+        return licm_collect_expr(s->u.decl.init, mod);
+    case SK_EXPR_STMT:
+        return licm_collect_expr(s->u.expr.expr, mod);
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            if (!licm_collect_stmt(s->u.block.stmts[i], mod, decls)) return false;
+        return true;
+    case SK_IF:
+        return licm_collect_expr(s->u.if_.cond, mod) &&
+               licm_collect_stmt(s->u.if_.then, mod, decls) &&
+               licm_collect_stmt(s->u.if_.else_, mod, decls);
+    case SK_WHILE:
+        return licm_collect_expr(s->u.while_.cond, mod) &&
+               licm_collect_stmt(s->u.while_.body, mod, decls);
+    case SK_DO:
+        return licm_collect_stmt(s->u.do_.body, mod, decls) &&
+               licm_collect_expr(s->u.do_.cond, mod);
+    case SK_FOR:
+        return licm_collect_stmt(s->u.for_.init_stmt, mod, decls) &&
+               licm_collect_expr(s->u.for_.cond, mod) &&
+               licm_collect_expr(s->u.for_.post, mod) &&
+               licm_collect_stmt(s->u.for_.body, mod, decls);
+    case SK_SWITCH:
+        if (!licm_collect_expr(s->u.switch_.cond, mod)) return false;
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            if (!licm_collect_stmt(s->u.switch_.body[i], mod, decls)) return false;
+        return true;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            if (!licm_collect_stmt(s->u.case_.body[i], mod, decls)) return false;
+        return true;
+    case SK_RETURN:
+        return licm_collect_expr(s->u.return_.expr, mod);
+    default:
+        return true;
+    }
+}
+
+static bool same_inv_expr(Expr* a, Expr* b) {
+    if (!a || !b || a->kind != b->kind) return false;
+    switch (a->kind) {
+    case NK_INT:   return a->u.int_v == b->u.int_v && same_int_type(a->ty, b->ty);
+    case NK_CHAR:  return a->u.char_v == b->u.char_v && same_int_type(a->ty, b->ty);
+    case NK_BOOL:  return true;
+    case NK_IDENT: return a->var_slot > 0 && a->var_slot == b->var_slot;
+    case NK_CAST:
+        return same_int_type(a->ty, b->ty) &&
+               same_inv_expr(a->u.sizeof_e.e, b->u.sizeof_e.e);
+    case NK_BIN:
+        return a->u.bin.op == b->u.bin.op &&
+               same_int_type(a->ty, b->ty) &&
+               same_inv_expr(a->u.bin.l, b->u.bin.l) &&
+               same_inv_expr(a->u.bin.r, b->u.bin.r);
+    default:
+        return false;
+    }
+}
+
+typedef struct {
+    FuncDef* fd;
+    const SlotSet* addr_taken;
+    const SlotSet* mod;
+    const SlotSet* decls;
+    Expr* hoisted_exprs[LICM_MAX_HOIST];
+    int hoisted_slots[LICM_MAX_HOIST];
+    int n_hoisted;
+} LicmCtx;
+
+static bool is_pure_inv_op(Op op) {
+    return op == OP_MUL || op == OP_ADD || op == OP_SUB ||
+           op == OP_BIT_AND || op == OP_BIT_OR || op == OP_BIT_XOR ||
+           op == OP_SHL || op == OP_SHR;
+}
+
+static bool licm_is_invariant_expr(const LicmCtx* ctx, Expr* e) {
+    if (!e || !is_opt_int_type(e->ty)) return false;
+    switch (e->kind) {
+    case NK_INT:
+    case NK_CHAR:
+    case NK_BOOL:
+        return true;
+    case NK_IDENT: {
+        if (e->var_slot <= 0) return false;
+        VarInfo* v = sema_var_at(e->var_slot - 1);
+        if (!v || v->is_global || v->is_thread_local || v->fn || v->vla_object_type)
+            return false;
+        if (!is_opt_int_type(v->ty)) return false;
+        if (slotset_has(ctx->addr_taken, e->var_slot)) return false;
+        if (slotset_has(ctx->mod, e->var_slot)) return false;
+        if (slotset_has(ctx->decls, e->var_slot)) return false;
+        return true;
+    }
+    case NK_CAST:
+        return licm_is_invariant_expr(ctx, e->u.sizeof_e.e);
+    case NK_BIN: {
+        Op op = e->u.bin.op;
+        if (!is_pure_inv_op(op)) return false;
+        if (op == OP_SHL || op == OP_SHR) {
+            int64_t rv;
+            if (!is_int_const(e->u.bin.r, &rv) || rv < 0 || rv >= e->ty->size * 8)
+                return false;
+        }
+        return licm_is_invariant_expr(ctx, e->u.bin.l) &&
+               licm_is_invariant_expr(ctx, e->u.bin.r);
+    }
+    default:
+        return false;
+    }
+}
+
+static bool licm_should_hoist(const LicmCtx* ctx, Expr* e) {
+    if (!e || e->kind != NK_BIN || !licm_is_invariant_expr(ctx, e)) return false;
+    int64_t tmp;
+    bool lc = is_int_const(e->u.bin.l, &tmp);
+    bool rc = is_int_const(e->u.bin.r, &tmp);
+    if (lc && rc) return false;
+    /* Skip trivial (var op const) except non-pow2 multiplies which are expensive. */
+    if (e->u.bin.op != OP_MUL) {
+        if ((lc && e->u.bin.r->kind == NK_IDENT) ||
+            (rc && e->u.bin.l->kind == NK_IDENT))
+            return false;
+    }
+    return true;
+}
+
+static Expr* licm_rewrite_expr(LicmCtx* ctx, Expr* e) {
+    if (!e) return NULL;
+    if (licm_should_hoist(ctx, e)) {
+        for (int i = 0; i < ctx->n_hoisted; i++) {
+            if (same_inv_expr(ctx->hoisted_exprs[i], e))
+                return make_ident_expr("__licm_t", ctx->hoisted_slots[i], e->ty, e->line, e->col);
+        }
+        if (ctx->n_hoisted < LICM_MAX_HOIST) {
+            int slot = sema_add_temp_local(ctx->fd, e->ty);
+            if (slot > 0) {
+                int idx = ctx->n_hoisted++;
+                ctx->hoisted_exprs[idx] = e;
+                ctx->hoisted_slots[idx] = slot;
+                return make_ident_expr("__licm_t", slot, e->ty, e->line, e->col);
+            }
+        }
+    }
+    switch (e->kind) {
+    case NK_BIN:
+        e->u.bin.l = licm_rewrite_expr(ctx, e->u.bin.l);
+        e->u.bin.r = licm_rewrite_expr(ctx, e->u.bin.r);
+        return e;
+    case NK_UNARY:
+        if (e->u.un.op != OP_ADDR)
+            e->u.un.e = licm_rewrite_expr(ctx, e->u.un.e);
+        return e;
+    case NK_CAST:
+        e->u.sizeof_e.e = licm_rewrite_expr(ctx, e->u.sizeof_e.e);
+        return e;
+    case NK_TERNARY:
+        e->u.ternary.cond = licm_rewrite_expr(ctx, e->u.ternary.cond);
+        e->u.ternary.then_ = licm_rewrite_expr(ctx, e->u.ternary.then_);
+        e->u.ternary.else_ = licm_rewrite_expr(ctx, e->u.ternary.else_);
+        return e;
+    case NK_INDEX:
+        e->u.index.base = licm_rewrite_expr(ctx, e->u.index.base);
+        e->u.index.index = licm_rewrite_expr(ctx, e->u.index.index);
+        return e;
+    case NK_FIELD:
+        e->u.field.base = licm_rewrite_expr(ctx, e->u.field.base);
+        return e;
+    case NK_CALL:
+        e->u.call.fn = licm_rewrite_expr(ctx, e->u.call.fn);
+        for (int i = 0; i < e->u.call.n_args; i++)
+            e->u.call.args[i] = licm_rewrite_expr(ctx, e->u.call.args[i]);
+        return e;
+    default:
+        return e;
+    }
+}
+
+static void licm_rewrite_stmt(LicmCtx* ctx, Stmt* s) {
+    if (!s) return;
+    switch (s->kind) {
+    case SK_EXPR_STMT:
+        s->u.expr.expr = licm_rewrite_expr(ctx, s->u.expr.expr);
+        return;
+    case SK_DECL:
+        if (s->u.decl.init) s->u.decl.init = licm_rewrite_expr(ctx, s->u.decl.init);
+        return;
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            licm_rewrite_stmt(ctx, s->u.block.stmts[i]);
+        return;
+    case SK_IF:
+        s->u.if_.cond = licm_rewrite_expr(ctx, s->u.if_.cond);
+        licm_rewrite_stmt(ctx, s->u.if_.then);
+        licm_rewrite_stmt(ctx, s->u.if_.else_);
+        return;
+    case SK_WHILE:
+        s->u.while_.cond = licm_rewrite_expr(ctx, s->u.while_.cond);
+        licm_rewrite_stmt(ctx, s->u.while_.body);
+        return;
+    case SK_DO:
+        licm_rewrite_stmt(ctx, s->u.do_.body);
+        s->u.do_.cond = licm_rewrite_expr(ctx, s->u.do_.cond);
+        return;
+    case SK_FOR:
+        licm_rewrite_stmt(ctx, s->u.for_.init_stmt);
+        s->u.for_.cond = licm_rewrite_expr(ctx, s->u.for_.cond);
+        s->u.for_.post = licm_rewrite_expr(ctx, s->u.for_.post);
+        licm_rewrite_stmt(ctx, s->u.for_.body);
+        return;
+    case SK_SWITCH:
+        s->u.switch_.cond = licm_rewrite_expr(ctx, s->u.switch_.cond);
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            licm_rewrite_stmt(ctx, s->u.switch_.body[i]);
+        return;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            licm_rewrite_stmt(ctx, s->u.case_.body[i]);
+        return;
+    case SK_RETURN:
+        if (s->u.return_.expr) s->u.return_.expr = licm_rewrite_expr(ctx, s->u.return_.expr);
+        return;
+    default:
+        return;
+    }
+}
+
+static Stmt* licm_stmt(FuncDef* fd, Stmt* s, const SlotSet* addr_taken) {
+    if (!s) return NULL;
+    switch (s->kind) {
+    case SK_BLOCK:
+        for (int i = 0; i < s->u.block.n; i++)
+            s->u.block.stmts[i] = licm_stmt(fd, s->u.block.stmts[i], addr_taken);
+        return s;
+    case SK_IF:
+        s->u.if_.then = licm_stmt(fd, s->u.if_.then, addr_taken);
+        s->u.if_.else_ = licm_stmt(fd, s->u.if_.else_, addr_taken);
+        return s;
+    case SK_DO:
+        s->u.do_.body = licm_stmt(fd, s->u.do_.body, addr_taken);
+        return s;
+    case SK_SWITCH:
+        for (int i = 0; i < s->u.switch_.n_body; i++)
+            s->u.switch_.body[i] = licm_stmt(fd, s->u.switch_.body[i], addr_taken);
+        return s;
+    case SK_CASE:
+        for (int i = 0; i < s->u.case_.n_body; i++)
+            s->u.case_.body[i] = licm_stmt(fd, s->u.case_.body[i], addr_taken);
+        return s;
+    case SK_FOR:
+    case SK_WHILE: {
+        Stmt* body = (s->kind == SK_FOR) ? s->u.for_.body : s->u.while_.body;
+        body = licm_stmt(fd, body, addr_taken);
+        if (s->kind == SK_FOR) s->u.for_.body = body;
+        else s->u.while_.body = body;
+        if (!body) return s;
+
+        SlotSet mod, decls;
+        memset(&mod, 0, sizeof(mod));
+        memset(&decls, 0, sizeof(decls));
+        bool ok = true;
+        if (s->kind == SK_FOR) {
+            if (s->u.for_.init_stmt && !licm_collect_stmt(s->u.for_.init_stmt, &mod, &decls))
+                ok = false;
+            if (ok && s->u.for_.cond && !licm_collect_expr(s->u.for_.cond, &mod))
+                ok = false;
+            if (ok && s->u.for_.post && !licm_collect_expr(s->u.for_.post, &mod))
+                ok = false;
+        } else {
+            if (s->u.while_.cond && !licm_collect_expr(s->u.while_.cond, &mod))
+                ok = false;
+        }
+        if (ok && !licm_collect_stmt(body, &mod, &decls)) ok = false;
+        if (!ok) return s;
+
+        LicmCtx ctx;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.fd = fd;
+        ctx.addr_taken = addr_taken;
+        ctx.mod = &mod;
+        ctx.decls = &decls;
+        licm_rewrite_stmt(&ctx, body);
+        if (ctx.n_hoisted == 0) return s;
+
+        Stmt** stmts = ast_calloc((size_t)(ctx.n_hoisted + 1), sizeof(Stmt*));
+        for (int i = 0; i < ctx.n_hoisted; i++) {
+            stmts[i] = make_decl_stmt("__licm_t", ctx.hoisted_slots[i],
+                                      ctx.hoisted_exprs[i]->ty,
+                                      ctx.hoisted_exprs[i], s->line, s->col);
+        }
+        stmts[ctx.n_hoisted] = s;
+        return make_block_stmt(stmts, ctx.n_hoisted + 1, s->line, s->col);
+    }
+    default:
+        return s;
+    }
+}
+
+static void licm_func(FuncDef* fd) {
+    if (!fd || !fd->is_definition || !fd->body) return;
+    SlotSet addr_taken;
+    memset(&addr_taken, 0, sizeof(addr_taken));
+    if (!licm_scan_func_stmt(fd->body, &addr_taken)) return;
+    fd->body = licm_stmt(fd, fd->body, &addr_taken);
+}
+
 void optimize_program(Program* prog, int level) {
     if (!prog || level <= 0) return;
     for (int i = 0; i < prog->n_globals; i++) {
@@ -462,7 +1844,12 @@ void optimize_program(Program* prog, int level) {
     }
     for (int i = 0; i < prog->n_functions; i++) {
         FuncDef* fd = prog->functions[i];
-        if (fd && fd->is_definition && fd->body)
-            fd->body = opt_stmt(fd->body, level);
+        if (!fd || !fd->is_definition || !fd->body) continue;
+        fd->body = opt_stmt(fd->body, level);
+        if (level >= 2) {
+            if (try_tco_func(fd))
+                fd->body = opt_stmt(fd->body, level);
+            licm_func(fd);
+        }
     }
 }

@@ -40,17 +40,17 @@ extern Stmt** g_pending_cases;
 extern int g_n_pending_cases;
 extern int g_n_ptvars;
 
-void next_token(void);
 bool check_punct_multi(const char* s);
-bool accept_punct_ch(unsigned char c);
 bool accept_punct_multi(const char* s);
 void expect_punct_fail(const char* s);
 void expect_punct_ch(unsigned char c, const char* s);
 void expect_punct_multi(const char* s);
-bool check_kw(const char* s);
-bool accept_kw(const char* s);
 char* eat_ident(void);
 
+#define next_token() lex_next_into(&g_lx, &g_cur)
+#define accept_punct_ch(c) (g_cur.punct == (c) ? (next_token(), 1) : 0)
+#define check_kw(s) (g_cur.kind == TK_IDENT && g_cur.len == (int)(sizeof(s) - 1) && g_cur.start[0] == (s)[0] && memcmp(g_cur.start, (s), sizeof(s) - 1) == 0)
+#define accept_kw(s) (check_kw(s) ? (next_token(), 1) : 0)
 #define check_punct(s) (sizeof(s) == 2 ? (g_cur.punct == (unsigned char)(s)[0]) : check_punct_multi(s))
 #define accept_punct(s) (sizeof(s) == 2 ? accept_punct_ch((unsigned char)(s)[0]) : accept_punct_multi(s))
 #define expect_punct(s) (sizeof(s) == 2 ? expect_punct_ch((unsigned char)(s)[0], (s)) : expect_punct_multi(s))

@@ -244,6 +244,30 @@ FuncInfo* sema_find_func(const char* name) {
 }
 int sema_frame_size(void) { return align_up(g_frame_size, 16); }
 
+int sema_add_temp_local(FuncDef* fd, Type* ty) {
+    if (!fd || !ty || g_n_all >= MAX_VARS) return 0;
+    int sz = field_size_public(ty);
+    int al = field_align_public(ty);
+    if (sz < 1) sz = 1;
+    if (al < 1) al = 1;
+    if (al > fd->frame_alignment) fd->frame_alignment = al;
+    sz = align_up(sz, 8);
+    int fs = fd->frame_size + sz;
+    fs = align_up(fs, al > 8 ? al : 8);
+    VarInfo* v = &g_all[g_n_all];
+    memset(v, 0, sizeof(*v));
+    v->name = "__opt_tmp";
+    v->ty = ty;
+    v->is_global = false;
+    v->size = sz;
+    v->align = al;
+    v->offset = -fs;
+    v->slot_id = g_n_all;
+    g_n_all++;
+    fd->frame_size = align_up(fs, 16);
+    return v->slot_id + 1;
+}
+
 static void enter_scope(void) {
     if (g_scope_depth < 256) g_scope_stack[g_scope_depth] = g_n_vars;
     g_scope_depth++;
@@ -322,10 +346,8 @@ static bool is_floating_type(Type* t) {
     if (!t) return false;
     return t->kind == T_HALF || t->kind == T_FLOAT || t->kind == T_DOUBLE || t->kind == T_LONGDOUBLE;
 }
-static bool is_complex_type(Type* t) { return t && t->kind == T_COMPLEX; }
-static bool is_scalar_type(Type* t) {
-    return is_integer_type(t) || is_floating_type(t) || is_complex_type(t) || (t && (t->kind == T_POINTER));
-}
+#define is_complex_type(t) ((t) && (t)->kind == T_COMPLEX)
+#define is_scalar_type(t) (is_integer_type(t) || is_floating_type(t) || is_complex_type(t) || ((t) && (t)->kind == T_POINTER))
 static bool is_signed_type(Type* t) { return t && t->is_signed; }
 
 static bool type_compatible(Type* a, Type* b) {
@@ -344,23 +366,47 @@ static bool type_compatible(Type* a, Type* b) {
     return false;
 }
 
-static Type* ty_void(void) {
-    Type* t = ast_calloc(1, sizeof(Type));
-    t->kind = T_VOID;
-    return t;
+static Type g_ty_void   = { .kind = T_VOID };
+static Type g_ty_bool   = { .kind = T_BOOL,   .size = 1 };
+static Type g_ty_int    = { .kind = T_INT,    .size = 4, .is_signed = true };
+static Type g_ty_uint   = { .kind = T_UINT,   .size = 4, .is_signed = false };
+static Type g_ty_long   = { .kind = T_LONG,   .size = 8, .is_signed = true };
+static Type g_ty_ulong  = { .kind = T_ULONG,  .size = 8, .is_signed = false };
+static Type g_ty_double = { .kind = T_DOUBLE, .size = 8, .is_signed = true };
+static Type g_ty_float4 = { .kind = T_FLOAT,  .size = 4, .is_signed = true };
+static Type g_ty_half   = { .kind = T_HALF,   .size = 2, .is_signed = true };
+static Type g_ty_char   = { .kind = T_CHAR,   .size = 1, .is_signed = true };
+
+#define ty_void()   (&g_ty_void)
+#define ty_bool()   (&g_ty_bool)
+#define ty_int()    (&g_ty_int)
+#define ty_uint()   (&g_ty_uint)
+#define ty_long()   (&g_ty_long)
+#define ty_ulong()  (&g_ty_ulong)
+#define ty_double() (&g_ty_double)
+#define ty_float4() (&g_ty_float4)
+#define ty_half()   (&g_ty_half)
+#define ty_char()   (&g_ty_char)
+
+static Type* g_ty_cplx_cache;
+static Type* ty_cplx(void) {
+    if (!g_ty_cplx_cache) {
+        Type* t = ast_calloc(1, sizeof(Type));
+        t->kind = T_COMPLEX; t->size = 16; t->is_signed = true; t->elem = ty_double();
+        g_ty_cplx_cache = t;
+    }
+    return g_ty_cplx_cache;
 }
 
-static Type* ty_bool(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_BOOL; t->size = 1; return t; }
-static Type* ty_int(void)  { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_INT;  t->size = 4; t->is_signed = true;  return t; }
-static Type* ty_uint(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_UINT; t->size = 4; t->is_signed = false; return t; }
-static Type* ty_long(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_LONG; t->size = 8; t->is_signed = true;  return t; }
-static Type* ty_ulong(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_ULONG;t->size = 8; t->is_signed = false; return t; }
-static Type* ty_double(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_DOUBLE; t->size = 8; t->is_signed = true; return t; }
-static Type* ty_float4(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_FLOAT; t->size = 4; t->is_signed = true; return t; }
-static Type* ty_half(void)  { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_HALF;  t->size = 2; t->is_signed = true; return t; }
-static Type* ty_cplx(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_COMPLEX; t->size = 16; t->is_signed = true; t->elem = ty_double(); return t; }
-static Type* ty_char(void) { Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_CHAR; t->size = 1; t->is_signed = true; return t; }
-static Type* ty_charp(void){ Type* t = ast_calloc(1, sizeof(Type)); t->kind = T_POINTER; t->size = 8; t->elem = ty_char(); return t; }
+static Type* g_ty_charp_cache;
+static Type* ty_charp(void) {
+    if (!g_ty_charp_cache) {
+        Type* t = ast_calloc(1, sizeof(Type));
+        t->kind = T_POINTER; t->size = 8; t->elem = ty_char();
+        g_ty_charp_cache = t;
+    }
+    return g_ty_charp_cache;
+}
 
 static bool is_bitint(Type* t) { return t && t->kind == T_BITINT; }
 
